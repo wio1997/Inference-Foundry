@@ -1,5 +1,7 @@
 # DeepSeek-V4.1 W4A8 运行配置对照
 
+从 [适配与优化路线](052-adaptation-optimization-roadmap.md) 查看当前成对成绩、历次优化步长和证据入口。本页按原时间保留早期配置与运行记录。
+
 对照的是 SGLang G1317 当前运行版与 vLLM G630 四档正式基线。两端各 8 张 Ascend 910B1，aarch64。P、D 两台主机上的历史与当前实际加载清单均匹配同一组 95 项权重校验记录。SGLang 的 24 份输入清单逐项匹配 vLLM 四档实跑清单，覆盖每档 5 份独立预热输入和 1 份正式输入。每个正式输入在 vLLM 的冷测和重放中使用相同 SHA。32K 正式测试进度见下文。 [实机配置、权重及数据绑定](../evidence/SG_usage_recovery_G1276/SG_G1317_native630_actual_profile_alignment.json) [vLLM 四档结果](https://github.com/wio1997/Inference-Foundry/blob/cff38e0021cd7f859dea4b8a403b06c3791eb7dd/docs/016-native032-four-tier-first-matrix.md)
 
 | 项目 | SGLang G1317 | vLLM G630 |

@@ -1,0 +1,77 @@
+{
+  "phase": "G1651_G1654_32K_exact_input_formal_accepted",
+  "hardware": "Ascend 910B1 aarch64, 8P + 8D",
+  "model": "DeepSeek-V4.1-Flash W4A8",
+  "runtime": {
+    "sglang": "Ascend daily A2",
+    "vllm_ascend": "0.32.0rc1"
+  },
+  "workload": {
+    "input_tokens": 32768,
+    "output_tokens": 1024,
+    "concurrency": 16,
+    "requests_per_phase": 32
+  },
+  "ordered_input_sha256": "e41af976ee6986bbced461df73d6fc18f5d5b75d988e6582a6561e53e898c90f",
+  "dataset_sha256": "8e1b8ab136901f068c5fd827e729a6d28d8e66d542d464d2b1b201efa79e0a24",
+  "verified_requests_per_engine": {
+    "warmups": 80,
+    "formal": 64
+  },
+  "P_and_D_compile_stable_for_both": true,
+  "ratios_by_phase": {
+    "cold": {
+      "SGLang_divided_by_vllm": {
+        "duration_s": 10.451538133290551,
+        "ttft_mean_ms": 8.434639843165716,
+        "tpot_mean_ms": 15.242424242424242,
+        "output_tokens_per_s": 0.09567959939888292
+      },
+      "historical_diagnostic_duration_ratios": {
+        "G1515_over_G1513": 69.08559289171394,
+        "G1638_over_G1573": 10.6823725478889
+      },
+      "duration_ratio_reduction_from_oldest_diagnostic_percent": 84.87160970063253
+    },
+    "hot": {
+      "SGLang_divided_by_vllm": {
+        "duration_s": 17.521705321084394,
+        "ttft_mean_ms": 2.635801614763553,
+        "tpot_mean_ms": 17.911290322580644,
+        "output_tokens_per_s": 0.05707202941049757
+      },
+      "historical_diagnostic_duration_ratios": {
+        "G1515_over_G1513": 169.04878814566192,
+        "G1638_over_G1573": 16.531339924741683
+      },
+      "duration_ratio_reduction_from_oldest_diagnostic_percent": 89.6351192378932
+    }
+  },
+  "history_scope": "Historical comparisons use other cohorts. The G1515 SGLang and G1573 vLLM Prefill compiler gates rejected those respective historical runs. The current pair passed both framework audits.",
+  "metrics_archives": {
+    "sglang": "G1651_32K_cold_hot_accepted_and_vllm_resources_released.json",
+    "vllm": {
+      "commit": "5dc2e221c4418c31a238ccd7bed612d6ac62f032",
+      "path": "evidence/native32_same_input_G1506/G1654_32K_accepted_cold_and_hot.json",
+      "sha256": "34586d0b478b82e05aade46179bcf9896830f4e4bc2a0bacee1671a30927646a"
+    }
+  },
+  "shared_device_successor": {
+    "vllm_resources_released": true,
+    "Prefill_stage_variants": [
+      8192,
+      16384
+    ],
+    "only_prefill_model_argument_delta": "--chunked-prefill-size",
+    "same_decode_package": true,
+    "actual_16K_measurement_pending": true
+  },
+  "evidence_sha256": {
+    "exact_input_formal_comparison": "35fb923ab99c378a75358583a0d4a23e40ba6b9e695566f04aa57872b5fa3f7f",
+    "historical": "929fd23e9e0748116e64dbb9cd0df0f79bfd429e247965292b1747f18e88c73f",
+    "released_roles_and_guard": "9804aa1e15259e96fa1359ac48e86a9faf1c4006e5bd58b629df092706e5f34f",
+    "single_prefill_argument": "3dceb09f7bf558ae4d8645782f0887864f654779747581b210d84932632cae68",
+    "activated_control_supervisor": "e57d860c5d2a653702d643119e4af4bb33e3b13edc8515a0af37594b36939848"
+  },
+  "model_requests_in_this_analysis": 0
+}

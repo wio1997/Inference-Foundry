@@ -1,0 +1,112 @@
+{
+  "phase": "G1651_32K_cold_hot_accepted_and_vllm_resources_released",
+  "hardware": "Ascend 910B1 aarch64, 8P+8D",
+  "model": "DeepSeek-V4.1-Flash W4A8",
+  "workload": {
+    "input_tokens": 32768,
+    "output_tokens": 1024,
+    "concurrency": 16,
+    "arm_requests": 32
+  },
+  "role_generations": {
+    "prefill": 1650,
+    "decode": 1651
+  },
+  "warmup_rounds": 5,
+  "formal": {
+    "cold": {
+      "successes": 32,
+      "metrics": {
+        "duration_s": 838.3621004,
+        "ttft_mean_ms": 190598.4,
+        "tpot_mean_ms": 150.9,
+        "output_tokens_per_s": 39.0857
+      },
+      "previous_G1638_metrics": {
+        "duration_s": 880.6376412305981,
+        "ttft_mean_ms": 188776.88184185536,
+        "tpot_mean_ms": 159.75024628791846,
+        "output_tokens_per_s": 37.20940198991515
+      },
+      "relative_to_previous_G1638_percent": {
+        "duration_s": -4.800560281697985,
+        "ttft_mean_ms": 0.9649053106357552,
+        "tpot_mean_ms": -5.5400517329830095,
+        "output_tokens_per_s": 5.042537395772673
+      },
+      "input_sha256": "e41af976ee6986bbced461df73d6fc18f5d5b75d988e6582a6561e53e898c90f",
+      "raw_details_sha256": "6f136bdcf24e7434191285b3e985c71d55b753621529631344ff1c5dba34d2e6",
+      "P_measured_prefix_hit_tokens": 0.0,
+      "D_prefix_counter_verified": false,
+      "D_prefix_counter_reason": "No reviewed prefix-hit counter supplied",
+      "D_compiler_file_changes": 0,
+      "evidence_sha256": {
+        "phase": "95ef2282be297cfd0d2911d2b1104110f2f0e7349ce474f4ec5daac791afd443",
+        "original_clocks": "47fda08a0ddb61f6e5cd725135dc44475f4351d09359d855baee946c1506e5f2"
+      }
+    },
+    "hot": {
+      "successes": 32,
+      "metrics": {
+        "duration_s": 598.9328360999999,
+        "ttft_mean_ms": 5713.1,
+        "tpot_mean_ms": 222.1,
+        "output_tokens_per_s": 54.7106
+      },
+      "previous_G1638_metrics": {
+        "duration_s": 707.0245774397627,
+        "ttft_mean_ms": 5285.864260687958,
+        "tpot_mean_ms": 233.8901670683332,
+        "output_tokens_per_s": 46.34633794295755
+      },
+      "relative_to_previous_G1638_percent": {
+        "duration_s": -15.288257974168085,
+        "ttft_mean_ms": 8.082608978241845,
+        "tpot_mean_ms": -5.040898989519549,
+        "output_tokens_per_s": 18.047298725817495
+      },
+      "input_sha256": "e41af976ee6986bbced461df73d6fc18f5d5b75d988e6582a6561e53e898c90f",
+      "raw_details_sha256": "5b6acb9118bd4cfcc5d367aad1c0c1e247fa4519827fce3b13ac2dad8f77c5d9",
+      "P_measured_prefix_hit_tokens": 1044480.0,
+      "D_prefix_counter_verified": false,
+      "D_prefix_counter_reason": "No reviewed prefix-hit counter supplied",
+      "D_compiler_file_changes": 0,
+      "evidence_sha256": {
+        "phase": "9e420e8ad998fbcb211f4342b11a1efbb483ac333dbca089c7616d3c27249eae",
+        "original_clocks": "baae29635236145cbf0c4d33ff279a7967576ed729b4841dce103ad1f3b200c0"
+      },
+      "original_client_stream_clock_observation": {
+        "all_request_TPOT_median_ms": 208.8620270627896,
+        "first_16_submit_spread_s": 0.12717449013143778,
+        "first_group_latest_completion": {
+          "data_id": 8,
+          "first_output_offset_s": 6.7034597201272845,
+          "last_output_offset_s": 585.508857280016,
+          "tpot_ms": 565.792177477897
+        },
+        "final_completion": {
+          "data_id": 31,
+          "submit_offset_s": 423.434833410196,
+          "first_output_offset_s": 427.09276770055294,
+          "last_output_offset_s": 598.9328360902146,
+          "tpot_ms": 167.97660644150696
+        },
+        "final_request_only_tail_s": 13.423978810198605,
+        "scope": "Observed client offsets. These establish both high median TPOT and a straggler. Device-side cause of the straggler and the wall-time result of removing it are unverified."
+      }
+    }
+  },
+  "P_compiler_files_audited": 197,
+  "P_compiler_file_changes": 0,
+  "cohorts_differ_from_G1638": true,
+  "historical_delta_scope": "Diagnostic same-shape previous/current SGLang, different prompts and revisions. Current matched vLLM pair pending.",
+  "experiment_priority": {
+    "cold_TTFT": "Test staged G1648 single-variable 8K vs 16K Prefill chunk size using identical 32K inputs. Check each of the two 16K segment endpoints and peak rank memory.",
+    "cold_and_hot_TPOT": "Validate staged paired-query C1 Decode kernel for both same-request and mixed rows. Preserve exact selected KV slots and profile central TPOT and request stragglers."
+  },
+  "evidence_sha256": {
+    "whole_campaign_acceptance": "2c9b14109e0154664c0548f4f83fe8bd63b8c281b151cb40c7bdc895d32435cb",
+    "SGLang_retirement": "29323aff85360cdbead05e48cad815c32680ccbec201292b0a6f11a30d97f696",
+    "historical": "929fd23e9e0748116e64dbb9cd0df0f79bfd429e247965292b1747f18e88c73f"
+  }
+}

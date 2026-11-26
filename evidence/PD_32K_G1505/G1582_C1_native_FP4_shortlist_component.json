@@ -1,0 +1,378 @@
+{
+  "scope": "DeepSeek-V4.1-Flash W4A8 SGLang 910B1/aarch64. Decode Device 0 exact stock scorer and physical writer.",
+  "image_id": "sha256:7da963869ee54984dfeea2445befdf181710ef846448466db2361247759904ec",
+  "fixture": {
+    "nominal_input_tokens": 32768,
+    "geometry": {
+      "query_rows": [
+        24,
+        48,
+        72,
+        96
+      ],
+      "query_heads": 32,
+      "head_dim": 128,
+      "score_capacity": 263435,
+      "physical_packed_pages": 9643,
+      "published_blocks": 2048,
+      "block_size": 8,
+      "topk": 512
+    },
+    "weights": "signed BF16, plus a changed-weight replay and exact ties",
+    "timed_replays_per_arm": 7
+  },
+  "technique": "Use the matrix scorer to propose candidates, use the unchanged native FP4 scorer for the shortlist, and scatter exact scores back to original flattened block coordinates before the stock top-k.",
+  "case_results": {
+    "24": {
+      "matrix_FP4_shortlist_2048": {
+        "outcome": "eligible_for_serving_shadow",
+        "checks": {
+          "graph_capture_and_changed_replay": true,
+          "selection_equivalence": true,
+          "all_candidate_samples_faster_than_all_reference_samples": true
+        },
+        "selection": {
+          "initial_selection": true,
+          "changed_selection": true,
+          "exact_tie_outputs": true,
+          "graph_initial": true,
+          "graph_changed": true
+        },
+        "reference_wall_time": {
+          "min_ns": 436793070,
+          "median_ns": 449642490,
+          "max_ns": 489812700
+        },
+        "candidate_wall_time": {
+          "min_ns": 206116490,
+          "median_ns": 206346270,
+          "max_ns": 206853640
+        },
+        "median_speedup": 2.1790676904409274,
+        "score_differences": {
+          "initial_scores": {
+            "compared_valid_scores": 393132,
+            "rescored_positions": 49152,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          },
+          "changed_scores": {
+            "compared_valid_scores": 311237,
+            "rescored_positions": 38937,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          }
+        }
+      },
+      "matrix_FP4_shortlist_4096": {
+        "outcome": "eligible_for_serving_shadow",
+        "checks": {
+          "graph_capture_and_changed_replay": true,
+          "selection_equivalence": true,
+          "all_candidate_samples_faster_than_all_reference_samples": true
+        },
+        "selection": {
+          "initial_selection": true,
+          "changed_selection": true,
+          "exact_tie_outputs": true,
+          "graph_initial": true,
+          "graph_changed": true
+        },
+        "reference_wall_time": {
+          "min_ns": 436793070,
+          "median_ns": 449642490,
+          "max_ns": 489812700
+        },
+        "candidate_wall_time": {
+          "min_ns": 339076000,
+          "median_ns": 339984840,
+          "max_ns": 340395790
+        },
+        "median_speedup": 1.3225368813503566,
+        "score_differences": {
+          "initial_scores": {
+            "compared_valid_scores": 393132,
+            "rescored_positions": 98304,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          },
+          "changed_scores": {
+            "compared_valid_scores": 311237,
+            "rescored_positions": 77849,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          }
+        }
+      }
+    },
+    "48": {
+      "matrix_FP4_shortlist_2048": {
+        "outcome": "eligible_for_serving_shadow",
+        "checks": {
+          "graph_capture_and_changed_replay": true,
+          "selection_equivalence": true,
+          "all_candidate_samples_faster_than_all_reference_samples": true
+        },
+        "selection": {
+          "initial_selection": true,
+          "changed_selection": true,
+          "exact_tie_outputs": true,
+          "graph_initial": true,
+          "graph_changed": true
+        },
+        "reference_wall_time": {
+          "min_ns": 715608790,
+          "median_ns": 815129720,
+          "max_ns": 864769410
+        },
+        "candidate_wall_time": {
+          "min_ns": 226470060,
+          "median_ns": 227519790,
+          "max_ns": 228188550
+        },
+        "median_speedup": 3.582676126766819,
+        "score_differences": {
+          "initial_scores": {
+            "compared_valid_scores": 786264,
+            "rescored_positions": 98304,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          },
+          "changed_scores": {
+            "compared_valid_scores": 704369,
+            "rescored_positions": 88089,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          }
+        }
+      },
+      "matrix_FP4_shortlist_4096": {
+        "outcome": "eligible_for_serving_shadow",
+        "checks": {
+          "graph_capture_and_changed_replay": true,
+          "selection_equivalence": true,
+          "all_candidate_samples_faster_than_all_reference_samples": true
+        },
+        "selection": {
+          "initial_selection": true,
+          "changed_selection": true,
+          "exact_tie_outputs": true,
+          "graph_initial": true,
+          "graph_changed": true
+        },
+        "reference_wall_time": {
+          "min_ns": 715608790,
+          "median_ns": 815129720,
+          "max_ns": 864769410
+        },
+        "candidate_wall_time": {
+          "min_ns": 369276350,
+          "median_ns": 371414320,
+          "max_ns": 372628630
+        },
+        "median_speedup": 2.1946642229626474,
+        "score_differences": {
+          "initial_scores": {
+            "compared_valid_scores": 786264,
+            "rescored_positions": 196608,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          },
+          "changed_scores": {
+            "compared_valid_scores": 704369,
+            "rescored_positions": 176153,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          }
+        }
+      }
+    },
+    "72": {
+      "matrix_FP4_shortlist_2048": {
+        "outcome": "eligible_for_serving_shadow",
+        "checks": {
+          "graph_capture_and_changed_replay": true,
+          "selection_equivalence": true,
+          "all_candidate_samples_faster_than_all_reference_samples": true
+        },
+        "selection": {
+          "initial_selection": true,
+          "changed_selection": true,
+          "exact_tie_outputs": true,
+          "graph_initial": true,
+          "graph_changed": true
+        },
+        "reference_wall_time": {
+          "min_ns": 826077660,
+          "median_ns": 857725940,
+          "max_ns": 875369280
+        },
+        "candidate_wall_time": {
+          "min_ns": 254289590,
+          "median_ns": 254814350,
+          "max_ns": 255608470
+        },
+        "median_speedup": 3.366081776791613,
+        "score_differences": {
+          "initial_scores": {
+            "compared_valid_scores": 1179396,
+            "rescored_positions": 147456,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          },
+          "changed_scores": {
+            "compared_valid_scores": 1097501,
+            "rescored_positions": 137241,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          }
+        }
+      },
+      "matrix_FP4_shortlist_4096": {
+        "outcome": "eligible_for_serving_shadow",
+        "checks": {
+          "graph_capture_and_changed_replay": true,
+          "selection_equivalence": true,
+          "all_candidate_samples_faster_than_all_reference_samples": true
+        },
+        "selection": {
+          "initial_selection": true,
+          "changed_selection": true,
+          "exact_tie_outputs": true,
+          "graph_initial": true,
+          "graph_changed": true
+        },
+        "reference_wall_time": {
+          "min_ns": 826077660,
+          "median_ns": 857725940,
+          "max_ns": 875369280
+        },
+        "candidate_wall_time": {
+          "min_ns": 414095820,
+          "median_ns": 415009690,
+          "max_ns": 415687080
+        },
+        "median_speedup": 2.0667612363460717,
+        "score_differences": {
+          "initial_scores": {
+            "compared_valid_scores": 1179396,
+            "rescored_positions": 294912,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          },
+          "changed_scores": {
+            "compared_valid_scores": 1097501,
+            "rescored_positions": 274457,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          }
+        }
+      }
+    },
+    "96": {
+      "matrix_FP4_shortlist_2048": {
+        "outcome": "eligible_for_serving_shadow",
+        "checks": {
+          "graph_capture_and_changed_replay": true,
+          "selection_equivalence": true,
+          "all_candidate_samples_faster_than_all_reference_samples": true
+        },
+        "selection": {
+          "initial_selection": true,
+          "changed_selection": true,
+          "exact_tie_outputs": true,
+          "graph_initial": true,
+          "graph_changed": true
+        },
+        "reference_wall_time": {
+          "min_ns": 1024929470,
+          "median_ns": 1163994640,
+          "max_ns": 1250493480
+        },
+        "candidate_wall_time": {
+          "min_ns": 267400250,
+          "median_ns": 267954220,
+          "max_ns": 268556850
+        },
+        "median_speedup": 4.344005629021256,
+        "score_differences": {
+          "initial_scores": {
+            "compared_valid_scores": 1572528,
+            "rescored_positions": 196608,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          },
+          "changed_scores": {
+            "compared_valid_scores": 1490633,
+            "rescored_positions": 186393,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          }
+        }
+      },
+      "matrix_FP4_shortlist_4096": {
+        "outcome": "eligible_for_serving_shadow",
+        "checks": {
+          "graph_capture_and_changed_replay": true,
+          "selection_equivalence": true,
+          "all_candidate_samples_faster_than_all_reference_samples": true
+        },
+        "selection": {
+          "initial_selection": true,
+          "changed_selection": true,
+          "exact_tie_outputs": true,
+          "graph_initial": true,
+          "graph_changed": true
+        },
+        "reference_wall_time": {
+          "min_ns": 1024929470,
+          "median_ns": 1163994640,
+          "max_ns": 1250493480
+        },
+        "candidate_wall_time": {
+          "min_ns": 426995680,
+          "median_ns": 428278910,
+          "max_ns": 428905130
+        },
+        "median_speedup": 2.717842538639131,
+        "score_differences": {
+          "initial_scores": {
+            "compared_valid_scores": 1572528,
+            "rescored_positions": 393216,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          },
+          "changed_scores": {
+            "compared_valid_scores": 1490633,
+            "rescored_positions": 372761,
+            "different_scores_at_rescored_positions": 0,
+            "missed_original_topk": 0
+          }
+        }
+      }
+    }
+  },
+  "selected_method": "matrix_FP4_shortlist_2048",
+  "timing_selection_worst_shape_median_speedup": {
+    "matrix_FP4_shortlist_2048": 2.1790676904409274,
+    "matrix_FP4_shortlist_4096": 1.3225368813503566
+  },
+  "device_released": true,
+  "model_requests_in_component": 0,
+  "real_service_shadow": {
+    "state": "both_P_D_permits_delivered",
+    "planned_requests": 16,
+    "input_tokens": 32768,
+    "output_tokens": 96,
+    "stock_output_writer_retained": true,
+    "scored": false
+  },
+  "qualification": "Every deterministically checked written slot matched, including graph replay. The component is a fixture. Live coverage, compiler acceptance, and end-to-end quality/latency remain pending.",
+  "sources_sha256": {
+    "component_plan": "f5bb418141ffcb0497727188208ac5ae71da6c73f0569d47ce1c8299ff615640",
+    "component_device": "96a26bac49803af586d4979c53c8680a5b2f038a6db12c0c168c650a8a742e5d",
+    "component_result": "7194ff012475e8a88317f57fde747d4bb20703f40b3e85567f304c9b17687d1f",
+    "real_service_plan": "43fc9eba1082cf7bbac738be8efc324a320b93de3455c91224b7774ad84788e6",
+    "real_service_permits": "4f871820da111afee1520c5baf515ee27ea987d87966bee9120a381e39e26ac4"
+  }
+}

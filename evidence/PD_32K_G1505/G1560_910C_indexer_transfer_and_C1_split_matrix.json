@@ -1,0 +1,99 @@
+{
+  "scope": "Offline source comparison and prepared 32K C1 consume component, Ascend 910B1 aarch64.",
+  "hardware_and_stacks": {
+    "current_G1554": "910B1 8P+8D, DeepSeek-V4.1-Flash W4A8, SGLang 0.5.24.dev536+g8a0edcf79, CANN 9.1.0",
+    "reference": "910C 16 logical dies, DeepSeek-V4.1-Flash-1017 W8A8, archived G132/G133"
+  },
+  "910C_archive": {
+    "commit": "0103caa3b4f71f80818663e86fbe8cc497c875bd",
+    "relative_source": "reproduction/20261116/runtime/compat/runtime/g31/native/sglang/srt/hardware_backend/npu/attention/ascend_dsv4_backend.py",
+    "source_sha256": "133bbaf267be72e78870e79ec31d70e66cc83250ea29b368a963b34faad45180",
+    "manifest_sha256": "ad35d206df937da18f422d0a849d78b0274fc7a347a6af2de8ff2cf769aeb712",
+    "indexer_contract": "The fused C4 route dynamically quantizes Q, and passes K and scale, page table, compressed lengths, tail remainder and metadata to the native indexer."
+  },
+  "same_910B_guardrails": {
+    "direct_BF16_C2_replay_slots_strictly_below_FP4_cutoff": 629,
+    "direct_BF16_C2_scope": "One 32K/O24 stock-output graph shadow; rank-and-replay instances.",
+    "direct_INT8_C2_fixture_rows_with_different_physical_slots": 96,
+    "direct_INT8_C2_fixture_slots_strictly_below_FP4_cutoff": 356,
+    "direct_INT8_C2_scope": "Single 96-row synthetic 910B component fixture.",
+    "evidence_sha256": {
+      "G1541_32K_C2_live_slot_shadow_and_Prefill_MLA_ABI.json": "bd35331fd40e12dd5fe2ed72805cdaed5fbb27ea36a9455c70a2aa3458ed4953",
+      "G1531_32K_A2_prefill_and_native_decode_components.json": "c8d047112baf2965b61fbf132b0b2effe8aa793f9d7809186dccc569c3ba4b56"
+    }
+  },
+  "prior_C1_matrix": {
+    "fixture_rows": 96,
+    "prior_result_sha256": "b7c275d1ee879ff653b61212bd46c25fd03e394da5e086637aabd4f59d940c25",
+    "arms": {
+      "bf16_input_fp32_output": {
+        "initial_ordered_topk_different_rows": 1,
+        "changed_ordered_topk_different_rows": 0,
+        "stock_component_median_ns": 1132602170,
+        "matrix_component_median_ns": 75681050
+      },
+      "fp32_input_fp32_output": {
+        "initial_ordered_topk_different_rows": 1,
+        "changed_ordered_topk_different_rows": 0,
+        "stock_component_median_ns": 1112719600,
+        "matrix_component_median_ns": 78680380
+      }
+    },
+    "decision": "Initial ordered TopK differs in one row for each tested arm. Actual consuming writer and exact ties still require G1556 validation."
+  },
+  "candidate": {
+    "scope": "C1 consume component, unchanged candidate blocks, selection and physical writer.",
+    "method": "split_bf16_input_fp32_output",
+    "original_stock_FP4_sha256": "78ef494de0b0b40974f4d6c70b01f6143e8d2a375a1ce20bc3a24938570551ef",
+    "score_accumulation": "Split the 128 input elements into even/odd BF16 64-wide operands. Add their FP32 BMM results before ReLU, weighting and head reduction.",
+    "positions_per_tile": 2048,
+    "fixture_rows": 96,
+    "reference_arms": [
+      "original paged FP4 score and writer",
+      "unsplit tiled BF16 input / FP32 output"
+    ],
+    "cpu_fp32_order_witness": {
+      "whole_dot": [
+        0.0,
+        0.5
+      ],
+      "split_dot": [
+        1.0,
+        0.5
+      ],
+      "top1_swaps": true,
+      "scope": "Sequential FP32 accumulation with exactly representable BF16 inputs, an existence witness rather than Ascend output."
+    },
+    "package_plan_sha256": "53f5217c7eccb0e1860b01ffdc345fccd67adb1aa7355fe1237e0cb49010a3b1",
+    "package_source_pins": {
+      "probe.py": "b34fff1f1d81623b4ce59d81042abeda939c0ae2b36b852b842b3ec9d497ff99",
+      "compact_fp4_decode_scoring.py": "e9a01e2d2271951258741f923ea9c5afbd51b8cd4688f35b506d2faa360f43dc",
+      "probe_g1542_compact_fp4.py": "f0ef4ff7648b75591a9d724077bdd76cfdd6333c5a6476946692d3b1871dfea8",
+      "probe_32k_a2_fp4_paths.py": "1963d4061578f404f8ecab7f9af2655ff50ca91aebc8ef15e02bda6e2f115caf",
+      "stock.py": "2dc6ad3f495772d55953507a62ffbc1f66aff461fa8731a6251a52f3c90d57c9",
+      "freqs_compat.py": "14bcb9ef3165ed382a5dbef8f6b479d3dd862d527a6bd8f649cb7eb12e0a422c",
+      "a2_fp4_index_pages.py": "fd56b95d73ae8e41131a1ad7227ce8457ac5a1c21142033959c58bdcfc84f37d",
+      "c1_tiled_matrix_f32.py": "14b90122737a412cd28062aa248db654de1da85d2f09b8ca3fb244ee1c7112e3"
+    },
+    "archived_new_sources": {
+      "code/SG_32K_C1_split_matrix_G1560/c1_tiled_matrix_f32.py": "14b90122737a412cd28062aa248db654de1da85d2f09b8ca3fb244ee1c7112e3",
+      "code/SG_32K_C1_split_matrix_G1560/probe.py": "b34fff1f1d81623b4ce59d81042abeda939c0ae2b36b852b842b3ec9d497ff99"
+    },
+    "device_acceptance_required": [
+      "exact written physical slots at initial inputs and changed graph replay",
+      "exact ties",
+      "component latency"
+    ],
+    "deployment_or_device_validation": false
+  },
+  "active_run": {
+    "W4_observed_at_UTC": "2026-11-23T12:09:25.296594+00:00",
+    "verified_warmups": 3,
+    "decode_running_requests": 16.0,
+    "signed_observation_sha256": "db401a54ce913fc940771d52018c295b1fafa4641821f177281f7504745fee29",
+    "formal_submitted": false
+  },
+  "next_decision": "Complete the signed measurement sequence and existing G1555/G1556. Use this component only if the original matrix precision checks leave a material correctness difference.",
+  "model_requests_from_analysis": 0,
+  "device_workloads_started": 0
+}

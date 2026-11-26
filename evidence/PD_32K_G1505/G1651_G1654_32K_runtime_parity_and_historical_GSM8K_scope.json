@@ -1,0 +1,94 @@
+{
+  "hardware": "Ascend 910B1 aarch64, 8P + 8D",
+  "model": "DeepSeek-V4.1-Flash W4A8",
+  "workload": {
+    "input_tokens": 32768,
+    "output_tokens": 1024,
+    "concurrency": 16,
+    "requests_per_phase": 32
+  },
+  "formal_performance_evidence_sha256": "1b6ef358491c85c42610d820d12c33eb397b100927aa5b276d4a940d6ee59088",
+  "vLLM_0.32.0rc1": {
+    "prefill": {
+      "configured": {
+        "tensor-parallel-size": 8,
+        "pipeline-parallel-size": 1,
+        "data-parallel-size": 1,
+        "enable-expert-parallel": true,
+        "max-model-len": 263296,
+        "max-num-seqs": 16,
+        "max-num-batched-tokens": 8192,
+        "enable-chunked-prefill": true,
+        "enable-prefix-caching": true,
+        "speculative-config": {
+          "num_speculative_tokens": 5,
+          "method": "dspark",
+          "enforce_eager": true
+        }
+      },
+      "runtime_worker_TP_ranks_verified": [],
+      "runtime_max_model_len": 263296,
+      "runtime_receipt_sha256": "1c3c583b0c4306b481cd97d80ca4a319bc0429c32137de7ad061de7813a489b4"
+    },
+    "decode": {
+      "configured": {
+        "tensor-parallel-size": 8,
+        "pipeline-parallel-size": 1,
+        "data-parallel-size": 1,
+        "enable-expert-parallel": true,
+        "max-model-len": 263296,
+        "max-num-seqs": 16,
+        "max-num-batched-tokens": 1024,
+        "enable-chunked-prefill": true,
+        "enable-prefix-caching": true,
+        "speculative-config": {
+          "num_speculative_tokens": 5,
+          "method": "dspark",
+          "enforce_eager": false
+        },
+        "compilation-config": {
+          "cudagraph_mode": "FULL_DECODE_ONLY"
+        }
+      },
+      "runtime_worker_TP_ranks_verified": [],
+      "runtime_max_model_len": 263296,
+      "runtime_receipt_sha256": "facf39a6d0a4e2eff58c327b7bef8be40a9e3cc3de49b05cb1ac2367a8e407bf"
+    }
+  },
+  "vLLM_manifest_sha256": "ce100fd8583fbbc0a556ee99098d97789d539fbddfd305fe364cad11b508b432",
+  "SGLang_1651_decode_server_info": {
+    "tp_size": 8,
+    "ep_size": 8,
+    "pp_size": 1,
+    "context_length": 263296,
+    "max_running_requests": 16,
+    "chunked_prefill_size": 1024,
+    "speculative_algorithm": "DSPARK",
+    "speculative_num_draft_tokens": 6,
+    "disable_overlap_schedule": false,
+    "disable_radix_cache": false,
+    "disaggregation_decode_enable_radix_cache": true,
+    "decode_graph_backend": "full"
+  },
+  "SGLang_live_D_graph_evidence_sha256": "ab9d4f5ab4bc140aa0b0c8a55527c041e7ce43a8e483f4d9297cf5fb74536af4",
+  "DSPARK_proposals_explanation": {
+    "vLLM_configured_proposals": 5,
+    "SGLang_1651_configured_target_width": 6,
+    "SGLang_1661_observed_proposals_per_verify_in_later_first_wave": 5,
+    "diagnostic_evidence_sha256": "ae2618dbce9a1d31424896a37ebc5b0a2c75c3bcff6372d1959cc364bfcf5264",
+    "scope": "Different argument names, later SGLang counters show five actual proposals. vLLM per-request acceptance and cross-engine physical work per verification are not established by the launch settings."
+  },
+  "quality": {
+    "request_bodies_matched": 1319,
+    "scope": "Historical DeepSeek-V4.1-Flash-1017 W4A8 GSM8K pair on 910B1 8P+8D, SGLang G1515/G1514 and vLLM G1506",
+    "official_correct": {
+      "sglang": 1262,
+      "vllm": 1269
+    },
+    "SGLang_minus_vllm_percentage_points": -0.530705079605762,
+    "exact_paired_mcnemar_two_sided_p": 0.11846923828125,
+    "paired_historical_evidence_sha256": "a88d4cf256d5117b781d0850db06c69d9dcb2190445fe6abfa7c879537ba6163",
+    "G1651_G1654_HBM_and_output_functional_checks_are_not_a_fresh_GSM8K_pair": true
+  },
+  "new_model_requests": 0
+}
