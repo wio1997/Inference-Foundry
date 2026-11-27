@@ -1,0 +1,20 @@
+--- a/dispatch_ffn_combine_kernel.hpp
++++ b/dispatch_ffn_combine_kernel.hpp
+@@ -250,10 +250,13 @@
+         preSumBeforeRank.SetGlobalBuffer(reinterpret_cast<__gm__ int32_t*>(workspaceInfo.ptrSumBeforeRank));
+         gmXActiveMask.SetGlobalBuffer(reinterpret_cast<__gm__ bool*>(params.ptrXActiveMask));
+         
+-        isCombineV1 = true;
+-        if (params.problemShape.m() * params.topK <= 4096) {
+-            isCombineV1 = false;
+-        }
++        // A rank with no source tokens can still own substantial received work
++        // in the SGLang EP16 target prefill path. Try the existing grouped
++        // return epilogue for that geometry. Keep the device ABI and capacity.
++        const bool emptySourceWithLargeReceiveCapacity = params.problemShape.m() == 0 &&
++            params.EP == 16 && params.expertPerRank == 25 && params.topK == 6 &&
++            params.maxOutputSize >= 2048;
++        isCombineV1 = emptySourceWithLargeReceiveCapacity || params.problemShape.m() * params.topK > 4096;
+     }
+ 
+     template<typename T>
