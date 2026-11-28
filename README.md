@@ -1,9 +1,10 @@
 # SGLang / DeepSeek-V4.1-Flash-1017 W8A8 / 910C
 
-**当前对比与复现** [QLI + FuseEP 四档联测](docs/006-qli-fuseep-comparison/README.md)。32K、64K、128K、256K 输出吞吐比同机优化 vLLM 高 3.37% / 7.86% / 32.00% / 3.17%。
+**当前对比与复现** [vLLM-Ascend 0.32.0rc1 A3 同机四档](docs/007-vllm032rc1-comparison/README.md)。SGLang 吞吐领先 26.82% / 48.24% / 52.62% / 77.35%，平均和 P99 TTFT、TPOT 均领先。
 
 | 编号 | 对象 | 一句话结论 | 关键数字 | 状态 | 入口 |
 |---|---|---|---|---|---|
+| 007 | vLLM-Ascend 0.32.0rc1 A3 同机对照 | 共用权重及 AISBench 口径，启动共享项按有效语义对齐 | +26.82% / +48.24% / +52.62% / +77.35%；384 条请求 | 四档复算，单批次 | [源码、复现及逐轮证据](docs/007-vllm032rc1-comparison/README.md) |
 | 006 | QLI 候选 mask + FuseEP 零发送 rank 合并路径 | 双方四档逐请求复算通过，保留原 SGLang 架构 | +3.37% / +7.86% / +32.00% / +3.17%；主对比 384 条请求，含辅助对照共 576 条 | 四档吞吐领先，单批次 | [源码、复现和证据](docs/006-qli-fuseep-comparison/README.md) |
 | 005 | 当前融合MoE/query分片/mHC/采样修复与优化native对照 | 代码/依赖/启动和AISBench入口已归档；当前SG短档落后、长档确认领先 | 相对当前native：−1.42% / −9.39% / +7.92% / +8.51%；22阶段528请求 | 测量有证据，目标未完成；便携重建未重新上板 | [完整复现与参数](docs/005-current-comparison/README.md) |
 | 004 | overlap采样惩罚字段契约 | 补回已准备的最小长度/EOS屏蔽；历史吞吐保留，纯算子收益归因受限 | CPU 24用例、实际模型2探针通过；无收益声明 | 正确性局部验证；完整质量/性能目标未验收 | [源码、补丁、证据与边界](docs/004-sampling-contract/README.md) |

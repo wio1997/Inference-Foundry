@@ -1,0 +1,70 @@
+{
+  "comparison": "SG Lang QLI and FuseEP versus vLLM-Ascend 0.32.0rc1 A3",
+  "source_manifests": {
+    "sglang": "c74457cb916b44bd597ff4faa0461e56477c27945a3b50963aed540ec91053d6",
+    "prior_native_reference": "2d516e97ca398405bba7c3ed5b5a459cd8e3eb54abc65561a5de61717b53cd0a"
+  },
+  "vllm_image_id": "sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c",
+  "native_packages": {
+    "vllm": "0.32.0+empty",
+    "vllm-ascend": "0.32.0rc1",
+    "torch": "2.10.0+cpu",
+    "torch-npu": "2.10.0.post7",
+    "triton-ascend": "3.6.0.post2",
+    "vllm_source": {
+      "package": "/vllm-workspace/vllm/vllm/__init__.py",
+      "git": "5df63a7203cdb9328d824a27b682e77c7b9928be"
+    },
+    "vllm_ascend_source": {
+      "package": "/vllm-workspace/vllm-ascend/vllm_ascend/__init__.py",
+      "git": "24487f4f48ee99cf45d86d1c504e645549b8c1ef"
+    }
+  },
+  "shared": {
+    "devices": 16,
+    "attention_tp": 4,
+    "dp": 4,
+    "ep_enabled": true,
+    "effective_local_active_request_cap": 4,
+    "context_total": 270336,
+    "prefill_numeric_limit": 8192,
+    "kv_cache_external_dtype": "bfloat16",
+    "kv_page_size": 128,
+    "allocation_fraction_parameter": 0.93,
+    "engram_placement": "host_dram_shared_per_node",
+    "prefix_cache_enabled": true,
+    "cache_reset_each_phase": true,
+    "dspark_draft_tokens": 5,
+    "decode_graph_enabled": true,
+    "input_tokens": [
+      32768,
+      65536,
+      131072,
+      262144
+    ],
+    "output_tokens": 1024,
+    "concurrency": 16,
+    "warmup_requests": 16,
+    "formal_requests": 32
+  },
+  "scope_differences": {
+    "parallel": "SG TP16 with DP attention groups 4x4 vs vLLM TP4 x DP4; expert routing implementation differs",
+    "budget": "SG chunked prefill 8192 effective per DP; vLLM 8192 scheduler token budget per DP, can include decode",
+    "memory": "Both use 0.93 parameter; memory calendars and internal allocation differ",
+    "graph": "SG full decode and eager prefill; vLLM FULL_DECODE_ONLY. Capture buckets are framework-specific",
+    "native_options": "SWA bounded replay enabled, FlashComm1 disabled according to pinned A3 guide; fused MC2, CPU binding, Engram/DSA overlap retained; old DSA CP flag rejected by 0.32.0rc1 VllmConfig",
+    "sglang_options": "Frozen SGLang QLI/FuseEP runtime retains SGLang router and padding/graph implementations",
+    "data": "Identical per-phase data and token checks. vLLM and SGLang run consecutively on the same node"
+  },
+  "input_match_basis": "Eight unchanged preset input identities pinned in source runtime",
+  "sglang_local_cap_source": "Original same-node verified controller load records",
+  "vllm_effective_compiler_defaults": {
+    "enable_npugraph_ex": true,
+    "enable_static_kernel": false,
+    "enable_super_kernel": false,
+    "fuse_norm_quant": true,
+    "fuse_qknorm_rope": true,
+    "fuse_muls_add": true
+  },
+  "native_compile_cache_reuse": "Only exact earlier attempt with same image, model controls and launcher; device graph still recaptured before warmup."
+}

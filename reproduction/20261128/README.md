@@ -1,6 +1,6 @@
 # 2026-11-28 910C SGLang 与优化 vLLM 对比复现
 
-[分支索引](../../README.md) · [结果与适用范围](../../docs/006-qli-fuseep-comparison/README.md) · [前一代依赖归档](../20261116/README.md)
+[分支索引](../../README.md) · [结果与适用范围](../../docs/006-qli-fuseep-comparison/README.md) · [前一代依赖归档](../20261116/README.md) · [同日 0.32.0rc1 对照](vllm032rc1/README.md)
 
 | 内容 | 入口 |
 | --- | --- |
