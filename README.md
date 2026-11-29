@@ -4,7 +4,7 @@
 
 | 编号 | 对象 | 一句话结论 | 关键数字 | 状态 | 入口 |
 |---|---|---|---|---|---|
-| 009 | 四提案 SGLang / vLLM 双机 1P1D | 迁移到独立 Prefill 与 Decode 角色，核对 KV 传输与同口径稳态性能 | vLLM 32K 631.0994 tok/s，32/32 成功 | vLLM 32K 验收，长档及 SGLang 待验证 | [双机复现与调整](docs/009-dsv41-1p1d/README.md) |
+| 009 | 四提案 SGLang / vLLM 双机 1P1D | 迁移到独立 Prefill 与 Decode 角色，核对 KV 传输与同口径稳态性能 | vLLM 631.10 / 391.35 / 206.96 / 97.00 tok/s | vLLM 四档稳态，SGLang 分离待验证 | [双机复现与调整](docs/009-dsv41-1p1d/README.md) |
 | 008 | 四提案 SGLang / FlashComm1 稳态对照 | 原生 SGLang 路由、QLI、FuseEP 与 DSpark 保留，四档均领先 | +12.73% / +9.72% / +21.38% / +32.07%；384 条时钟复算 | 四档验收，单批次 | [结果、历史和复现](docs/008-width4-steady-comparison/README.md) |
 | 007 | vLLM-Ascend 0.32.0rc1 A3 同机对照 | 共用权重及 AISBench 口径，启动共享项按有效语义对齐 | +26.82% / +48.24% / +52.62% / +77.35%；384 条请求 | 四档复算，单批次 | [源码、复现及逐轮证据](docs/007-vllm032rc1-comparison/README.md) |
 | 006 | QLI 候选 mask + FuseEP 零发送 rank 合并路径 | 双方四档逐请求复算通过，保留原 SGLang 架构 | +3.37% / +7.86% / +32.00% / +3.17%；主对比 384 条请求，含辅助对照共 576 条 | 四档吞吐领先，单批次 | [源码、复现和证据](docs/006-qli-fuseep-comparison/README.md) |

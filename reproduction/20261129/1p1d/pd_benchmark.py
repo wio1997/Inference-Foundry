@@ -74,6 +74,14 @@ def add_boundary(out, phase, length, stage):
         f.write(json.dumps({"stage": stage, "input_tokens": length, "phase": phase, "wall_epoch_seconds": time.time()}) + "\n")
 
 
+def wait_marker(path):
+    deadline = time.monotonic() + 300
+    while not path.exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"role evidence marker is missing: {path}")
+        time.sleep(1)
+
+
 def launch(args):
     runtime = args.runtime.resolve()
     run = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + args.engine
@@ -106,15 +114,12 @@ def launch(args):
         canary(f"http://127.0.0.1:{args.proxy_port}", out / "canary.json")
         for length in args.profiles:
             for phase, count in (("warmup", 16), ("formal", 32)):
+                gate = None
                 if phase == "formal" and args.formal_gate_dir:
                     gate = args.formal_gate_dir / f"formal_{length}"
                     gate.mkdir(parents=True, exist_ok=False)
                     (gate / "result_path").write_text(str(out) + "\n")
-                    deadline = time.monotonic() + 300
-                    while not (gate / "start").exists():
-                        if time.monotonic() >= deadline:
-                            raise TimeoutError(f"role evidence not collected for {length}")
-                        time.sleep(1)
+                    wait_marker(gate / "start")
                 original = runtime / "configs" / f"aisbench_{args.engine}_{phase}_{length}.py"
                 host_port = "host_port=18168" if args.engine == "vllm" else "host_port=18167"
                 body = original.read_text()
@@ -142,6 +147,9 @@ def launch(args):
                 result["scope"] = "请求、token 和客户端时钟已校验，稳态与两节点设备归属须结合服务端证据。"
                 (out / f"{phase}_{length}_validation.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
                 print(json.dumps({"path": str(out), "phase": phase, "length": length, "success": count, "output_tps": result["output_tokens_per_s"]}), flush=True)
+                if gate and args.hold_after_formal:
+                    (gate / "done").touch()
+                    wait_marker(gate / "continue")
     finally:
         subprocess.run(["docker", "stop", "--time", "15", client], check=False, timeout=40)
 
@@ -160,8 +168,10 @@ def main():
     parser.add_argument("--profiles", type=int, nargs="+", choices=PROFILES, default=PROFILES)
     parser.add_argument("--benchmark-lock", type=Path)
     parser.add_argument("--formal-gate-dir", type=Path, help="Wait for a formal_N/start marker after warmup")
+    parser.add_argument("--hold-after-formal", action="store_true", help="Wait for formal_N/continue after writing results")
     args = parser.parse_args()
     assert len(set(args.profiles)) == len(args.profiles)
+    assert not args.hold_after_formal or args.formal_gate_dir
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     with args.benchmark_lock.open("a") if args.benchmark_lock else nullcontext() as lock:

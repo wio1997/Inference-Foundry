@@ -99,3 +99,5 @@ python3 "$PD/pd_benchmark.py" --runtime "$RUNTIME" --model "$MODEL" --engine vll
 ```
 
 使用 [角色证据脚本](pd_role_evidence.py) 记录两机的运行代次、设备归属、编译缓存和日志。时间窗内存在编译、权重加载、设备混用、失败请求、长度不符或 KV 交接失败的批次保留原件并排除计分。`pd-results` 内保留 AISBench 原始数据、长度和 SQLite 时钟核对、输出吞吐、平均与 P99 TTFT/TPOT。判断反超时使用两臂相同负载和有效稳态批次，记录小差异的自然波动与各档取舍。
+
+跨节点采集时可添加 `--formal-gate-dir "$WORK/evidence/phase-gates" --hold-after-formal`。在该目录见到 `formal_N/result_path` 时采集正式前快照并写入 `formal_N/start`。见到 `formal_N/done` 时采集正式后快照，再写入 `formal_N/continue`。每次等待上限为 300 秒，阶段中止的已写文件仍留存。
