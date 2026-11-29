@@ -9,3 +9,5 @@
 | 08:46–08:50 | 用两机点对点传输恢复镜像和源码准备 | D 侧 Docker 守护进程解析镜像仓库失败。由 P 导出已有固定镜像，由 D 传回已校验的固定源码归档 | 两机镜像 ID 与历史一致，八份负载由相同归档还原并校验。[资产核对](../../reproduction/20261129/1p1d/evidence/preflight.json) |
 | 08:50–08:52 | 源码 CPU 构建缺少 `patchelf`，改用匹配的历史算子工件 | 逐个核对 QLI、FuseEP、登记库和接入扩展 SHA-256，再复用对应目录与扩展 | 两机各有 23 个二进制 SHA 与归档匹配，包括 8 个关键算子文件。两套 SGLang 角色命令的挂载均存在。[安装核验入口](../../reproduction/20261129/1p1d/stage_verified_binaries.py) |
 | 08:54–09:05 | P 缓存清理接口返回 HTTP 404，启用 `VLLM_SERVER_DEV_MODE=1` 后重新启动 P | 恢复阶段前缀缓存清理入口。保留 D 的同一容器和权重读入进度 | P 第二代重新取得既有设备锁，4/4 API 就绪，4/4 缓存清理调用返回 200。[当前现场摘要](../../reproduction/20261129/1p1d/evidence/preflight.json) |
+| 09:18–09:19 | 等待所有角色 API 就绪后启动代理并做真实生成 | 代理将 Prefill 生成的 KV 交接参数传给 Decode，后者通过 Mooncake 搬运 KV | 代理返回 3 个生成 token，Decode 两个 TP worker 记录同一请求 KV 搬运完成。首请求仍有 Triton 准备活动。[现场摘要](../../reproduction/20261129/1p1d/evidence/preflight.json) |
+| 09:20–09:24 | 先完成 32K 预热，再经两机快照确认正式窗口的设备归属和编译状态 | 清理前缀缓存后复用固定 C16 和 1024 输出，保留逐请求时钟。以 formal 前后两个角色的缓存和编译日志核对是否存在编译 | 32/32 正式请求，输出吞吐 631.0994 tok/s。两机无观测到的编译活动，Decode 对 32 条请求记录了 64 个 KV 搬运事件。[32K 证据](../../reproduction/20261129/1p1d/evidence/vllm-32k.json) |

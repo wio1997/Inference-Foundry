@@ -106,6 +106,15 @@ def launch(args):
         canary(f"http://127.0.0.1:{args.proxy_port}", out / "canary.json")
         for length in args.profiles:
             for phase, count in (("warmup", 16), ("formal", 32)):
+                if phase == "formal" and args.formal_gate_dir:
+                    gate = args.formal_gate_dir / f"formal_{length}"
+                    gate.mkdir(parents=True, exist_ok=False)
+                    (gate / "result_path").write_text(str(out) + "\n")
+                    deadline = time.monotonic() + 300
+                    while not (gate / "start").exists():
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError(f"role evidence not collected for {length}")
+                        time.sleep(1)
                 original = runtime / "configs" / f"aisbench_{args.engine}_{phase}_{length}.py"
                 host_port = "host_port=18168" if args.engine == "vllm" else "host_port=18167"
                 body = original.read_text()
@@ -150,6 +159,7 @@ def main():
     parser.add_argument("--reset-endpoint", action="append", required=True)
     parser.add_argument("--profiles", type=int, nargs="+", choices=PROFILES, default=PROFILES)
     parser.add_argument("--benchmark-lock", type=Path)
+    parser.add_argument("--formal-gate-dir", type=Path, help="Wait for a formal_N/start marker after warmup")
     args = parser.parse_args()
     assert len(set(args.profiles)) == len(args.profiles)
     signal.signal(signal.SIGTERM, stop)
