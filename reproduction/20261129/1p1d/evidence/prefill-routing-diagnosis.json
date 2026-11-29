@@ -1,0 +1,63 @@
+{
+  "scope": "取正式前后 Prefill 日志偏移内的输入 token 总量观测。各组长度等效量按请求的固定输入长度整除，日志可包含少量额外 token。",
+  "effective_prefill_load_balance_method": "follow_bootstrap_room",
+  "routing_rule": "bootstrap_room % number_of_prefill_dp_workers",
+  "input_distribution": {
+    "32768": {
+      "0": {
+        "logged_tokens": 294913,
+        "input_length_equivalents": 9
+      },
+      "1": {
+        "logged_tokens": 229376,
+        "input_length_equivalents": 7
+      },
+      "2": {
+        "logged_tokens": 360448,
+        "input_length_equivalents": 11
+      },
+      "3": {
+        "logged_tokens": 163840,
+        "input_length_equivalents": 5
+      }
+    },
+    "65536": {
+      "0": {
+        "logged_tokens": 524289,
+        "input_length_equivalents": 8
+      },
+      "1": {
+        "logged_tokens": 655360,
+        "input_length_equivalents": 10
+      },
+      "2": {
+        "logged_tokens": 458752,
+        "input_length_equivalents": 7
+      },
+      "3": {
+        "logged_tokens": 458752,
+        "input_length_equivalents": 7
+      }
+    },
+    "131072": {
+      "0": {
+        "logged_tokens": 917505,
+        "input_length_equivalents": 7
+      },
+      "1": {
+        "logged_tokens": 524288,
+        "input_length_equivalents": 4
+      },
+      "2": {
+        "logged_tokens": 917504,
+        "input_length_equivalents": 7
+      },
+      "3": {
+        "logged_tokens": 1835008,
+        "input_length_equivalents": 14
+      }
+    }
+  },
+  "hypothesis": "Prefill 采用现有 round_robin 后，按组输入工作趋于均衡并缩短关键路径等待。Decode 继续按现有元数据查询实际 Prefill DP rank。",
+  "test": "保留相同模型、chunk、P/D 拓扑与请求。用新 bootstrap port 触发 Decode 重新获取 Prefill 路由元数据。比较两臂 32K 与 128K 的分布和端到端表现。"
+}

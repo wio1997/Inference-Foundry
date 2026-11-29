@@ -6,7 +6,7 @@ from pathlib import Path
 import shlex
 
 
-def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None, a3_pd_pool_patch=None, plain_static_memory=False, decode_padded_heads=False, disable_expandable_segments=False, fuseep_dp8_patch=None, mooncake_segment_patch=None, decode_mhc_patch=None, decode_max_total_tokens=None, decode_dp_size=8, prefill_fuseep_patch=None, prefill_hccl_buffsize=None):
+def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None, a3_pd_pool_patch=None, plain_static_memory=False, decode_padded_heads=False, disable_expandable_segments=False, fuseep_dp8_patch=None, mooncake_segment_patch=None, decode_mhc_patch=None, decode_max_total_tokens=None, decode_dp_size=8, prefill_fuseep_patch=None, prefill_hccl_buffsize=None, prefill_load_balance=None, prefill_bootstrap_port=19410):
     observed = recipe / "deployment" / "sglang-docker.json"
     argv = json.loads(observed.read_text())
     for i, token in enumerate(argv):
@@ -32,7 +32,9 @@ def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_proto
             assert script.count("--max-total-tokens 1100000") == 1
             script = script.replace("--max-total-tokens 1100000", f"--max-total-tokens {decode_max_total_tokens}", 1)
     script += f" --disaggregation-mode {role} --disaggregation-transfer-backend {backend}"
-    script += " --disaggregation-bootstrap-port 19410"
+    script += f" --disaggregation-bootstrap-port {prefill_bootstrap_port if is_prefill else 19410}"
+    if is_prefill and prefill_load_balance:
+        script += f" --load-balance-method {prefill_load_balance}"
     if backend == "mooncake":
         script = script.replace(
             "; exec python3 -m sglang.launch_server",
@@ -123,6 +125,8 @@ def main():
     parser.add_argument("--fuseep-dp8-patch", type=Path)
     parser.add_argument("--prefill-fuseep-patch", type=Path)
     parser.add_argument("--prefill-hccl-buffsize", type=int)
+    parser.add_argument("--prefill-load-balance", choices=("round_robin", "follow_bootstrap_room"))
+    parser.add_argument("--prefill-bootstrap-port", type=int, default=19410)
     parser.add_argument("--mooncake-segment-patch", type=Path)
     parser.add_argument("--decode-mhc-patch", type=Path)
     parser.add_argument("--decode-max-total-tokens", type=int)
@@ -130,7 +134,7 @@ def main():
     parser.add_argument("--transfer-protocol", choices=("device_rdma", "sdma"), default="device_rdma")
     parser.add_argument("--shell", action="store_true")
     args = parser.parse_args()
-    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch, args.a3_pd_pool_patch, args.plain_static_memory, args.decode_padded_heads, args.disable_expandable_segments, args.fuseep_dp8_patch, args.mooncake_segment_patch, args.decode_mhc_patch, args.decode_max_total_tokens, args.decode_dp_size, args.prefill_fuseep_patch, args.prefill_hccl_buffsize)
+    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch, args.a3_pd_pool_patch, args.plain_static_memory, args.decode_padded_heads, args.disable_expandable_segments, args.fuseep_dp8_patch, args.mooncake_segment_patch, args.decode_mhc_patch, args.decode_max_total_tokens, args.decode_dp_size, args.prefill_fuseep_patch, args.prefill_hccl_buffsize, args.prefill_load_balance, args.prefill_bootstrap_port)
     print(shlex.join(argv) if args.shell else json.dumps(argv, indent=2))
 
 
