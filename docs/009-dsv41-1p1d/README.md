@@ -2,7 +2,7 @@
 
 每角色一台 aarch64 Ascend 910C，单机 8 张物理卡、16 个 64 GiB 逻辑设备。实验继承 2026-11-28 单机四提案方案的模型、负载和算子工件，验证分离部署中的 KV 交接、输出吞吐及尾延迟。vLLM 使用上游 0.32.0 和固定的 vLLM-Ascend 0.32.0rc1 A3 镜像。
 
-**阶段状态** SGLang 原路由与轮询 Prefill 的四档稳态均已完成，32K 已复测。同拓扑 vLLM 已取得首个 32K 稳态。64K、128K 首批触发编译，长档稳态继续采集。
+**阶段状态** SGLang 原路由与轮询 Prefill 的四档稳态均已完成，32K 已复测。同拓扑 vLLM 已取得首个 32K 稳态。三个长档首批触发编译，同进程复测已启动。
 
 ## vLLM TP4/DP4 匹配对照进度
 
@@ -10,7 +10,7 @@
 | ---: | ---: | ---: | ---: | --- |
 | 32K | 569.3748 | 9.5866 / 18.1589 | 13.2 / 31.2 | [32K](../../reproduction/20261129/1p1d/evidence/vllm-matched-32k.json) |
 
-当前 SGLang 的两个 32K 批次较 vLLM 的首批高 14.94% 和 1.26%。vLLM 继续补测一批。64K 和 128K 首次正式窗口分别有 24 和 8 个 Prefill 编译工件，两批排除。[编译证据](../../reproduction/20261129/1p1d/evidence/vllm-matched-compile-affected.json)
+当前 SGLang 的两个 32K 批次较 vLLM 的首批高 14.94% 和 1.26%。vLLM 继续补测一批。64K、128K 和 256K 首次正式窗口分别有 24、8、8 个 Prefill 编译工件，三批排除。[编译证据](../../reproduction/20261129/1p1d/evidence/vllm-matched-compile-affected.json)
 
 ## SGLang 轮询 Prefill
 
