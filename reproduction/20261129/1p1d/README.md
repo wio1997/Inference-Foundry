@@ -151,6 +151,8 @@ python3 "$PD/pd_benchmark.py" --runtime "$RUNTIME" --model "$MODEL" --engine sgl
 
 32K 两臂按同配置各保留两个有效批次。汇总吞吐按两批输出 token 数之和除以两批计分时长之和，另列批次范围。跨批均值可按请求数加权，P99 保留各批数值，合并 P99 时从逐请求数据重新计算。长档每臂先取得一个有效计分批次。
 
+本次保留五个 SGLang 和五个 vLLM 合格计分批次及各自的预热。离线核验使用固定负载、原始 AISBench 汇总和 SQLite 时钟，原件内容由资料保管方留存，SHA 与复算回执见 [证据索引](evidence/matched-raw-audit.json)。[主对照结果](../../../docs/009-dsv41-1p1d/README.md) 汇总四档吞吐及延迟取舍。
+
 跨节点采集时可添加 `--formal-gate-dir "$WORK/evidence/phase-gates" --hold-after-formal`。在该目录见到 `formal_N/result_path` 时采集正式前快照并写入 `formal_N/start`。见到 `formal_N/done` 时采集正式后快照，再写入 `formal_N/continue`。每次等待上限为 300 秒，阶段中止的已写文件仍留存。
 
 跑原路由时，使用 `SG_ATTEMPT=sglang12`、`SG_ROUTE=()` 渲染 Prefill，代理改用对应容器和引导端口 19410。两种配方使用独立的 Prefill 运行目录。切回轮询后，在 Prefill 的 `/server_info` 核对 `load_balance_method=round_robin`、`attn_dp_size=4` 和 `chunked_prefill_size=8192`。Decode 对新的 bootstrap 地址查询 Prefill rank。轮询实测按 `--profiles 32768 131072` 和 `--profiles 65536 262144` 分两组执行，使用不同的正式 gate 目录和原路由的同一组固定请求。

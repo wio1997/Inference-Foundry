@@ -1,10 +1,23 @@
 # 009 DeepSeek-V4.1-Flash-1017 W8A8 双机 1P1D
 
-每角色一台 aarch64 Ascend 910C，单机 8 张物理卡、16 个 64 GiB 逻辑设备。实验继承 2026-11-28 单机四提案方案的模型、负载和算子工件，验证分离部署中的 KV 交接、输出吞吐及尾延迟。vLLM 使用上游 0.32.0 和固定的 vLLM-Ascend 0.32.0rc1 A3 镜像。
+实测日期为北京时间 2026-11-29。每角色一台 aarch64 Ascend 910C，单机 8 张物理卡、16 个 64 GiB 逻辑设备。实验继承 2026-11-28 单机四提案方案的模型、负载和算子工件。vLLM 使用上游 0.32.0 和固定的 vLLM-Ascend 0.32.0rc1 A3 镜像。
 
-**阶段状态** SGLang 原路由与轮询 Prefill 的四档稳态均已完成。匹配 vLLM 的 32K 两批、64K 和 128K 热态已通过，256K 继续热态复测。
+## 双机 1P1D 同拓扑对照
 
-## vLLM TP4/DP4 匹配对照进度
+两框架均为 Prefill 和 Decode 各一台、每角色 attention TP4×DP4、EP16，最大上下文 270336，BF16 KV、128 token 页，固定 C16、1024 输出。每档每臂预热 16 条、计分 32 条。32K 每臂两批，以两批输出总量和计分总时长合并吞吐，均值和 P99 从每臂 64 条 SQLite 时钟重算。SGLang 使用四提案和五验证 token，vLLM 保持历史五草稿 token 配置。[SGLang argv](../../reproduction/20261129/1p1d/evidence/sglang-performance-argv.json) · [轮询 Prefill argv](../../reproduction/20261129/1p1d/evidence/sglang-round-robin-prefill-argv.json) · [vLLM argv](../../reproduction/20261129/1p1d/evidence/native-matched-argv.json)
+
+| 输入 | SGLang / vLLM 输出吞吐 (tok/s) | 吞吐变化 | 平均 TTFT 变化 | P99 TTFT 变化 | 平均 TPOT 变化 | P99 TPOT 变化 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32K | 613.03 / 590.35 | +3.84% | −18.59% | −23.92% | +13.82% | −19.21% |
+| 64K | 478.55 / 385.66 | +24.09% | −34.33% | −19.96% | +24.07% | +5.43% |
+| 128K | 247.87 / 210.67 | +17.66% | −31.09% | −25.01% | +30.30% | +34.95% |
+| 256K | 138.22 / 97.34 | +42.00% | −34.93% | −30.07% | +46.81% | +44.44% |
+
+SGLang 在四档的输出吞吐、平均 TTFT 和 P99 TTFT 均领先，四档平均 TPOT 均高于 vLLM。32K 两框架的单批吞吐范围分别为 576.55–654.44 和 569.37–612.92 tok/s，范围重叠。其余长度每臂各一批，本结论覆盖当前固定输入、负载和两机配置。[32K 合并指标](../../reproduction/20261129/1p1d/evidence/matched-32k-pooled.json)
+
+正式计分共 320 条请求，对应独立预热 160 条。20 个阶段的输入内容、token 数、客户端计时边界及平均和 P99 延迟均离线复核。SGLang 轮询候选每个 Prefill rank 各处理 8 条。vLLM 每个有效批次记录 32 条、每条四个 TP worker 的 KV 搬运完成事件。两机全部计分窗口均未观测到编译活动。[原件 SHA 与复算回执](../../reproduction/20261129/1p1d/evidence/matched-raw-audit.json)
+
+## vLLM TP4/DP4 分批结果
 
 | 输入 | 输出吞吐 (tok/s) | 平均 / P99 TTFT (s) | 平均 / P99 TPOT (ms) | 证据 |
 | ---: | ---: | ---: | ---: | --- |
@@ -12,12 +25,9 @@
 | 32K 复测 | 612.9221 | 9.5238 / 17.3920 | 11.6 / 17.8 | [32K 复测](../../reproduction/20261129/1p1d/evidence/vllm-matched-32k-repeat.json) |
 | 64K | 385.6589 | 22.6286 / 35.8513 | 10.8 / 18.4 | [64K](../../reproduction/20261129/1p1d/evidence/vllm-matched-64k.json) |
 | 128K | 210.6656 | 54.2687 / 74.6290 | 9.9 / 18.6 | [128K](../../reproduction/20261129/1p1d/evidence/vllm-matched-128k.json) |
-
-32K 按两批总 token 除以两批计分总时长，SGLang 为 613.03 tok/s，vLLM 为 590.35 tok/s，SGLang 高 3.84%。两框架批次范围分别为 576.55–654.44 和 569.37–612.92 tok/s，范围重叠。均值和 P99 基于每臂 64 条 SQLite 逐请求时间点重新计算。[32K 合并指标](../../reproduction/20261129/1p1d/evidence/matched-32k-pooled.json)
+| 256K | 97.3372 | 128.5396 / 166.4782 | 9.4 / 15.3 | [256K](../../reproduction/20261129/1p1d/evidence/vllm-matched-256k.json) |
 
 64K、128K 和 256K 首次正式窗口分别有 24、8、8 个 Prefill 编译工件，三批排除。[编译证据](../../reproduction/20261129/1p1d/evidence/vllm-matched-compile-affected.json)
-
-64K 轮询 SGLang 比匹配 vLLM 吞吐高 24.09%，平均 TTFT 低 34.33%，平均 TPOT 高 24.07%。128K 吞吐高 17.66%，平均 TTFT 低 31.09%，平均 TPOT 高 30.30%。
 
 ## SGLang 轮询 Prefill
 
