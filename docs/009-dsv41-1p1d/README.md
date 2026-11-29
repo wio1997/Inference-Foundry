@@ -2,7 +2,7 @@
 
 每角色一台 aarch64 Ascend 910C，单机 8 张物理卡、16 个 64 GiB 逻辑设备。实验继承 2026-11-28 单机四提案方案的模型、负载和算子工件，验证分离部署中的 KV 交接、输出吞吐及尾延迟。vLLM 使用上游 0.32.0 和固定的 vLLM-Ascend 0.32.0rc1 A3 镜像。
 
-**阶段状态** vLLM 1P1D 四档稳态基线已完成。SGLang 的分离运行与性能待验证。
+**阶段状态** vLLM 1P1D 的 DP8 Decode 四档稳态参考已完成。SGLang 首个请求确认这版 DSpark PD 要求两个角色 attention TP 等宽。匹配比较采用两角色 attention TP4、DP4，SGLang 与 vLLM 的匹配测量待完成。
 
 | 输入 | vLLM 输出吞吐 (tok/s) | 平均 / P99 TTFT (s) | 平均 / P99 TPOT (ms) | 证据 |
 | ---: | ---: | ---: | ---: | --- |

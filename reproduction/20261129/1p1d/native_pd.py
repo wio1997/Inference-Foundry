@@ -13,14 +13,14 @@ MODEL = "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8"
 LAYOUT = {"prefill": {"dp_size": 4, "tp_size": 4}, "decode": {"dp_size": 8, "tp_size": 2}}
 
 
-def rank_command(role, ip, rank, profile):
+def rank_command(role, ip, rank, profile, layouts):
     is_prefill = role == "prefill"
-    layout = LAYOUT[role]
+    layout = layouts[role]
     kv = {
         "kv_connector": "MooncakeHybridConnector",
         "kv_role": "kv_producer" if is_prefill else "kv_consumer",
         "kv_port": "30200",
-        "kv_connector_extra_config": LAYOUT,
+        "kv_connector_extra_config": layouts,
     }
     extra = {
         "enable_cpu_binding": True,
@@ -47,7 +47,7 @@ def rank_command(role, ip, rank, profile):
         "--safetensors-load-strategy", "lazy", "--kv-cache-dtype", "bfloat16",
         "--max-model-len", "270336", "--block-size", "128", "--gpu-memory-utilization", "0.93",
         "--max-num-batched-tokens", "8192" if is_prefill else "512",
-        "--max-num-seqs", "4" if is_prefill else "2", "--enable-chunked-prefill",
+        "--max-num-seqs", str(16 // layout["dp_size"]), "--enable-chunked-prefill",
         "--engram-config", json.dumps({"cpu_offload": True, "dp_shared_memory": True}),
         "--speculative-config", json.dumps({"method": "dspark", "num_speculative_tokens": 5}),
         "--kv-transfer-config", json.dumps(kv), "--additional-config", json.dumps(extra),
@@ -61,8 +61,9 @@ def rank_command(role, ip, rank, profile):
     return cmd
 
 
-def role_commands(role, ip, nic, profile):
-    layout = LAYOUT[role]
+def role_commands(role, ip, nic, profile, decode_dp_size=8):
+    layouts = dict(LAYOUT, decode={"dp_size": decode_dp_size, "tp_size": 16 // decode_dp_size})
+    layout = layouts[role]
     commands = []
     for rank in range(layout["dp_size"]):
         start = rank * layout["tp_size"]
@@ -85,7 +86,7 @@ def role_commands(role, ip, nic, profile):
         }
         if role == "prefill":
             env["VLLM_SERVER_DEV_MODE"] = "1"
-        commands.append({"rank": rank, "env": env, "argv": rank_command(role, ip, rank, profile)})
+        commands.append({"rank": rank, "env": env, "argv": rank_command(role, ip, rank, profile, layouts)})
     return commands
 
 
@@ -128,9 +129,10 @@ def main():
     parser.add_argument("--ip", required=True)
     parser.add_argument("--nic", required=True)
     parser.add_argument("--profile", choices=("flashcomm1", "swa"), default="flashcomm1")
+    parser.add_argument("--decode-dp-size", type=int, choices=(4, 8), default=8)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    commands = role_commands(args.role, args.ip, args.nic, args.profile)
+    commands = role_commands(args.role, args.ip, args.nic, args.profile, args.decode_dp_size)
     if args.out is None:
         print(json.dumps(commands, indent=2))
     else:

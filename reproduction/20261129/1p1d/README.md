@@ -9,7 +9,7 @@
 | 参数 | vLLM 启动配置 | SGLang 复现配置 |
 | --- | --- | --- |
 | Prefill | DP4×TP4、EP16、eager、8192 token 调度预算、每 DP 4 请求 | TP16、DP attention 4、EP16、归档 QLI 和 FuseEP、总请求上限 16 |
-| Decode | DP8×TP2、EP16、`FULL_DECODE_ONLY`、512 token 调度预算、每 DP 2 请求 | TP16、DP attention 8、EP16、总请求上限 16 |
+| Decode | 已测参考为 DP8×TP2。匹配臂采用 DP4×TP4、EP16、`FULL_DECODE_ONLY`、512 token 调度预算、每 DP 4 请求 | 匹配臂 TP16、DP attention 4、EP16、总请求上限 16 |
 | 公用 | 270336 context，BF16 KV，128 token 页，显存比例参数 0.93 | 相同数值配置，实际 KV 容量按角色记录 |
 | DSpark | 5 个草稿 token | 4 个提案、5 个验证 token |
 | P 到 D | MooncakeHybridConnector，FlashComm1 开启，SWA bounded replay 关闭 | Mooncake 0.3.13 的 Ascend 传输候选，静态验证，Prefill 引导端口 19410 |
@@ -56,18 +56,12 @@ python3 "$PD/patch_mooncake_a3.py" --source "$RUNTIME/mooncake-patch/base.py" \
   --output "$RUNTIME/mooncake-patch/mooncake_transfer_engine.py"
 python3 "$PD/patch_a3_v41_pd_pool.py" --source "$RUNTIME/compat/runtime/g31/a3_v41_pool_candidate.py" \
   --output "$RUNTIME/mooncake-patch/a3_v41_pool_candidate.py"
-python3 "$PD/patch_fuseep_dp8.py" \
-  --source "$RUNTIME/continuation_G95_replica_model_fix_20261115/candidate/fuseep_dsv41.py" \
-  --output "$RUNTIME/mooncake-patch/fuseep_dp8.py"
 docker run --rm --network none --runtime runc --cpus 1 --memory 1g \
   --mount "type=bind,src=$RUNTIME/mooncake-patch,dst=/out" --entrypoint cp \
   sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517 \
   /sgl-workspace/sglang/python/sglang/srt/disaggregation/mooncake/conn.py /out/conn_base.py
 python3 "$PD/patch_mooncake_segments.py" --source "$RUNTIME/mooncake-patch/conn_base.py" \
   --output "$RUNTIME/mooncake-patch/conn_a3_segments.py"
-python3 "$PD/patch_decode_mhc_fallback.py" \
-  --source "$RUNTIME/continuation_G133_fixed_sampling_256K_20261116/candidate/deepseek_v4_mhc.py" \
-  --output "$RUNTIME/mooncake-patch/decode_mhc_fallback.py"
 ```
 
 ## 部署角色
@@ -78,18 +72,16 @@ python3 "$PD/patch_decode_mhc_fallback.py" \
 : "${ROLE:?}" "${LOCAL_IP:?}" "${P_IP:?}" "${NIC:?}" "${POOL_LOCK_DIR:?}" "${LEGACY_LOCK_DIR:?}"
 case "$ROLE" in
   prefill) SG_ATTEMPT=sglang8 ;;
-  decode) SG_ATTEMPT=sglang9 ;;
+  decode) SG_ATTEMPT=sglang10 ;;
 esac
 python3 "$PD/sglang_pd.py" --recipe "$ARCHIVE" --runtime "$RUNTIME" --model "$MODEL" \
   --role "$ROLE" --ip "$LOCAL_IP" --prefill-ip "$P_IP" --nic "$NIC" --attempt "$SG_ATTEMPT" --backend mooncake \
   --mooncake-patch "$RUNTIME/mooncake-patch/mooncake_transfer_engine.py" \
   --a3-pd-pool-patch "$RUNTIME/mooncake-patch/a3_v41_pool_candidate.py" \
-  --plain-static-memory --decode-padded-heads --disable-expandable-segments \
-  --fuseep-dp8-patch "$RUNTIME/mooncake-patch/fuseep_dp8.py" \
+  --plain-static-memory --disable-expandable-segments \
   --mooncake-segment-patch "$RUNTIME/mooncake-patch/conn_a3_segments.py" \
-  --decode-mhc-patch "$RUNTIME/mooncake-patch/decode_mhc_fallback.py" \
-  --decode-max-total-tokens 557056 > "$WORK/sglang-role.json"
-python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" > "$WORK/vllm-ranks.json"
+  --decode-dp-size 4 > "$WORK/sglang-role.json"
+python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" --decode-dp-size 4 > "$WORK/vllm-ranks.json"
 ```
 
 先跑 vLLM。以下 `run_role.py` 在每台宿主的专用终端运行，保留实例 `state.json`、真实 `docker-argv.json` 和 rank 日志。
@@ -97,14 +89,14 @@ python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" > "$WORK
 ```bash
 ATTEMPT=native1
 python3 "$PD/run_role.py" --root "$WORK" --model "$MODEL" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" \
-  --attempt "$ATTEMPT" --pool-lock-dir "$POOL_LOCK_DIR" --legacy-lock-dir "$LEGACY_LOCK_DIR"
+  --attempt "$ATTEMPT" --pool-lock-dir "$POOL_LOCK_DIR" --legacy-lock-dir "$LEGACY_LOCK_DIR" --decode-dp-size 4
 ```
 
 两机均写入 `locks-held` 后，在各宿主的第二终端 `touch "$WORK/runs/foundry-pd-$ATTEMPT-$ROLE/start"`。若任一侧锁失败，在已认领的任务目录写 `cancel`，保留 `state.json` 继续核对占用。全部测完后在两角色各自 `runs` 目录写入 `cancel`，核实角色容器已退出和设备释放后再起 SGLang。SGLang 使用同一命令并指定 `ATTEMPT="$SG_ATTEMPT"`，再加 `--argv "$WORK/sglang-role.json"`。
 
 ## 代理与测量
 
-在 P 宿主使用 vLLM 镜像中的 `examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py` 起任务代理。指定 4 个 P API 端点（端口 19100–19103）和 8 个 D API 端点（端口 19100–19107），代理绑定 `127.0.0.1:19180`。SGLang 使用 `python3 -m sglang_router.launch_router --pd-disaggregation`，传入 P/D 的 19400 端口，代理同样绑定 P 宿主回环地址。每侧检查当前代所有 API 及设备归属，从代理 `/v1/models` 读真实模型 ID，验证请求经 P 到 D 传输 KV 并成功生成 token，再开始 AISBench。
+在 P 宿主使用 vLLM 镜像中的 `examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py` 起任务代理。匹配组合指定 P 和 D 各 4 个 API 端点（端口 19100–19103），代理绑定 `127.0.0.1:19180`。已测 D8 参考的独立 argv 保留在 [现场记录](evidence/native-argv.json)。SGLang 使用 `python3 -m sglang_router.launch_router --pd-disaggregation`，传入 P/D 的 19400 端口，代理同样绑定 P 宿主回环地址。每侧检查当前代所有 API 及设备归属，从代理 `/v1/models` 读真实模型 ID，验证请求经 P 到 D 传输 KV 并成功生成 token，再开始 AISBench。
 
 以下在 P 宿主启动 vLLM 代理，`D_IP` 为 Decode 服务地址，`ATTEMPT` 为当前 Prefill 运行代次。
 
@@ -114,8 +106,8 @@ docker exec -d "foundry-pd-$ATTEMPT-prefill" bash -lc \
   'exec python3 /vllm-workspace/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py "$@" >>/task/proxy.log 2>&1' \
   pd-proxy --host 127.0.0.1 --port 19180 \
   --prefiller-hosts "$P_IP" "$P_IP" "$P_IP" "$P_IP" --prefiller-ports 19100 19101 19102 19103 \
-  --decoder-hosts "$D_IP" "$D_IP" "$D_IP" "$D_IP" "$D_IP" "$D_IP" "$D_IP" "$D_IP" \
-  --decoder-ports 19100 19101 19102 19103 19104 19105 19106 19107 --max-retries 1
+  --decoder-hosts "$D_IP" "$D_IP" "$D_IP" "$D_IP" \
+  --decoder-ports 19100 19101 19102 19103 --max-retries 1
 curl --noproxy '*' --fail http://127.0.0.1:19180/healthcheck
 ```
 

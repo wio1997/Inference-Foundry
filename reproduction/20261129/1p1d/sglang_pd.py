@@ -6,7 +6,7 @@ from pathlib import Path
 import shlex
 
 
-def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None, a3_pd_pool_patch=None, plain_static_memory=False, decode_padded_heads=False, disable_expandable_segments=False, fuseep_dp8_patch=None, mooncake_segment_patch=None, decode_mhc_patch=None, decode_max_total_tokens=None):
+def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None, a3_pd_pool_patch=None, plain_static_memory=False, decode_padded_heads=False, disable_expandable_segments=False, fuseep_dp8_patch=None, mooncake_segment_patch=None, decode_mhc_patch=None, decode_max_total_tokens=None, decode_dp_size=8):
     observed = recipe / "deployment" / "sglang-docker.json"
     argv = json.loads(observed.read_text())
     for i, token in enumerate(argv):
@@ -25,9 +25,9 @@ def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_proto
     script = argv[-1]
     script = script.replace("--host 127.0.0.1 --port 18167", f"--host {ip} --port 19400", 1)
     if not is_prefill:
-        script = script.replace("--dp-size 4", "--dp-size 8", 1)
+        script = script.replace("--dp-size 4", f"--dp-size {decode_dp_size}", 1)
         if decode_max_total_tokens is not None:
-            assert decode_max_total_tokens >= 2 * 270336
+            assert decode_max_total_tokens >= (16 // decode_dp_size) * 270336
             assert script.count("--max-total-tokens 1100000") == 1
             script = script.replace("--max-total-tokens 1100000", f"--max-total-tokens {decode_max_total_tokens}", 1)
     script += f" --disaggregation-mode {role} --disaggregation-transfer-backend {backend}"
@@ -69,7 +69,7 @@ def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_proto
         entry = argv.index("--entrypoint")
         source = a3_pd_pool_patch.resolve(strict=True)
         argv[entry:entry] = ["-v", f"{source}:/task/compat/runtime/g31/a3_v41_pool_candidate.py:ro"]
-        if not is_prefill:
+        if not is_prefill and decode_dp_size == 8:
             environment["SGLANG_NPU_MHC_ROW_SHARD"] = "0"
     if backend == "ascend":
         environment["ASCEND_MF_STORE_URL"] = f"tcp://{prefill_ip}:19412"
@@ -120,10 +120,11 @@ def main():
     parser.add_argument("--mooncake-segment-patch", type=Path)
     parser.add_argument("--decode-mhc-patch", type=Path)
     parser.add_argument("--decode-max-total-tokens", type=int)
+    parser.add_argument("--decode-dp-size", type=int, choices=(4, 8), default=8)
     parser.add_argument("--transfer-protocol", choices=("device_rdma", "sdma"), default="device_rdma")
     parser.add_argument("--shell", action="store_true")
     args = parser.parse_args()
-    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch, args.a3_pd_pool_patch, args.plain_static_memory, args.decode_padded_heads, args.disable_expandable_segments, args.fuseep_dp8_patch, args.mooncake_segment_patch, args.decode_mhc_patch, args.decode_max_total_tokens)
+    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch, args.a3_pd_pool_patch, args.plain_static_memory, args.decode_padded_heads, args.disable_expandable_segments, args.fuseep_dp8_patch, args.mooncake_segment_patch, args.decode_mhc_patch, args.decode_max_total_tokens, args.decode_dp_size)
     print(shlex.join(argv) if args.shell else json.dumps(argv, indent=2))
 
 
