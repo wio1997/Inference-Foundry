@@ -1,6 +1,6 @@
 # 2026-11-29 双机 1P1D 复现
 
-[阶段结果](../../../docs/009-dsv41-1p1d/README.md) · [调整记录](../../../docs/009-dsv41-1p1d/timeline.md) · [脱敏现场摘要](evidence/preflight.json) · [vLLM 已执行 argv](evidence/native-argv.json) · [SGLang 探针代次已执行 argv](evidence/sglang-argv.json)
+[阶段结果](../../../docs/009-dsv41-1p1d/README.md) · [调整记录](../../../docs/009-dsv41-1p1d/timeline.md) · [脱敏现场摘要](evidence/preflight.json) · [vLLM 已执行 argv](evidence/native-argv.json) · [SGLang 探针 argv](evidence/sglang-argv.json) · [SGLang 计分 argv](evidence/sglang-performance-argv.json)
 
 ## 两机环境与参数
 
