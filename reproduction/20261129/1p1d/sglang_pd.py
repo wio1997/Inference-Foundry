@@ -6,7 +6,7 @@ from pathlib import Path
 import shlex
 
 
-def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None, a3_pd_pool_patch=None, plain_static_memory=False, decode_padded_heads=False, disable_expandable_segments=False, fuseep_dp8_patch=None, mooncake_segment_patch=None, decode_mhc_patch=None, decode_max_total_tokens=None, decode_dp_size=8):
+def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None, a3_pd_pool_patch=None, plain_static_memory=False, decode_padded_heads=False, disable_expandable_segments=False, fuseep_dp8_patch=None, mooncake_segment_patch=None, decode_mhc_patch=None, decode_max_total_tokens=None, decode_dp_size=8, prefill_fuseep_patch=None, prefill_hccl_buffsize=None):
     observed = recipe / "deployment" / "sglang-docker.json"
     argv = json.loads(observed.read_text())
     for i, token in enumerate(argv):
@@ -17,11 +17,12 @@ def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_proto
             argv[i] = f"foundry-pd-{attempt}-{role}"
 
     is_prefill = role == "prefill"
-    if fuseep_dp8_patch and not is_prefill:
+    fuseep_patch = prefill_fuseep_patch if is_prefill else fuseep_dp8_patch
+    if fuseep_patch:
         destination = ":/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/moe/fuseep_dsv41.py:ro"
         mounts = [i for i, token in enumerate(argv) if i and argv[i - 1] == "-v" and token.endswith(destination)]
         assert len(mounts) == 1, mounts
-        argv[mounts[0]] = f"{fuseep_dp8_patch.resolve(strict=True)}{destination}"
+        argv[mounts[0]] = f"{fuseep_patch.resolve(strict=True)}{destination}"
     script = argv[-1]
     script = script.replace("--host 127.0.0.1 --port 18167", f"--host {ip} --port 19400", 1)
     if not is_prefill:
@@ -48,6 +49,9 @@ def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_proto
         "SGLANG_BALANCED_REFILL_ROUTE": "1" if is_prefill else "0",
         "SGLANG_QLI_LOCAL_PREPARATION": "1" if is_prefill else "0",
     }
+    if is_prefill and prefill_hccl_buffsize is not None:
+        assert prefill_hccl_buffsize > 0
+        environment["HCCL_BUFFSIZE"] = str(prefill_hccl_buffsize)
     if plain_static_memory:
         environment["ZBAL_NPU_ALLOC_CONF"] = "use_vmm_for_static_memory:False"
     if disable_expandable_segments:
@@ -117,6 +121,8 @@ def main():
     parser.add_argument("--decode-padded-heads", action="store_true")
     parser.add_argument("--disable-expandable-segments", action="store_true")
     parser.add_argument("--fuseep-dp8-patch", type=Path)
+    parser.add_argument("--prefill-fuseep-patch", type=Path)
+    parser.add_argument("--prefill-hccl-buffsize", type=int)
     parser.add_argument("--mooncake-segment-patch", type=Path)
     parser.add_argument("--decode-mhc-patch", type=Path)
     parser.add_argument("--decode-max-total-tokens", type=int)
@@ -124,7 +130,7 @@ def main():
     parser.add_argument("--transfer-protocol", choices=("device_rdma", "sdma"), default="device_rdma")
     parser.add_argument("--shell", action="store_true")
     args = parser.parse_args()
-    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch, args.a3_pd_pool_patch, args.plain_static_memory, args.decode_padded_heads, args.disable_expandable_segments, args.fuseep_dp8_patch, args.mooncake_segment_patch, args.decode_mhc_patch, args.decode_max_total_tokens, args.decode_dp_size)
+    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch, args.a3_pd_pool_patch, args.plain_static_memory, args.decode_padded_heads, args.disable_expandable_segments, args.fuseep_dp8_patch, args.mooncake_segment_patch, args.decode_mhc_patch, args.decode_max_total_tokens, args.decode_dp_size, args.prefill_fuseep_patch, args.prefill_hccl_buffsize)
     print(shlex.join(argv) if args.shell else json.dumps(argv, indent=2))
 
 

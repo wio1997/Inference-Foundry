@@ -1,6 +1,6 @@
 # 2026-11-29 双机 1P1D 复现
 
-[阶段结果](../../../docs/009-dsv41-1p1d/README.md) · [调整记录](../../../docs/009-dsv41-1p1d/timeline.md) · [脱敏现场摘要](evidence/preflight.json) · [vLLM 已执行 argv](evidence/native-argv.json)
+[阶段结果](../../../docs/009-dsv41-1p1d/README.md) · [调整记录](../../../docs/009-dsv41-1p1d/timeline.md) · [脱敏现场摘要](evidence/preflight.json) · [vLLM 已执行 argv](evidence/native-argv.json) · [SGLang 探针代次已执行 argv](evidence/sglang-argv.json)
 
 ## 两机环境与参数
 
@@ -62,6 +62,9 @@ docker run --rm --network none --runtime runc --cpus 1 --memory 1g \
   /sgl-workspace/sglang/python/sglang/srt/disaggregation/mooncake/conn.py /out/conn_base.py
 python3 "$PD/patch_mooncake_segments.py" --source "$RUNTIME/mooncake-patch/conn_base.py" \
   --output "$RUNTIME/mooncake-patch/conn_a3_segments.py"
+python3 "$PD/patch_prefill_histogram_cache.py" \
+  --source "$RUNTIME/continuation_G95_replica_model_fix_20261115/candidate/fuseep_dsv41.py" \
+  --output "$RUNTIME/mooncake-patch/fuseep_prefill_cache.py"
 ```
 
 ## 部署角色
@@ -71,7 +74,7 @@ python3 "$PD/patch_mooncake_segments.py" --source "$RUNTIME/mooncake-patch/conn_
 ```bash
 : "${ROLE:?}" "${LOCAL_IP:?}" "${P_IP:?}" "${NIC:?}" "${POOL_LOCK_DIR:?}" "${LEGACY_LOCK_DIR:?}"
 case "$ROLE" in
-  prefill) SG_ATTEMPT=sglang8 ;;
+  prefill) SG_ATTEMPT=sglang12 ;;
   decode) SG_ATTEMPT=sglang10 ;;
 esac
 python3 "$PD/sglang_pd.py" --recipe "$ARCHIVE" --runtime "$RUNTIME" --model "$MODEL" \
@@ -80,8 +83,10 @@ python3 "$PD/sglang_pd.py" --recipe "$ARCHIVE" --runtime "$RUNTIME" --model "$MO
   --a3-pd-pool-patch "$RUNTIME/mooncake-patch/a3_v41_pool_candidate.py" \
   --plain-static-memory --disable-expandable-segments \
   --mooncake-segment-patch "$RUNTIME/mooncake-patch/conn_a3_segments.py" \
-  --decode-dp-size 4 > "$WORK/sglang-role.json"
-python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" --decode-dp-size 4 > "$WORK/vllm-ranks.json"
+  --prefill-fuseep-patch "$RUNTIME/mooncake-patch/fuseep_prefill_cache.py" \
+  --decode-dp-size 4 --prefill-hccl-buffsize 512 > "$WORK/sglang-role.json"
+python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" \
+  --decode-dp-size 4 --prefill-hccl-buffsize 512 > "$WORK/vllm-ranks.json"
 ```
 
 先跑 vLLM。以下 `run_role.py` 在每台宿主的专用终端运行，保留实例 `state.json`、真实 `docker-argv.json` 和 rank 日志。
@@ -89,7 +94,8 @@ python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" --decode
 ```bash
 ATTEMPT=native1
 python3 "$PD/run_role.py" --root "$WORK" --model "$MODEL" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" \
-  --attempt "$ATTEMPT" --pool-lock-dir "$POOL_LOCK_DIR" --legacy-lock-dir "$LEGACY_LOCK_DIR" --decode-dp-size 4
+  --attempt "$ATTEMPT" --pool-lock-dir "$POOL_LOCK_DIR" --legacy-lock-dir "$LEGACY_LOCK_DIR" \
+  --decode-dp-size 4 --prefill-hccl-buffsize 512
 ```
 
 两机均写入 `locks-held` 后，在各宿主的第二终端 `touch "$WORK/runs/foundry-pd-$ATTEMPT-$ROLE/start"`。若任一侧锁失败，在已认领的任务目录写 `cancel`，保留 `state.json` 继续核对占用。全部测完后在两角色各自 `runs` 目录写入 `cancel`，核实角色容器已退出和设备释放后再起 SGLang。SGLang 使用同一命令并指定 `ATTEMPT="$SG_ATTEMPT"`，再加 `--argv "$WORK/sglang-role.json"`。
@@ -114,7 +120,7 @@ curl --noproxy '*' --fail http://127.0.0.1:19180/healthcheck
 以下在 SGLang 两个角色 API 就绪后从 P 宿主启动代理。Prefill 的第二个参数传引导端口。
 
 ```bash
-docker exec -d foundry-pd-sglang8-prefill bash -lc \
+docker exec -d foundry-pd-sglang12-prefill bash -lc \
   'exec python3 -m sglang_router.launch_router "$@" >>/task/proxy.log 2>&1' \
   pd-proxy --pd-disaggregation --host 127.0.0.1 --port 19480 \
   --prefill "http://$P_IP:19400" 19410 --decode "http://$D_IP:19400"

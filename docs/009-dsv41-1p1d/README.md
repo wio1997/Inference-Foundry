@@ -2,7 +2,7 @@
 
 每角色一台 aarch64 Ascend 910C，单机 8 张物理卡、16 个 64 GiB 逻辑设备。实验继承 2026-11-28 单机四提案方案的模型、负载和算子工件，验证分离部署中的 KV 交接、输出吞吐及尾延迟。vLLM 使用上游 0.32.0 和固定的 vLLM-Ascend 0.32.0rc1 A3 镜像。
 
-**阶段状态** vLLM 1P1D 的 DP8 Decode 四档稳态参考已完成。SGLang 首个请求确认这版 DSpark PD 要求两个角色 attention TP 等宽。匹配比较采用两角色 attention TP4、DP4，SGLang 与 vLLM 的匹配测量待完成。
+**阶段状态** vLLM 1P1D 的 DP8 Decode 四档稳态参考已完成。匹配 TP4/DP4 的 SGLang 两角色已完成短请求生成。首次 32K 预热触发 HCCL 惰性工作区分配失败，匹配性能测量待完成。[SGLang 业务探针与预热记录](../../reproduction/20261129/1p1d/evidence/sglang-canary-and-first-warmup.json)
 
 | 输入 | vLLM 输出吞吐 (tok/s) | 平均 / P99 TTFT (s) | 平均 / P99 TPOT (ms) | 证据 |
 | ---: | ---: | ---: | ---: | --- |

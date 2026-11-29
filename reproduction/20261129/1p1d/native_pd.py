@@ -61,7 +61,7 @@ def rank_command(role, ip, rank, profile, layouts):
     return cmd
 
 
-def role_commands(role, ip, nic, profile, decode_dp_size=8):
+def role_commands(role, ip, nic, profile, decode_dp_size=8, prefill_hccl_buffsize=1024):
     layouts = dict(LAYOUT, decode={"dp_size": decode_dp_size, "tp_size": 16 // decode_dp_size})
     layout = layouts[role]
     commands = []
@@ -78,7 +78,7 @@ def role_commands(role, ip, nic, profile, decode_dp_size=8):
             "VLLM_ENGINE_READY_TIMEOUT_S": "3600",
             "VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS": "3600",
             "HCCL_OP_EXPANSION_MODE": "AIV",
-            "HCCL_BUFFSIZE": "1024",
+            "HCCL_BUFFSIZE": str(prefill_hccl_buffsize) if role == "prefill" else "1024",
             "PYTORCH_NPU_ALLOC_CONF": "expandable_segments:True",
             "VLLM_WORKER_MULTIPROC_METHOD": "spawn",
             "OMP_NUM_THREADS": "10",
@@ -130,9 +130,10 @@ def main():
     parser.add_argument("--nic", required=True)
     parser.add_argument("--profile", choices=("flashcomm1", "swa"), default="flashcomm1")
     parser.add_argument("--decode-dp-size", type=int, choices=(4, 8), default=8)
+    parser.add_argument("--prefill-hccl-buffsize", type=int, default=1024)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    commands = role_commands(args.role, args.ip, args.nic, args.profile, args.decode_dp_size)
+    commands = role_commands(args.role, args.ip, args.nic, args.profile, args.decode_dp_size, args.prefill_hccl_buffsize)
     if args.out is None:
         print(json.dumps(commands, indent=2))
     else:

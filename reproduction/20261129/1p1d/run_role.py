@@ -60,7 +60,7 @@ def docker_command(args, root, state_dir, name):
         'exec python3 /entry.py "$@"'
     )
     command += ["--entrypoint", "bash", IMAGE, "-lc", shell, "native-role", "--role", args.role, "--ip", args.ip]
-    return command + ["--nic", args.nic, "--profile", args.profile, "--decode-dp-size", str(args.decode_dp_size), "--out", "/task/ranks"]
+    return command + ["--nic", args.nic, "--profile", args.profile, "--decode-dp-size", str(args.decode_dp_size), "--prefill-hccl-buffsize", str(args.prefill_hccl_buffsize), "--out", "/task/ranks"]
 
 
 def owned(name, attempt):
@@ -150,6 +150,7 @@ def main():
     parser.add_argument("--argv", type=Path, help="Use the rendered role command instead of a native launch")
     parser.add_argument("--profile", choices=("flashcomm1", "swa"), default="flashcomm1")
     parser.add_argument("--decode-dp-size", type=int, choices=(4, 8), default=8)
+    parser.add_argument("--prefill-hccl-buffsize", type=int, default=1024)
     parser.add_argument("--duration", type=int, default=5400)
     args = parser.parse_args()
     if not re.fullmatch(r"(?:native|sglang)[1-9][0-9]*", args.attempt):

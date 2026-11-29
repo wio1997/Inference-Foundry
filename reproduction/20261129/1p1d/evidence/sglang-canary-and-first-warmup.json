@@ -1,0 +1,31 @@
+{
+  "scope": "匹配 TP4/DP4 的 SGLang 双角色业务探针以及首次 32K 预热失败。无正式性能数值",
+  "canary": {
+    "finished": "2026-11-29T11:28:14+08:00",
+    "model": "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8",
+    "input_tokens": 5,
+    "output_tokens": 3,
+    "vllm_text_equal_for_this_prompt": true,
+    "both_role_effective_config": {"tp_size": 16, "attn_dp_size": 4, "ep_size": 16, "speculative_dspark_block_size": 4, "speculative_num_draft_tokens": 5, "chunked_prefill_size": 8192, "kv_cache_dtype": "bfloat16", "disaggregation_transfer_backend": "mooncake"},
+    "prefill_logical_to_backing_regions_per_rank": [68, 55],
+    "decode_logical_to_backing_regions_per_rank": [68, 26]
+  },
+  "warmup": {
+    "failure_time": "2026-11-29T11:30:07+08:00",
+    "input_tokens": 32768,
+    "output_budget": 1024,
+    "concurrency": 16,
+    "stage": "首次大型 eager Prefill 的 FuseEP 直方图归约",
+    "operator": "HcclAllreduce",
+    "failed_allocation_bytes": 37748736,
+    "rank4_torch_allocated_bytes": 54262263296,
+    "rank4_torch_reserved_bytes": 58357448704,
+    "decision": "该次预热无有效计分。保留 Decode，Prefill 新代在创建同一 communicator 前释放闲置缓存。"
+  },
+  "warmup_retry": {
+    "failure_time": "2026-11-29T11:40:53+08:00",
+    "failed_operation": "mHC row-shard gather 的 322 MiB 临时分配",
+    "rank0_available_mib": 12.67,
+    "decision": "仅将下一代 Prefill 的基础 HCCL buffer 从 1024 调为 512。chunk、上下文、并发和后端保持原配置。"
+  }
+}
