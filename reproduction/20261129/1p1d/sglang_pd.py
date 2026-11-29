@@ -6,7 +6,7 @@ from pathlib import Path
 import shlex
 
 
-def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, nic):
+def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None):
     observed = recipe / "deployment" / "sglang-docker.json"
     argv = json.loads(observed.read_text())
     for i, token in enumerate(argv):
@@ -21,8 +21,14 @@ def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_proto
     script = script.replace("--host 127.0.0.1 --port 18167", f"--host {ip} --port 19400", 1)
     if not is_prefill:
         script = script.replace("--dp-size 4", "--dp-size 8", 1)
-    script += f" --disaggregation-mode {role} --disaggregation-transfer-backend ascend"
+    script += f" --disaggregation-mode {role} --disaggregation-transfer-backend {backend}"
     script += " --disaggregation-bootstrap-port 19410"
+    if backend == "mooncake":
+        script = script.replace(
+            "; exec python3 -m sglang.launch_server",
+            "; export LD_LIBRARY_PATH=/task/mooncake-dependency/lib:$LD_LIBRARY_PATH; exec python3 -m sglang.launch_server",
+            1,
+        )
     argv[-1] = script
 
     environment = {
@@ -30,11 +36,25 @@ def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_proto
         "HCCL_IF_IP": ip,
         "HCCL_SOCKET_IFNAME": nic,
         "GLOO_SOCKET_IFNAME": nic,
-        "ASCEND_MF_STORE_URL": f"tcp://{prefill_ip}:19412",
-        "ASCEND_MF_TRANSFER_PROTOCOL": transfer_protocol,
         "SGLANG_BALANCED_REFILL_ROUTE": "1" if is_prefill else "0",
         "SGLANG_QLI_LOCAL_PREPARATION": "1" if is_prefill else "0",
     }
+    if backend == "ascend":
+        environment["ASCEND_MF_STORE_URL"] = f"tcp://{prefill_ip}:19412"
+        environment["ASCEND_MF_TRANSFER_PROTOCOL"] = transfer_protocol
+    else:
+        environment["ENABLE_ASCEND_TRANSFER_WITH_MOONCAKE"] = "1"
+        environment["SGLANG_RAGGED_VERIFY_MODE"] = "static"
+        if mooncake_patch:
+            environment["ENABLE_ASCEND_TRANSFER_WITH_MOONCAKE"] = "0"
+            environment["MOONCAKE_PROTOCOL"] = "ascend"
+            code = "/sgl-workspace/sglang/python/sglang/srt/distributed/device_communicators/mooncake_transfer_engine.py"
+            entry = argv.index("--entrypoint")
+            argv[entry:entry] = ["-v", f"{mooncake_patch.resolve(strict=True)}:{code}:ro"]
+        for i, token in enumerate(argv):
+            if i and argv[i - 1] == "-e" and token.startswith("PYTHONPATH="):
+                argv[i] = token.replace("PYTHONPATH=", "PYTHONPATH=/task/mooncake-dependency:", 1)
+                break
     for key, value in environment.items():
         for i, token in enumerate(argv):
             if i and argv[i - 1] == "-e" and token.startswith(f"{key}="):
@@ -58,10 +78,12 @@ def main():
     parser.add_argument("--prefill-ip", required=True)
     parser.add_argument("--nic", required=True)
     parser.add_argument("--attempt", default="sglang1")
+    parser.add_argument("--backend", choices=("ascend", "mooncake"), default="mooncake")
+    parser.add_argument("--mooncake-patch", type=Path)
     parser.add_argument("--transfer-protocol", choices=("device_rdma", "sdma"), default="device_rdma")
     parser.add_argument("--shell", action="store_true")
     args = parser.parse_args()
-    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.nic)
+    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch)
     print(shlex.join(argv) if args.shell else json.dumps(argv, indent=2))
 
 

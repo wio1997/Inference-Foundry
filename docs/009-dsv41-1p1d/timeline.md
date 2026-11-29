@@ -15,3 +15,6 @@
 | 09:46–09:49 | 用原有进程和已生成缓存复测 64K | 保持模型、并行、请求和前缀缓存清理策略。正式结束后先记录两机设备和编译证据，再放行后续预热 | 64K 32/32，391.3536 tok/s。计分前后两机均无观测到的编译活动。[64K 证据](../../reproduction/20261129/1p1d/evidence/vllm-64k.json) |
 | 09:49–09:55 | 用现役缓存复测 128K | 延续同一对服务和相同负载口径，在计分前后核对两角色 | 128K 32/32，206.9611 tok/s。两节点缓存和编译日志均通过门槛。[128K 证据](../../reproduction/20261129/1p1d/evidence/vllm-128k.json) |
 | 09:55–10:05 | 用现役缓存复测 256K | 延续同一对服务，保留 16 条预热、32 条正式及两机前后快照 | 256K 32/32，96.9965 tok/s。两节点缓存和编译日志均通过门槛。[256K 证据](../../reproduction/20261129/1p1d/evidence/vllm-256k.json) |
+| 10:05–10:08 | 换配 SGLang，复用单机 QLI、FuseEP 与四提案配置 | 关闭本任务 vLLM 角色，核对退出后重新持有两机设备锁，以独立 P/D 模式启动 | 两角色均识别全部 16 个逻辑设备。DeepSeek-V4.1 DSpark PD 参数校验拒绝 `ascend` 后端。[排障证据](../../reproduction/20261129/1p1d/evidence/sglang-transport-bringup.json) |
+| 10:09–10:14 | 切到固定代码允许的 Mooncake，补齐镜像依赖 | 从固定 vLLM 镜像提取 Mooncake 0.3.13 及打包库，核对 NPU transfer 模块在 SGLang 镜像内加载，保留静态 DSpark 校验 | 两节点 CPU ABI 通过。实际模型启动时，Mooncake 解析原地址时告警，随后 `aclrtGetCurrentContext` 失败。[依赖入口](../../reproduction/20261129/1p1d/stage_mooncake.py) |
+| 10:16–10:20 | 复用 vLLM 的裸地址格式，在期限辅助线程中建立 NPU 上下文 | 单设备对照固定地址和库，只改变辅助线程的 NPU 上下文。将设备绑定放回原有超时函数执行路径，并保留超时 | 无上下文返回 −1，绑定后返回 0，注册和解除内存均通过。两角色已重新启动并进入传输初始化。[补丁](../../reproduction/20261129/1p1d/patch_mooncake_a3.py) · [探针证据](../../reproduction/20261129/1p1d/evidence/sglang-transport-bringup.json) |

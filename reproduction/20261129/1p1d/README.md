@@ -12,7 +12,7 @@
 | Decode | DP8×TP2、EP16、`FULL_DECODE_ONLY`、512 token 调度预算、每 DP 2 请求 | TP16、DP attention 8、EP16、总请求上限 16 |
 | 公用 | 270336 context，BF16 KV，128 token 页，显存比例参数 0.93 | 相同数值配置，实际 KV 容量按角色记录 |
 | DSpark | 5 个草稿 token | 4 个提案、5 个验证 token |
-| P 到 D | MooncakeHybridConnector。首个候选开启 FlashComm1、关闭 SWA bounded replay | Ascend MemFabric `device_rdma` 候选，Prefill 引导端口 19410 |
+| P 到 D | MooncakeHybridConnector，FlashComm1 开启，SWA bounded replay 关闭 | Mooncake 0.3.13 的 Ascend 传输候选，静态验证，Prefill 引导端口 19410 |
 
 ## 准备资产
 
@@ -41,6 +41,19 @@ python3 "$PD/stage_verified_binaries.py" --source-runtime "$BINARY_RUNTIME" --ta
 python3 "$ARCHIVE/reproduce.py" build --engine sglang --runtime-root "$RUNTIME" --model-path "$MODEL"
 ```
 
+SGLang 的 DSpark PD 校验要求支持的后端。以下从固定镜像准备 Mooncake 依赖和初始化线程补丁，在 P/D 两台宿主分别执行。脚本核对 donor 二进制和原始模块 SHA，补丁放在当前运行目录，启动时只读挂载。
+
+```bash
+python3 "$PD/stage_mooncake.py" --runtime "$RUNTIME"
+mkdir -p "$RUNTIME/mooncake-patch"
+docker run --rm --network none --runtime runc --cpus 1 --memory 1g \
+  --mount "type=bind,src=$RUNTIME/mooncake-patch,dst=/out" --entrypoint cp \
+  sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517 \
+  /sgl-workspace/sglang/python/sglang/srt/distributed/device_communicators/mooncake_transfer_engine.py /out/base.py
+python3 "$PD/patch_mooncake_a3.py" --source "$RUNTIME/mooncake-patch/base.py" \
+  --output "$RUNTIME/mooncake-patch/mooncake_transfer_engine.py"
+```
+
 ## 部署角色
 
 在每台宿主设置 `ROLE` 为 `prefill` 或 `decode`，`LOCAL_IP` 为本机服务地址，`P_IP` 为 Prefill 服务地址，`NIC` 为承载它的接口。`POOL_LOCK_DIR` 和 `LEGACY_LOCK_DIR` 指向集群已有的本节点锁目录，文件名约定分别为设备数字和 `device-N.lock`。
@@ -48,7 +61,8 @@ python3 "$ARCHIVE/reproduce.py" build --engine sglang --runtime-root "$RUNTIME" 
 ```bash
 : "${ROLE:?}" "${LOCAL_IP:?}" "${P_IP:?}" "${NIC:?}" "${POOL_LOCK_DIR:?}" "${LEGACY_LOCK_DIR:?}"
 python3 "$PD/sglang_pd.py" --recipe "$ARCHIVE" --runtime "$RUNTIME" --model "$MODEL" \
-  --role "$ROLE" --ip "$LOCAL_IP" --prefill-ip "$P_IP" --nic "$NIC" > "$WORK/sglang-role.json"
+  --role "$ROLE" --ip "$LOCAL_IP" --prefill-ip "$P_IP" --nic "$NIC" --attempt sglang3 --backend mooncake \
+  --mooncake-patch "$RUNTIME/mooncake-patch/mooncake_transfer_engine.py" > "$WORK/sglang-role.json"
 python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" > "$WORK/vllm-ranks.json"
 ```
 
@@ -60,7 +74,7 @@ python3 "$PD/run_role.py" --root "$WORK" --model "$MODEL" --role "$ROLE" --ip "$
   --attempt "$ATTEMPT" --pool-lock-dir "$POOL_LOCK_DIR" --legacy-lock-dir "$LEGACY_LOCK_DIR"
 ```
 
-两机均写入 `locks-held` 后，在各宿主的第二终端 `touch "$WORK/runs/foundry-pd-$ATTEMPT-$ROLE/start"`。若任一侧锁失败，在已认领的任务目录写 `cancel`，保留 `state.json` 继续核对占用。全部测完后在两角色各自 `runs` 目录写入 `cancel`，核实角色容器已退出和设备释放后再起 SGLang。SGLang 使用同一命令并把 `ATTEMPT` 改为 `sglang1`，再加 `--argv "$WORK/sglang-role.json"`。
+两机均写入 `locks-held` 后，在各宿主的第二终端 `touch "$WORK/runs/foundry-pd-$ATTEMPT-$ROLE/start"`。若任一侧锁失败，在已认领的任务目录写 `cancel`，保留 `state.json` 继续核对占用。全部测完后在两角色各自 `runs` 目录写入 `cancel`，核实角色容器已退出和设备释放后再起 SGLang。SGLang 使用同一命令并把 `ATTEMPT` 改为 `sglang3`，再加 `--argv "$WORK/sglang-role.json"`。
 
 ## 代理与测量
 
@@ -82,7 +96,7 @@ curl --noproxy '*' --fail http://127.0.0.1:19180/healthcheck
 以下在 SGLang 两个角色 API 就绪后从 P 宿主启动代理。Prefill 的第二个参数传引导端口。
 
 ```bash
-docker exec -d foundry-pd-sglang1-prefill bash -lc \
+docker exec -d foundry-pd-sglang3-prefill bash -lc \
   'exec python3 -m sglang_router.launch_router "$@" >>/task/proxy.log 2>&1' \
   pd-proxy --pd-disaggregation --host 127.0.0.1 --port 19480 \
   --prefill "http://$P_IP:19400" 19410 --decode "http://$D_IP:19400"

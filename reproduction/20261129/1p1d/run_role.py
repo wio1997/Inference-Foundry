@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import time
@@ -145,11 +146,13 @@ def main():
     parser.add_argument("--nic", required=True)
     parser.add_argument("--pool-lock-dir", type=Path, required=True)
     parser.add_argument("--legacy-lock-dir", type=Path, required=True)
-    parser.add_argument("--attempt", choices=("native1", "native2", "sglang1", "sglang2"), required=True)
+    parser.add_argument("--attempt", required=True)
     parser.add_argument("--argv", type=Path, help="Use the rendered role command instead of a native launch")
     parser.add_argument("--profile", choices=("flashcomm1", "swa"), default="flashcomm1")
     parser.add_argument("--duration", type=int, default=5400)
     args = parser.parse_args()
+    if not re.fullmatch(r"(?:native|sglang)[1-9][0-9]*", args.attempt):
+        parser.error("attempt must be nativeN or sglangN with a positive integer N")
     assert (args.model / "quant_model_weights.safetensors.index.json").is_file(), args.model
     run(args, args.root.resolve())
 
