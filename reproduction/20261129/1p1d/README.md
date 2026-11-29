@@ -56,6 +56,18 @@ python3 "$PD/patch_mooncake_a3.py" --source "$RUNTIME/mooncake-patch/base.py" \
   --output "$RUNTIME/mooncake-patch/mooncake_transfer_engine.py"
 python3 "$PD/patch_a3_v41_pd_pool.py" --source "$RUNTIME/compat/runtime/g31/a3_v41_pool_candidate.py" \
   --output "$RUNTIME/mooncake-patch/a3_v41_pool_candidate.py"
+python3 "$PD/patch_fuseep_dp8.py" \
+  --source "$RUNTIME/continuation_G95_replica_model_fix_20261115/candidate/fuseep_dsv41.py" \
+  --output "$RUNTIME/mooncake-patch/fuseep_dp8.py"
+docker run --rm --network none --runtime runc --cpus 1 --memory 1g \
+  --mount "type=bind,src=$RUNTIME/mooncake-patch,dst=/out" --entrypoint cp \
+  sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517 \
+  /sgl-workspace/sglang/python/sglang/srt/disaggregation/mooncake/conn.py /out/conn_base.py
+python3 "$PD/patch_mooncake_segments.py" --source "$RUNTIME/mooncake-patch/conn_base.py" \
+  --output "$RUNTIME/mooncake-patch/conn_a3_segments.py"
+python3 "$PD/patch_decode_mhc_fallback.py" \
+  --source "$RUNTIME/continuation_G133_fixed_sampling_256K_20261116/candidate/deepseek_v4_mhc.py" \
+  --output "$RUNTIME/mooncake-patch/decode_mhc_fallback.py"
 ```
 
 ## 部署角色
@@ -64,10 +76,19 @@ python3 "$PD/patch_a3_v41_pd_pool.py" --source "$RUNTIME/compat/runtime/g31/a3_v
 
 ```bash
 : "${ROLE:?}" "${LOCAL_IP:?}" "${P_IP:?}" "${NIC:?}" "${POOL_LOCK_DIR:?}" "${LEGACY_LOCK_DIR:?}"
+case "$ROLE" in
+  prefill) SG_ATTEMPT=sglang8 ;;
+  decode) SG_ATTEMPT=sglang9 ;;
+esac
 python3 "$PD/sglang_pd.py" --recipe "$ARCHIVE" --runtime "$RUNTIME" --model "$MODEL" \
-  --role "$ROLE" --ip "$LOCAL_IP" --prefill-ip "$P_IP" --nic "$NIC" --attempt sglang5 --backend mooncake \
+  --role "$ROLE" --ip "$LOCAL_IP" --prefill-ip "$P_IP" --nic "$NIC" --attempt "$SG_ATTEMPT" --backend mooncake \
   --mooncake-patch "$RUNTIME/mooncake-patch/mooncake_transfer_engine.py" \
-  --a3-pd-pool-patch "$RUNTIME/mooncake-patch/a3_v41_pool_candidate.py" > "$WORK/sglang-role.json"
+  --a3-pd-pool-patch "$RUNTIME/mooncake-patch/a3_v41_pool_candidate.py" \
+  --plain-static-memory --decode-padded-heads --disable-expandable-segments \
+  --fuseep-dp8-patch "$RUNTIME/mooncake-patch/fuseep_dp8.py" \
+  --mooncake-segment-patch "$RUNTIME/mooncake-patch/conn_a3_segments.py" \
+  --decode-mhc-patch "$RUNTIME/mooncake-patch/decode_mhc_fallback.py" \
+  --decode-max-total-tokens 557056 > "$WORK/sglang-role.json"
 python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" > "$WORK/vllm-ranks.json"
 ```
 
@@ -79,7 +100,7 @@ python3 "$PD/run_role.py" --root "$WORK" --model "$MODEL" --role "$ROLE" --ip "$
   --attempt "$ATTEMPT" --pool-lock-dir "$POOL_LOCK_DIR" --legacy-lock-dir "$LEGACY_LOCK_DIR"
 ```
 
-两机均写入 `locks-held` 后，在各宿主的第二终端 `touch "$WORK/runs/foundry-pd-$ATTEMPT-$ROLE/start"`。若任一侧锁失败，在已认领的任务目录写 `cancel`，保留 `state.json` 继续核对占用。全部测完后在两角色各自 `runs` 目录写入 `cancel`，核实角色容器已退出和设备释放后再起 SGLang。SGLang 使用同一命令并把 `ATTEMPT` 改为 `sglang5`，再加 `--argv "$WORK/sglang-role.json"`。
+两机均写入 `locks-held` 后，在各宿主的第二终端 `touch "$WORK/runs/foundry-pd-$ATTEMPT-$ROLE/start"`。若任一侧锁失败，在已认领的任务目录写 `cancel`，保留 `state.json` 继续核对占用。全部测完后在两角色各自 `runs` 目录写入 `cancel`，核实角色容器已退出和设备释放后再起 SGLang。SGLang 使用同一命令并指定 `ATTEMPT="$SG_ATTEMPT"`，再加 `--argv "$WORK/sglang-role.json"`。
 
 ## 代理与测量
 
@@ -101,7 +122,7 @@ curl --noproxy '*' --fail http://127.0.0.1:19180/healthcheck
 以下在 SGLang 两个角色 API 就绪后从 P 宿主启动代理。Prefill 的第二个参数传引导端口。
 
 ```bash
-docker exec -d foundry-pd-sglang5-prefill bash -lc \
+docker exec -d foundry-pd-sglang8-prefill bash -lc \
   'exec python3 -m sglang_router.launch_router "$@" >>/task/proxy.log 2>&1' \
   pd-proxy --pd-disaggregation --host 127.0.0.1 --port 19480 \
   --prefill "http://$P_IP:19400" 19410 --decode "http://$D_IP:19400"

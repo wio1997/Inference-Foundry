@@ -6,7 +6,7 @@ from pathlib import Path
 import shlex
 
 
-def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None, a3_pd_pool_patch=None):
+def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None, a3_pd_pool_patch=None, plain_static_memory=False, decode_padded_heads=False, disable_expandable_segments=False, fuseep_dp8_patch=None, mooncake_segment_patch=None, decode_mhc_patch=None, decode_max_total_tokens=None):
     observed = recipe / "deployment" / "sglang-docker.json"
     argv = json.loads(observed.read_text())
     for i, token in enumerate(argv):
@@ -17,10 +17,19 @@ def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_proto
             argv[i] = f"foundry-pd-{attempt}-{role}"
 
     is_prefill = role == "prefill"
+    if fuseep_dp8_patch and not is_prefill:
+        destination = ":/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/moe/fuseep_dsv41.py:ro"
+        mounts = [i for i, token in enumerate(argv) if i and argv[i - 1] == "-v" and token.endswith(destination)]
+        assert len(mounts) == 1, mounts
+        argv[mounts[0]] = f"{fuseep_dp8_patch.resolve(strict=True)}{destination}"
     script = argv[-1]
     script = script.replace("--host 127.0.0.1 --port 18167", f"--host {ip} --port 19400", 1)
     if not is_prefill:
         script = script.replace("--dp-size 4", "--dp-size 8", 1)
+        if decode_max_total_tokens is not None:
+            assert decode_max_total_tokens >= 2 * 270336
+            assert script.count("--max-total-tokens 1100000") == 1
+            script = script.replace("--max-total-tokens 1100000", f"--max-total-tokens {decode_max_total_tokens}", 1)
     script += f" --disaggregation-mode {role} --disaggregation-transfer-backend {backend}"
     script += " --disaggregation-bootstrap-port 19410"
     if backend == "mooncake":
@@ -39,6 +48,23 @@ def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_proto
         "SGLANG_BALANCED_REFILL_ROUTE": "1" if is_prefill else "0",
         "SGLANG_QLI_LOCAL_PREPARATION": "1" if is_prefill else "0",
     }
+    if plain_static_memory:
+        environment["ZBAL_NPU_ALLOC_CONF"] = "use_vmm_for_static_memory:False"
+    if disable_expandable_segments:
+        environment["PYTORCH_NPU_ALLOC_CONF"] = "expandable_segments:False"
+    if decode_padded_heads and not is_prefill:
+        environment["SGLANG_V41_A3_EXACT_HEADS"] = "0"
+    if mooncake_segment_patch:
+        entry = argv.index("--entrypoint")
+        destination = "/sgl-workspace/sglang/python/sglang/srt/disaggregation/mooncake/conn.py"
+        argv[entry:entry] = ["-v", f"{mooncake_segment_patch.resolve(strict=True)}:{destination}:ro"]
+        environment["SGLANG_A3_PD_REGISTER_TORCH_SEGMENTS"] = "1"
+    if decode_mhc_patch and not is_prefill:
+        destination = ":/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4_mhc.py:ro"
+        mounts = [i for i, token in enumerate(argv) if i and argv[i - 1] == "-v" and token.endswith(destination)]
+        assert len(mounts) == 1, mounts
+        argv[mounts[0]] = f"{decode_mhc_patch.resolve(strict=True)}{destination}"
+        environment["SGLANG_A3_PD_DECODE_SMALL_MHC_FALLBACK"] = "1"
     if a3_pd_pool_patch:
         entry = argv.index("--entrypoint")
         source = a3_pd_pool_patch.resolve(strict=True)
@@ -87,10 +113,17 @@ def main():
     parser.add_argument("--backend", choices=("ascend", "mooncake"), default="mooncake")
     parser.add_argument("--mooncake-patch", type=Path)
     parser.add_argument("--a3-pd-pool-patch", type=Path)
+    parser.add_argument("--plain-static-memory", action="store_true")
+    parser.add_argument("--decode-padded-heads", action="store_true")
+    parser.add_argument("--disable-expandable-segments", action="store_true")
+    parser.add_argument("--fuseep-dp8-patch", type=Path)
+    parser.add_argument("--mooncake-segment-patch", type=Path)
+    parser.add_argument("--decode-mhc-patch", type=Path)
+    parser.add_argument("--decode-max-total-tokens", type=int)
     parser.add_argument("--transfer-protocol", choices=("device_rdma", "sdma"), default="device_rdma")
     parser.add_argument("--shell", action="store_true")
     args = parser.parse_args()
-    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch, args.a3_pd_pool_patch)
+    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch, args.a3_pd_pool_patch, args.plain_static_memory, args.decode_padded_heads, args.disable_expandable_segments, args.fuseep_dp8_patch, args.mooncake_segment_patch, args.decode_mhc_patch, args.decode_max_total_tokens)
     print(shlex.join(argv) if args.shell else json.dumps(argv, indent=2))
 
 
