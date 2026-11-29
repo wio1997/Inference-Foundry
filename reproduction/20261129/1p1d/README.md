@@ -1,6 +1,6 @@
 # 2026-11-29 双机 1P1D 复现
 
-[阶段结果](../../../docs/009-dsv41-1p1d/README.md) · [调整记录](../../../docs/009-dsv41-1p1d/timeline.md) · [脱敏现场摘要](evidence/preflight.json) · [vLLM 已执行 argv](evidence/native-argv.json) · [SGLang 原路由 argv](evidence/sglang-performance-argv.json) · [SGLang 轮询 Prefill argv](evidence/sglang-round-robin-prefill-argv.json)
+[阶段结果](../../../docs/009-dsv41-1p1d/README.md) · [调整记录](../../../docs/009-dsv41-1p1d/timeline.md) · [脱敏现场摘要](evidence/preflight.json) · [vLLM DP4 匹配 argv](evidence/native-matched-argv.json) · [vLLM D8 参考 argv](evidence/native-argv.json) · [SGLang 原路由 argv](evidence/sglang-performance-argv.json) · [SGLang 轮询 Prefill argv](evidence/sglang-round-robin-prefill-argv.json)
 
 ## 两机环境与参数
 
@@ -12,7 +12,7 @@
 | Decode | 已测参考为 DP8×TP2。匹配臂采用 DP4×TP4、EP16、`FULL_DECODE_ONLY`、512 token 调度预算、每 DP 4 请求 | 匹配臂 TP16、DP attention 4、EP16、总请求上限 16 |
 | 公用 | 270336 context，BF16 KV，128 token 页，显存比例参数 0.93 | 相同数值配置，实际 KV 容量按角色记录 |
 | DSpark | 5 个草稿 token | 4 个提案、5 个验证 token |
-| P 到 D | MooncakeHybridConnector，FlashComm1 开启，SWA bounded replay 关闭 | Mooncake 0.3.13 的 Ascend 传输，静态验证，原路由引导端口 19410，轮询路由 19411 |
+| P 到 D | MooncakeHybridConnector，FlashComm1 开启，All2All 后端沿用 `allgather_reducescatter`，SWA bounded replay 关闭 | Mooncake 0.3.13 的 Ascend 传输，静态验证，原路由引导端口 19410，轮询路由 19411 |
 
 ## 准备资产
 
@@ -74,8 +74,14 @@ python3 "$PD/patch_prefill_histogram_cache.py" \
 ```bash
 : "${ROLE:?}" "${LOCAL_IP:?}" "${P_IP:?}" "${NIC:?}" "${POOL_LOCK_DIR:?}" "${LEGACY_LOCK_DIR:?}"
 case "$ROLE" in
-  prefill) SG_ATTEMPT=sglang12 ;;
-  decode) SG_ATTEMPT=sglang10 ;;
+  prefill)
+    SG_ATTEMPT=sglang13
+    SG_ROUTE=(--prefill-load-balance round_robin --prefill-bootstrap-port 19411)
+    ;;
+  decode)
+    SG_ATTEMPT=sglang10
+    SG_ROUTE=()
+    ;;
 esac
 python3 "$PD/sglang_pd.py" --recipe "$ARCHIVE" --runtime "$RUNTIME" --model "$MODEL" \
   --role "$ROLE" --ip "$LOCAL_IP" --prefill-ip "$P_IP" --nic "$NIC" --attempt "$SG_ATTEMPT" --backend mooncake \
@@ -84,7 +90,7 @@ python3 "$PD/sglang_pd.py" --recipe "$ARCHIVE" --runtime "$RUNTIME" --model "$MO
   --plain-static-memory --disable-expandable-segments \
   --mooncake-segment-patch "$RUNTIME/mooncake-patch/conn_a3_segments.py" \
   --prefill-fuseep-patch "$RUNTIME/mooncake-patch/fuseep_prefill_cache.py" \
-  --decode-dp-size 4 --prefill-hccl-buffsize 512 > "$WORK/sglang-role.json"
+  --decode-dp-size 4 --prefill-hccl-buffsize 512 "${SG_ROUTE[@]}" > "$WORK/sglang-role.json"
 python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" \
   --decode-dp-size 4 --prefill-hccl-buffsize 512 > "$WORK/vllm-ranks.json"
 ```
@@ -92,7 +98,7 @@ python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" \
 先跑 vLLM。以下 `run_role.py` 在每台宿主的专用终端运行，保留实例 `state.json`、真实 `docker-argv.json` 和 rank 日志。
 
 ```bash
-ATTEMPT=native1
+ATTEMPT=native3
 python3 "$PD/run_role.py" --root "$WORK" --model "$MODEL" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" \
   --attempt "$ATTEMPT" --pool-lock-dir "$POOL_LOCK_DIR" --legacy-lock-dir "$LEGACY_LOCK_DIR" \
   --decode-dp-size 4 --prefill-hccl-buffsize 512
@@ -120,10 +126,10 @@ curl --noproxy '*' --fail http://127.0.0.1:19180/healthcheck
 以下在 SGLang 两个角色 API 就绪后从 P 宿主启动代理。Prefill 的第二个参数传引导端口。
 
 ```bash
-docker exec -d foundry-pd-sglang12-prefill bash -lc \
+docker exec -d foundry-pd-sglang13-prefill bash -lc \
   'exec python3 -m sglang_router.launch_router "$@" >>/task/proxy.log 2>&1' \
   pd-proxy --pd-disaggregation --host 127.0.0.1 --port 19480 \
-  --prefill "http://$P_IP:19400" 19410 --decode "http://$D_IP:19400"
+  --prefill "http://$P_IP:19400" 19411 --decode "http://$D_IP:19400"
 ```
 
 以下示例在 P 宿主执行原生臂。`BENCHMARK_LOCK` 使用该环境已有的共享压测锁。前缀缓存清理应覆盖 4 个 vLLM P API，D 在该角色配置下关闭前缀缓存。SGLang 使用 `--engine sglang --proxy-port 19480`，`--reset-endpoint` 指向需要清理的 SGLang 角色 API。
@@ -136,8 +142,13 @@ python3 "$PD/pd_benchmark.py" --runtime "$RUNTIME" --model "$MODEL" --engine vll
   --reset-endpoint "http://$P_IP:19102" --reset-endpoint "http://$P_IP:19103"
 ```
 
+```bash
+python3 "$PD/pd_benchmark.py" --runtime "$RUNTIME" --model "$MODEL" --engine sglang --proxy-port 19480 \
+  --benchmark-lock "$BENCHMARK_LOCK" --reset-endpoint "http://$P_IP:19400"
+```
+
 使用 [角色证据脚本](pd_role_evidence.py) 记录两机的运行代次、设备归属、编译缓存和日志。时间窗内存在编译、权重加载、设备混用、失败请求、长度不符或 KV 交接失败的批次保留原件并排除计分。`pd-results` 内保留 AISBench 原始数据、长度和 SQLite 时钟核对、输出吞吐、平均与 P99 TTFT/TPOT。判断反超时使用两臂相同负载和有效稳态批次，记录小差异的自然波动与各档取舍。
 
 跨节点采集时可添加 `--formal-gate-dir "$WORK/evidence/phase-gates" --hold-after-formal`。在该目录见到 `formal_N/result_path` 时采集正式前快照并写入 `formal_N/start`。见到 `formal_N/done` 时采集正式后快照，再写入 `formal_N/continue`。每次等待上限为 300 秒，阶段中止的已写文件仍留存。
 
-路由验证在同一个 Decode 代次下重启 Prefill，渲染参数增加 `--prefill-load-balance round_robin --prefill-bootstrap-port 19411`。路由器的 `--prefill` 同步传入 19411，并从 Prefill 的 `/server_info` 核对 `load_balance_method=round_robin`、`attn_dp_size=4` 和 `chunked_prefill_size=8192`。Decode 对新的 bootstrap 地址按现有接口查询 Prefill rank。实测按 `--profiles 32768 131072` 和 `--profiles 65536 262144` 分两组执行，使用不同的正式 gate 目录和原路由的同一组固定请求。
+跑原路由时，使用 `SG_ATTEMPT=sglang12`、`SG_ROUTE=()` 渲染 Prefill，代理改用对应容器和引导端口 19410。两种配方使用独立的 Prefill 运行目录。切回轮询后，在 Prefill 的 `/server_info` 核对 `load_balance_method=round_robin`、`attn_dp_size=4` 和 `chunked_prefill_size=8192`。Decode 对新的 bootstrap 地址查询 Prefill rank。轮询实测按 `--profiles 32768 131072` 和 `--profiles 65536 262144` 分两组执行，使用不同的正式 gate 目录和原路由的同一组固定请求。
