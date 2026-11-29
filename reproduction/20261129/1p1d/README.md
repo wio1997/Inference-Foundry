@@ -1,18 +1,18 @@
 # 2026-11-29 双机 1P1D 复现
 
-[阶段结果](../../../docs/009-dsv41-1p1d/README.md) · [调整记录](../../../docs/009-dsv41-1p1d/timeline.md) · [脱敏现场摘要](evidence/preflight.json) · [vLLM 已执行 argv](evidence/native-argv.json) · [SGLang 探针 argv](evidence/sglang-argv.json) · [SGLang 计分 argv](evidence/sglang-performance-argv.json)
+[阶段结果](../../../docs/009-dsv41-1p1d/README.md) · [调整记录](../../../docs/009-dsv41-1p1d/timeline.md) · [脱敏现场摘要](evidence/preflight.json) · [vLLM 已执行 argv](evidence/native-argv.json) · [SGLang 原路由 argv](evidence/sglang-performance-argv.json) · [SGLang 轮询 Prefill argv](evidence/sglang-round-robin-prefill-argv.json)
 
 ## 两机环境与参数
 
-需要两台各有 16 个可独占逻辑设备的 aarch64 Ascend 910C，节点间服务网和设备传输网互通。模型为 Eco-Tech DeepSeek-V4.1-Flash-1017-w8a8，Engram 保留主机 DRAM，权重目录只读。镜像 ID 和控制文件核对范围见 [现场摘要](evidence/preflight.json) 与 [单机环境](../../20261128/vllm032rc1/README.md)。SGLang 的分离角色命令已生成并核对宿主挂载，现场启动仍待验证。
+需要两台各有 16 个可独占逻辑设备的 aarch64 Ascend 910C，节点间服务网和设备传输网互通。模型为 Eco-Tech DeepSeek-V4.1-Flash-1017-w8a8，Engram 保留主机 DRAM，权重目录只读。镜像 ID 和控制文件核对范围见 [现场摘要](evidence/preflight.json) 与 [单机环境](../../20261128/vllm032rc1/README.md)。SGLang 双角色已通过权重加载、KV 交接和正式 AISBench。
 
 | 参数 | vLLM 启动配置 | SGLang 复现配置 |
 | --- | --- | --- |
-| Prefill | DP4×TP4、EP16、eager、8192 token 调度预算、每 DP 4 请求 | TP16、DP attention 4、EP16、归档 QLI 和 FuseEP、总请求上限 16 |
+| Prefill | DP4×TP4、EP16、eager、8192 token 调度预算、每 DP 4 请求 | TP16、DP attention 4、EP16、8192 token 实际 chunk、归档 QLI 和 FuseEP、总请求上限 16 |
 | Decode | 已测参考为 DP8×TP2。匹配臂采用 DP4×TP4、EP16、`FULL_DECODE_ONLY`、512 token 调度预算、每 DP 4 请求 | 匹配臂 TP16、DP attention 4、EP16、总请求上限 16 |
 | 公用 | 270336 context，BF16 KV，128 token 页，显存比例参数 0.93 | 相同数值配置，实际 KV 容量按角色记录 |
 | DSpark | 5 个草稿 token | 4 个提案、5 个验证 token |
-| P 到 D | MooncakeHybridConnector，FlashComm1 开启，SWA bounded replay 关闭 | Mooncake 0.3.13 的 Ascend 传输候选，静态验证，Prefill 引导端口 19410 |
+| P 到 D | MooncakeHybridConnector，FlashComm1 开启，SWA bounded replay 关闭 | Mooncake 0.3.13 的 Ascend 传输，静态验证，原路由引导端口 19410，轮询路由 19411 |
 
 ## 准备资产
 

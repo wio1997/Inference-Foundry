@@ -2,7 +2,18 @@
 
 每角色一台 aarch64 Ascend 910C，单机 8 张物理卡、16 个 64 GiB 逻辑设备。实验继承 2026-11-28 单机四提案方案的模型、负载和算子工件，验证分离部署中的 KV 交接、输出吞吐及尾延迟。vLLM 使用上游 0.32.0 和固定的 vLLM-Ascend 0.32.0rc1 A3 镜像。
 
-**阶段状态** TP4/DP4 的 SGLang 首套四档稳态已完成。正在验证 Prefill 路由均衡的候选，同拓扑的 vLLM 仍待测量。
+**阶段状态** SGLang 首套四档稳态已完成，轮询 Prefill 的 32K 和 128K 已完成。正在验证轮询的 64K 和 256K，同拓扑的 vLLM 待测。
+
+## SGLang 轮询 Prefill
+
+保留 Decode 进程和四提案参数。两个轮询批次均 32/32 成功，四个 Prefill DP rank 各处理 8 条，计分窗口未观测到编译活动。每档一批，跨批波动待验证。
+
+| 输入 | 输出吞吐 (tok/s) | 相对 SGLang 原路由 | 平均 / P99 TTFT (s) | 平均 / P99 TPOT (ms) | 证据 |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 32K | 654.4416 | +20.54% | 7.7981 / 13.8010 | 14.1 / 19.6 | [32K](../../reproduction/20261129/1p1d/evidence/sglang-rr-32k.json) |
+| 128K | 247.8697 | +33.42% | 37.3970 / 55.9652 | 12.9 / 25.1 | [128K](../../reproduction/20261129/1p1d/evidence/sglang-rr-128k.json) |
+
+128K 的 P99 TTFT 从 99.2747 s 降至 55.9652 s，平均 TPOT 从 12.5 ms 增至 12.9 ms，P99 TPOT 从 22.8 ms 增至 25.1 ms。[实际 Prefill argv](../../reproduction/20261129/1p1d/evidence/sglang-round-robin-prefill-argv.json)
 
 ## SGLang TP4/DP4 与原分离路由
 

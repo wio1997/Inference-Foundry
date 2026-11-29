@@ -1,6 +1,6 @@
 # 910C 双机 1P1D 调整记录
 
-时间为北京时间 2026-11-29。P 和 D 分别表示 Prefill 与 Decode 宿主。当前记录覆盖资产准备和 vLLM 启动。
+时间为北京时间 2026-11-29。P 和 D 分别表示 Prefill 与 Decode 宿主。
 
 | 时间 | 调整与原因 | 机制 | 结果与证据 |
 | --- | --- | --- | --- |
@@ -30,3 +30,4 @@
 | 11:50–11:57 | SGLang 32K 复测进入稳态 | Prefill HCCL 512 后通过 C16 warmup，16 worker 均核对 8192 行的 ratio-1/2 QLI。首个正式窗口有 Decode 编译，待生成工件后按相同请求重跑 | 首批 602.6393 tok/s 排除。稳态批 32/32，542.9113 tok/s，TTFT 均值 8.1524 s、TPOT 均值 16.1 ms。[正式证据](../../reproduction/20261129/1p1d/evidence/sglang-32k.json) · [计分配置](../../reproduction/20261129/1p1d/evidence/sglang-performance-argv.json) |
 | 11:59–12:16 | 完成 SGLang 64K、128K 与 256K 稳态，定位 128K 分摊偏斜 | 固定 SGLang P12/D10 配置与数据，验证各档编译和设备。P 日志显示 128K 的工作未平均落到四个 DP。源码确认由实际启用的 bootstrap room 选 rank | 三档输出吞吐 417.9719、185.7756、129.3318 tok/s，均 32/32。准备使用已有 round-robin 复测诊断。[阶段结果](README.md) · [路由诊断](../../reproduction/20261129/1p1d/evidence/prefill-routing-diagnosis.json) |
 | 12:17–12:19 | 让 Prefill 进入已有 round-robin，保留 Decode 代次 | `follow_bootstrap_room` 不调用归档均衡回填。切换到现有 round-robin 后，Decode 查询实际 Prefill rank。使用新 bootstrap port 使 Decode 读取本代路由元数据 | 同一资源启动路由候选。固定短请求、32K 和 128K 待测。[路由诊断](../../reproduction/20261129/1p1d/evidence/prefill-routing-diagnosis.json) |
+| 12:25–12:34 | 完成轮询路由短探针、32K 和 128K 稳态 | `/server_info` 核对轮询，短请求生成 3 token。按正式 CLI 时间窗统计实际 `selected` rank，两个长度各为 8/8/8/8 | 吞吐 654.4416、247.8697 tok/s，较 SGLang 原路由提升 20.54%、33.42%。两节点稳态计分均无观测到的编译活动。[32K](../../reproduction/20261129/1p1d/evidence/sglang-rr-32k.json) · [128K](../../reproduction/20261129/1p1d/evidence/sglang-rr-128k.json) |
