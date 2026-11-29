@@ -140,4 +140,4 @@ python3 "$PD/pd_benchmark.py" --runtime "$RUNTIME" --model "$MODEL" --engine vll
 
 跨节点采集时可添加 `--formal-gate-dir "$WORK/evidence/phase-gates" --hold-after-formal`。在该目录见到 `formal_N/result_path` 时采集正式前快照并写入 `formal_N/start`。见到 `formal_N/done` 时采集正式后快照，再写入 `formal_N/continue`。每次等待上限为 300 秒，阶段中止的已写文件仍留存。
 
-路由验证在同一个 Decode 代次下重启 Prefill，渲染参数增加 `--prefill-load-balance round_robin --prefill-bootstrap-port 19411`。路由器的 `--prefill` 同步传入 19411，并从 Prefill 的 `/server_info` 核对 round-robin 生效。使用 `--profiles 32768 131072` 复查两档，请求与原分离路由相同。Decode 对新的 bootstrap 地址按现有接口查询 Prefill rank。
+路由验证在同一个 Decode 代次下重启 Prefill，渲染参数增加 `--prefill-load-balance round_robin --prefill-bootstrap-port 19411`。路由器的 `--prefill` 同步传入 19411，并从 Prefill 的 `/server_info` 核对 `load_balance_method=round_robin`、`attn_dp_size=4` 和 `chunked_prefill_size=8192`。Decode 对新的 bootstrap 地址按现有接口查询 Prefill rank。实测按 `--profiles 32768 131072` 和 `--profiles 65536 262144` 分两组执行，使用不同的正式 gate 目录和原路由的同一组固定请求。

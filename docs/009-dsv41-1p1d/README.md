@@ -2,18 +2,22 @@
 
 每角色一台 aarch64 Ascend 910C，单机 8 张物理卡、16 个 64 GiB 逻辑设备。实验继承 2026-11-28 单机四提案方案的模型、负载和算子工件，验证分离部署中的 KV 交接、输出吞吐及尾延迟。vLLM 使用上游 0.32.0 和固定的 vLLM-Ascend 0.32.0rc1 A3 镜像。
 
-**阶段状态** SGLang 首套四档稳态已完成，轮询 Prefill 的 32K 和 128K 已完成。正在验证轮询的 64K 和 256K，同拓扑的 vLLM 待测。
+**阶段状态** SGLang 原路由与轮询 Prefill 的四档稳态均已完成，32K 已复测。同拓扑的 vLLM 已启动两角色，待计分。
 
 ## SGLang 轮询 Prefill
 
-保留 Decode 进程和四提案参数。两个轮询批次均 32/32 成功，四个 Prefill DP rank 各处理 8 条，计分窗口未观测到编译活动。每档一批，跨批波动待验证。
+保留 Decode 进程和四提案参数。四档轮询批次均 32/32 成功，四个 Prefill DP rank 各处理 8 条，计分窗口未观测到编译活动。
 
 | 输入 | 输出吞吐 (tok/s) | 相对 SGLang 原路由 | 平均 / P99 TTFT (s) | 平均 / P99 TPOT (ms) | 证据 |
 | ---: | ---: | ---: | ---: | ---: | --- |
 | 32K | 654.4416 | +20.54% | 7.7981 / 13.8010 | 14.1 / 19.6 | [32K](../../reproduction/20261129/1p1d/evidence/sglang-rr-32k.json) |
+| 64K | 478.5541 | +14.49% | 14.8596 / 28.6965 | 13.4 / 19.4 | [64K](../../reproduction/20261129/1p1d/evidence/sglang-rr-64k.json) |
 | 128K | 247.8697 | +33.42% | 37.3970 / 55.9652 | 12.9 / 25.1 | [128K](../../reproduction/20261129/1p1d/evidence/sglang-rr-128k.json) |
+| 256K | 138.2208 | +6.87% | 83.6445 / 116.4264 | 13.8 / 22.1 | [256K](../../reproduction/20261129/1p1d/evidence/sglang-rr-256k.json) |
 
-128K 的 P99 TTFT 从 99.2747 s 降至 55.9652 s，平均 TPOT 从 12.5 ms 增至 12.9 ms，P99 TPOT 从 22.8 ms 增至 25.1 ms。[实际 Prefill argv](../../reproduction/20261129/1p1d/evidence/sglang-round-robin-prefill-argv.json)
+256K 的平均 TTFT 基本持平，P99 TTFT 从 211.9215 s 降至 116.4264 s。128K 的平均 TPOT 从 12.5 ms 增至 12.9 ms，P99 TPOT 从 22.8 ms 增至 25.1 ms。[实际 Prefill argv](../../reproduction/20261129/1p1d/evidence/sglang-round-robin-prefill-argv.json)
+
+32K 同配置复测为 576.5517 tok/s，低于首批 11.90%。两批平均 E2EL 相差约 0.06 s，复测最后完成的请求推迟约 6.76 s，其中该请求相对批次起点晚发出约 2.57 s，其解码用时增加约 4.79 s。两批的平均实测并发为 14.1778 和 12.5228，保留两批的吞吐与延迟。[32K 复测及 SQLite 时钟](../../reproduction/20261129/1p1d/evidence/sglang-rr-32k-repeat.json)
 
 ## SGLang TP4/DP4 与原分离路由
 
