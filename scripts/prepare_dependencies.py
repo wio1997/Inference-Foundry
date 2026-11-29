@@ -1,6 +1,6 @@
 """在 aarch64 目标机 CPU 容器中重建依赖；不映射 NPU，不启动模型。默认仅打印计划。"""
 from pathlib import Path
-import argparse,hashlib,json,shlex,subprocess,uuid
+import argparse,hashlib,json,os,shlex,subprocess,uuid
 ROOT=Path(__file__).resolve().parents[1]
 IMAGE='quay.io/ascend/sglang:cann9.2.0-a3-20261111'
 DONOR='quay.io/ascend/vllm-ascend:v0.30.0rc2-a3'
@@ -53,6 +53,10 @@ PY
         build_shell+='cd /task/'+source+'\npython3 setup.py build_ext --build-lib /task/'+out+'/lib --build-temp /task/'+out+'/build\n'
     name='sglang-archive-build-'+uuid.uuid4().hex[:8]
     command=['docker','run','--rm','--name',name,'--network','none','--cpus','4','--memory','24g','--label','archive.branch=sglang-dsv4.1flash1017-910c','-v',str(ROOT)+':/task','-e','MAX_JOBS=1','-e','TMPDIR=/task/.work/tmp','-e','SGLANG_V41_CANN_ROOT=/usr/local/Ascend/cann-9.2.0','--entrypoint','bash',IID,'-lc',build_shell]
+    if patchelf := os.environ.get('SGLANG_PATCHELF_FILE'):
+        binary = Path(patchelf).resolve(strict=True)
+        assert binary.is_file() and os.access(binary, os.X_OK), binary
+        command[command.index('--entrypoint'):command.index('--entrypoint')] = ['-v', str(binary)+':/usr/local/bin/patchelf:ro']
     (ROOT/'.work/tmp').mkdir(parents=True,exist_ok=True)
     call(command,timeout=3600)
     actual={}

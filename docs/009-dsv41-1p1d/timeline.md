@@ -1,0 +1,11 @@
+# 910C 双机 1P1D 调整记录
+
+时间为北京时间 2026-11-29。P 和 D 分别表示 Prefill 与 Decode 宿主。当前记录覆盖资产准备和 vLLM 启动。
+
+| 时间 | 调整与原因 | 机制 | 结果与证据 |
+| --- | --- | --- | --- |
+| 08:33–08:38 | 从单机切到双机，解决 8+8 逻辑设备拆分的 HBM 不足 | 权重头部显示主模型 routed expert 的三个 INT8 权重组共 506.25 GiB，八个逻辑设备的现场可用 HBM 低于这一数值。P、D 各获得完整 16 逻辑设备 | 两台设备健康。六份权重控制文件与历史匹配，每台 142 分片共 781,343,665,008 字节。[资源与版本](../../reproduction/20261129/1p1d/evidence/preflight.json) |
+| 08:45 | 两机认领资源后启动 vLLM 的 FlashComm1 候选 | P 用 DP4×TP4，D 用 DP8×TP2。由 MooncakeHybridConnector 跨角色传 KV。P eager，D 配置解码图 | 08:51 P 的 4/4 API 就绪。P rank 0 的目标权重加载用时 48.13 秒，DP0 的 KV 容量为 1,743,106 token。D 继续冷盘加载。[启动入口](../../reproduction/20261129/1p1d/README.md) |
+| 08:46–08:50 | 用两机点对点传输恢复镜像和源码准备 | D 侧 Docker 守护进程解析镜像仓库失败。由 P 导出已有固定镜像，由 D 传回已校验的固定源码归档 | 两机镜像 ID 与历史一致，八份负载由相同归档还原并校验。[资产核对](../../reproduction/20261129/1p1d/evidence/preflight.json) |
+| 08:50–08:52 | 源码 CPU 构建缺少 `patchelf`，改用匹配的历史算子工件 | 逐个核对 QLI、FuseEP、登记库和接入扩展 SHA-256，再复用对应目录与扩展 | 两机各有 23 个二进制 SHA 与归档匹配，包括 8 个关键算子文件。两套 SGLang 角色命令的挂载均存在。[安装核验入口](../../reproduction/20261129/1p1d/stage_verified_binaries.py) |
+| 08:54–09:05 | P 缓存清理接口返回 HTTP 404，启用 `VLLM_SERVER_DEV_MODE=1` 后重新启动 P | 恢复阶段前缀缓存清理入口。保留 D 的同一容器和权重读入进度 | P 第二代重新取得既有设备锁，4/4 API 就绪，4/4 缓存清理调用返回 200。[当前现场摘要](../../reproduction/20261129/1p1d/evidence/preflight.json) |
