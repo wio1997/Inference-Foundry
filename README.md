@@ -1,9 +1,10 @@
 # SGLang / DeepSeek-V4.1-Flash-1017 W8A8 / 910C
 
-**当前对比与复现** [vLLM-Ascend 0.32.0rc1 A3 同机四档](docs/007-vllm032rc1-comparison/README.md)。SGLang 吞吐领先 26.82% / 48.24% / 52.62% / 77.35%，平均和 P99 TTFT、TPOT 均领先。
+**最新验收** [四提案 SGLang 对比筛选后的稳态 vLLM](docs/008-width4-steady-comparison/README.md)。输出吞吐四档分别领先 12.73% / 9.72% / 21.38% / 32.07%，平均与 P99 TTFT、TPOT 均降低。[从适配到反超的时间线](docs/008-width4-steady-comparison/timeline.md)
 
 | 编号 | 对象 | 一句话结论 | 关键数字 | 状态 | 入口 |
 |---|---|---|---|---|---|
+| 008 | 四提案 SGLang / FlashComm1 稳态对照 | 原生 SGLang 路由、QLI、FuseEP 与 DSpark 保留，四档均领先 | +12.73% / +9.72% / +21.38% / +32.07%；384 条时钟复算 | 四档验收，单批次 | [结果、历史和复现](docs/008-width4-steady-comparison/README.md) |
 | 007 | vLLM-Ascend 0.32.0rc1 A3 同机对照 | 共用权重及 AISBench 口径，启动共享项按有效语义对齐 | +26.82% / +48.24% / +52.62% / +77.35%；384 条请求 | 四档复算，单批次 | [源码、复现及逐轮证据](docs/007-vllm032rc1-comparison/README.md) |
 | 006 | QLI 候选 mask + FuseEP 零发送 rank 合并路径 | 双方四档逐请求复算通过，保留原 SGLang 架构 | +3.37% / +7.86% / +32.00% / +3.17%；主对比 384 条请求，含辅助对照共 576 条 | 四档吞吐领先，单批次 | [源码、复现和证据](docs/006-qli-fuseep-comparison/README.md) |
 | 005 | 当前融合MoE/query分片/mHC/采样修复与优化native对照 | 代码/依赖/启动和AISBench入口已归档；当前SG短档落后、长档确认领先 | 相对当前native：−1.42% / −9.39% / +7.92% / +8.51%；22阶段528请求 | 测量有证据，目标未完成；便携重建未重新上板 | [完整复现与参数](docs/005-current-comparison/README.md) |

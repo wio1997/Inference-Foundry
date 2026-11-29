@@ -1,6 +1,6 @@
 # 007｜910C 同机对比 vLLM-Ascend 0.32.0rc1 A3
 
-[分支首页](../../README.md) · [源码、实际启动和复现](../../reproduction/20261128/vllm032rc1/README.md) · [逐轮证据](../../reproduction/20261128/vllm032rc1/measurement/rounds.json)
+[最新四提案稳态对照](../008-width4-steady-comparison/README.md) · [分支首页](../../README.md) · [源码、实际启动和复现](../../reproduction/20261128/vllm032rc1/README.md) · [逐轮证据](../../reproduction/20261128/vllm032rc1/measurement/rounds.json)
 
 两边共用同机、Eco-Tech DeepSeek-V4.1-Flash-1017 W8A8 权重和 DRAM Engram。AISBench 实际输入 32K、64K、128K、256K，输出 1024，C16。每档 16 条预热、32 条正式，阶段前清缓存。两边 8 对阶段的输入逐请求相同，正式每档 32/32 成功。两臂采集日均为北京时间 2026-11-28。
 
