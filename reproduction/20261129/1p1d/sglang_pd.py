@@ -6,7 +6,7 @@ from pathlib import Path
 import shlex
 
 
-def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None):
+def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_protocol, backend, nic, mooncake_patch=None, a3_pd_pool_patch=None):
     observed = recipe / "deployment" / "sglang-docker.json"
     argv = json.loads(observed.read_text())
     for i, token in enumerate(argv):
@@ -39,6 +39,12 @@ def render(recipe, runtime, model, role, ip, prefill_ip, attempt, transfer_proto
         "SGLANG_BALANCED_REFILL_ROUTE": "1" if is_prefill else "0",
         "SGLANG_QLI_LOCAL_PREPARATION": "1" if is_prefill else "0",
     }
+    if a3_pd_pool_patch:
+        entry = argv.index("--entrypoint")
+        source = a3_pd_pool_patch.resolve(strict=True)
+        argv[entry:entry] = ["-v", f"{source}:/task/compat/runtime/g31/a3_v41_pool_candidate.py:ro"]
+        if not is_prefill:
+            environment["SGLANG_NPU_MHC_ROW_SHARD"] = "0"
     if backend == "ascend":
         environment["ASCEND_MF_STORE_URL"] = f"tcp://{prefill_ip}:19412"
         environment["ASCEND_MF_TRANSFER_PROTOCOL"] = transfer_protocol
@@ -80,10 +86,11 @@ def main():
     parser.add_argument("--attempt", default="sglang1")
     parser.add_argument("--backend", choices=("ascend", "mooncake"), default="mooncake")
     parser.add_argument("--mooncake-patch", type=Path)
+    parser.add_argument("--a3-pd-pool-patch", type=Path)
     parser.add_argument("--transfer-protocol", choices=("device_rdma", "sdma"), default="device_rdma")
     parser.add_argument("--shell", action="store_true")
     args = parser.parse_args()
-    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch)
+    argv = render(args.recipe, args.runtime, args.model, args.role, args.ip, args.prefill_ip, args.attempt, args.transfer_protocol, args.backend, args.nic, args.mooncake_patch, args.a3_pd_pool_patch)
     print(shlex.join(argv) if args.shell else json.dumps(argv, indent=2))
 
 

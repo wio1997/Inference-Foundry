@@ -4,8 +4,11 @@
     {"time": "2026-11-29T10:08:04+08:00", "backend": "ascend", "result": "DeepSeek-V4.1 DSpark PD 参数校验拒绝该后端，未加载权重"},
     {"time": "2026-11-29T10:14:14+08:00", "backend": "mooncake", "result": "原始 NPU 地址封装触发端口解析告警，AscendDirectTransport 的 aclrtGetCurrentContext 失败"},
     {"time": "2026-11-29T10:17:10+08:00", "backend": "mooncake", "single_device": true, "address_format": "plain service IP", "init_in_unbound_thread_return": -1, "init_in_npu_bound_thread_return": 0, "register_npu_memory_return": 0, "unregister_npu_memory_return": 0},
-    {"time": "2026-11-29T10:19:15+08:00", "backend": "mooncake", "result": "两个角色重新启动，均进入 AscendDirectTransport 安装阶段"}
+    {"time": "2026-11-29T10:19:15+08:00", "backend": "mooncake", "result": "每个角色 16-rank 传输初始化通过，目标和草稿权重加载。Prefill 在不存在的 C128 池访问中退出，Decode 在旧 mHC DP4/TP4 断言中退出。"},
+    {"time": "2026-11-29T10:29:28+08:00", "backend": "mooncake", "result": "仅对现有 A3 V4.1 池补齐 C128 缺省导出。Decode 回退旧 mHC row-shard，Prefill 保留。重试被旧 G95 回执拦截。"},
+    {"time": "2026-11-29T10:34:01+08:00", "backend": "mooncake", "result": "两机从新的运行目录启动相同角色配置，保留旧代次回执。"}
   ],
   "dependency": {"package_version": "0.3.13", "engine_so_sha256": "e29b3e29379883050d2e6e925755fdf8c01da8f91ede2c026b2a6da3ff7335bc", "cpu_import_verified_on_both_nodes": true},
-  "patch": {"source_sha256": "8289e24b41a82077b6f8038ec7750d5b122a4ffc6364cc89a2586b93b0846f8e", "output_sha256": "e82b09c67e22f2db08570cf69b9278d62ae58a1cdd6d064a87f2a8db056fad83", "interface": "MOONCAKE_PROTOCOL=ascend，初始化辅助线程设置当前设备和 ACL 上下文"}
+  "patch": {"source_sha256": "8289e24b41a82077b6f8038ec7750d5b122a4ffc6364cc89a2586b93b0846f8e", "output_sha256": "e82b09c67e22f2db08570cf69b9278d62ae58a1cdd6d064a87f2a8db056fad83", "interface": "MOONCAKE_PROTOCOL=ascend，初始化辅助线程设置当前设备和 ACL 上下文"},
+  "a3_kv_pool_patch": {"source_sha256": "cca7e30952ee42ec36d17693d9f25e8cc8c5a3ef3d318ddeb586f6db5fb387d2", "output_sha256": "2759cadc36de8903237d8fcb18b5849b0673a94d232f72bde04ab2df5c204143", "existing_class_methods_unchanged_in_ast": true, "test_compression_ratios": [0, 1, 2], "unexpected_c128_rejected": true}
 }

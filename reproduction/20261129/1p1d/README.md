@@ -18,6 +18,8 @@
 
 以下在每台目标机的 Bash 中执行。`REPO` 指向本分支检出目录，`WORK` 为该角色的独立运行目录，`MODEL` 指向模型根目录。准备脚本使用 Python 3.11 或更新版本。
 
+SGLang 每次启动都从新运行目录准备资产。已有运行目录中的映射回执和校验记录对应原有进程代次，重试时保留这些记录并为新代次重新执行 `stage`。
+
 ```bash
 : "${REPO:?设置仓库检出目录}" "${WORK:?设置本节点运行目录}" "${MODEL:?设置模型权重目录}"
 PD="$REPO/reproduction/20261129/1p1d"
@@ -52,6 +54,8 @@ docker run --rm --network none --runtime runc --cpus 1 --memory 1g \
   /sgl-workspace/sglang/python/sglang/srt/distributed/device_communicators/mooncake_transfer_engine.py /out/base.py
 python3 "$PD/patch_mooncake_a3.py" --source "$RUNTIME/mooncake-patch/base.py" \
   --output "$RUNTIME/mooncake-patch/mooncake_transfer_engine.py"
+python3 "$PD/patch_a3_v41_pd_pool.py" --source "$RUNTIME/compat/runtime/g31/a3_v41_pool_candidate.py" \
+  --output "$RUNTIME/mooncake-patch/a3_v41_pool_candidate.py"
 ```
 
 ## 部署角色
@@ -61,8 +65,9 @@ python3 "$PD/patch_mooncake_a3.py" --source "$RUNTIME/mooncake-patch/base.py" \
 ```bash
 : "${ROLE:?}" "${LOCAL_IP:?}" "${P_IP:?}" "${NIC:?}" "${POOL_LOCK_DIR:?}" "${LEGACY_LOCK_DIR:?}"
 python3 "$PD/sglang_pd.py" --recipe "$ARCHIVE" --runtime "$RUNTIME" --model "$MODEL" \
-  --role "$ROLE" --ip "$LOCAL_IP" --prefill-ip "$P_IP" --nic "$NIC" --attempt sglang3 --backend mooncake \
-  --mooncake-patch "$RUNTIME/mooncake-patch/mooncake_transfer_engine.py" > "$WORK/sglang-role.json"
+  --role "$ROLE" --ip "$LOCAL_IP" --prefill-ip "$P_IP" --nic "$NIC" --attempt sglang5 --backend mooncake \
+  --mooncake-patch "$RUNTIME/mooncake-patch/mooncake_transfer_engine.py" \
+  --a3-pd-pool-patch "$RUNTIME/mooncake-patch/a3_v41_pool_candidate.py" > "$WORK/sglang-role.json"
 python3 "$PD/native_pd.py" --role "$ROLE" --ip "$LOCAL_IP" --nic "$NIC" > "$WORK/vllm-ranks.json"
 ```
 
@@ -74,7 +79,7 @@ python3 "$PD/run_role.py" --root "$WORK" --model "$MODEL" --role "$ROLE" --ip "$
   --attempt "$ATTEMPT" --pool-lock-dir "$POOL_LOCK_DIR" --legacy-lock-dir "$LEGACY_LOCK_DIR"
 ```
 
-两机均写入 `locks-held` 后，在各宿主的第二终端 `touch "$WORK/runs/foundry-pd-$ATTEMPT-$ROLE/start"`。若任一侧锁失败，在已认领的任务目录写 `cancel`，保留 `state.json` 继续核对占用。全部测完后在两角色各自 `runs` 目录写入 `cancel`，核实角色容器已退出和设备释放后再起 SGLang。SGLang 使用同一命令并把 `ATTEMPT` 改为 `sglang3`，再加 `--argv "$WORK/sglang-role.json"`。
+两机均写入 `locks-held` 后，在各宿主的第二终端 `touch "$WORK/runs/foundry-pd-$ATTEMPT-$ROLE/start"`。若任一侧锁失败，在已认领的任务目录写 `cancel`，保留 `state.json` 继续核对占用。全部测完后在两角色各自 `runs` 目录写入 `cancel`，核实角色容器已退出和设备释放后再起 SGLang。SGLang 使用同一命令并把 `ATTEMPT` 改为 `sglang5`，再加 `--argv "$WORK/sglang-role.json"`。
 
 ## 代理与测量
 
@@ -96,7 +101,7 @@ curl --noproxy '*' --fail http://127.0.0.1:19180/healthcheck
 以下在 SGLang 两个角色 API 就绪后从 P 宿主启动代理。Prefill 的第二个参数传引导端口。
 
 ```bash
-docker exec -d foundry-pd-sglang3-prefill bash -lc \
+docker exec -d foundry-pd-sglang5-prefill bash -lc \
   'exec python3 -m sglang_router.launch_router "$@" >>/task/proxy.log 2>&1' \
   pd-proxy --pd-disaggregation --host 127.0.0.1 --port 19480 \
   --prefill "http://$P_IP:19400" 19410 --decode "http://$D_IP:19400"
