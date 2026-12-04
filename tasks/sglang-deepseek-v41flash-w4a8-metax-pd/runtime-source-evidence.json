@@ -61,5 +61,42 @@
       "thp_shmem": "never",
       "cu_bridge_4k_host_page_map_and_unregister": "pass"
     }
-  ]
+  ],
+  "quantized_expert_candidate": {
+    "snapshot_format": "int-quantized",
+    "snapshot_method": "compressed-tensors",
+    "linear": {
+      "weight_bits": 8,
+      "activation_bits": 8,
+      "activation_strategy": "dynamic_token",
+      "weight_strategy": "channel",
+      "weight_dynamic": false,
+      "weight_symmetric": true,
+      "activation_symmetric": true,
+      "weight_group_size": null,
+      "activation_group_size": null
+    },
+    "fused_moe": {
+      "weight_bits": 4,
+      "activation_bits": 8,
+      "activation_strategy": "dynamic_token",
+      "weight_strategy": "channel",
+      "weight_dynamic": false,
+      "weight_symmetric": true,
+      "activation_symmetric": true,
+      "weight_group_size": null,
+      "activation_group_size": null
+    },
+    "source_dispatch": "https://github.com/MetaX-MACA/sglang/blob/aa90e15120ad16a7a1a3c6f4e17a29858b3ff227/python/sglang/srt/layers/quantization/compressed_tensors/compressed_tensors.py#L1003-L1041",
+    "source_runner": "https://github.com/MetaX-MACA/sglang/blob/aa90e15120ad16a7a1a3c6f4e17a29858b3ff227/python/sglang/srt/layers/quantization/compressed_tensors/schemes/compressed_tensors_w4a8_int8_moe.py#L144-L166",
+    "when_deepgemm_is_requested": {
+      "moe_runner_backend": "deep_gemm",
+      "moe_a2a_backend": "deepep",
+      "deepep_mode": "low_latency"
+    },
+    "otherwise_runner_in_checked_source": "triton",
+    "validation_boundaries": "Source and checkpoint-metadata agreement only. Actual image support, kernel availability and real execution unverified.",
+    "linear_scope": "Linear targets not excluded by the checkpoint compression_config.ignore list",
+    "ignored_patterns": 109
+  }
 }
