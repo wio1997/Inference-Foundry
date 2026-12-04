@@ -1,0 +1,65 @@
+{
+  "scope": "vendor source inspection and tiny host-side mapping probe; no qualifying OCI image, full table pinning, model load or PD performance",
+  "target_model": {
+    "revision": "1bab80583f44d25dbaa4607a2dbd48fa89d8893d",
+    "model_type": "deepseek_v41",
+    "architecture": "DeepseekV41ForCausalLM"
+  },
+  "public_release_v0_5_19": {
+    "source_revision": "17bb1aa13dcc9ac654d7c17750de593c3f155fd5",
+    "deepseek_v41_config_path": "absent in checked source",
+    "image_build_revision": "unverified"
+  },
+  "candidate_source": {
+    "revision": "aa90e15120ad16a7a1a3c6f4e17a29858b3ff227",
+    "normalized_architecture": "DeepseekV4ForCausalLM",
+    "normalizer": "https://github.com/MetaX-MACA/sglang/blob/aa90e15120ad16a7a1a3c6f4e17a29858b3ff227/python/sglang/srt/configs/deepseek_v41.py#L23-L42",
+    "engram_implementation": "https://github.com/MetaX-MACA/sglang/blob/aa90e15120ad16a7a1a3c6f4e17a29858b3ff227/python/sglang/srt/layers/engram.py#L634-L720",
+    "weight_placement": "https://github.com/MetaX-MACA/sglang/blob/aa90e15120ad16a7a1a3c6f4e17a29858b3ff227/python/sglang/srt/layers/engram.py#L806-L846",
+    "required_environment_candidates": {
+      "SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE": "1",
+      "SGLANG_DSV41_ENGRAM_HOST_TABLE_LAYOUT": "per_rank"
+    },
+    "semantics": {
+      "shared": "each rank registers the entire table from the shared backing allocation",
+      "per_rank": "registers only rows owned by each tensor-parallel rank"
+    }
+  },
+  "engram_tables": [
+    {
+      "shard": "model-layers-00001-engram.safetensors",
+      "weight_and_scale_bytes": 104449677696
+    },
+    {
+      "shard": "model-layers-00014-engram.safetensors",
+      "weight_and_scale_bytes": 104452537504
+    }
+  ],
+  "equal_tp8_payload_estimates": {
+    "shared_registered_weight_and_scale_bytes_per_rank": 208902215200,
+    "per_rank_mean_registered_weight_and_scale_bytes": 26112776900.0
+  },
+  "observed_hosts": [
+    {
+      "node": "host-1",
+      "memlock_hard_kib": 197608972,
+      "thp_anonymous": "madvise",
+      "thp_shmem": "never",
+      "cu_bridge_4k_host_page_map_and_unregister": "pass"
+    },
+    {
+      "node": "host-2",
+      "memlock_hard_kib": 197609144,
+      "thp_anonymous": "madvise",
+      "thp_shmem": "never",
+      "cu_bridge_4k_host_page_map_and_unregister": "pass"
+    },
+    {
+      "node": "host-3",
+      "memlock_hard_kib": 197609144,
+      "thp_anonymous": "madvise",
+      "thp_shmem": "never",
+      "cu_bridge_4k_host_page_map_and_unregister": "pass"
+    }
+  ]
+}
