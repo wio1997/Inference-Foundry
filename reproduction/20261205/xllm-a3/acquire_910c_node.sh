@@ -2,6 +2,25 @@
 
 # Source this in the service launcher. The caller retains every acquired file
 # descriptor until its serving process and cleanup have both finished.
+task18_910c_node_idle() {
+  local snapshot=$1 max_idle_hbm=${2:-}
+  [[ "$(grep -c 'No running processes found in NPU' "$snapshot" || true)" == 8 ]] || return 1
+  [[ -n "$max_idle_hbm" ]] || return 0
+  awk -F'|' -v limit="$max_idle_hbm" '
+    $2 ~ /^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]*$/ &&
+    $3 ~ /^[[:space:]]*[0-9a-fA-F:.]+[[:space:]]*$/ {
+      n = split($4, parts, "/")
+      if (n < 2) {bad = 1; next}
+      used = parts[n-1]
+      sub(/[[:space:]]+$/, "", used)
+      sub(/^.*[[:space:]]/, "", used)
+      if (used !~ /^[0-9]+$/ || parts[n]+0 != 65536 || used+0 > limit) bad = 1
+      seen++
+    }
+    END {exit (seen != 16 || bad)}
+  ' "$snapshot"
+}
+
 acquire_910c_node() {
   local pool=$1 snapshot=$2 timeout=${3:-300}
   local scope=${4:-full}
@@ -59,22 +78,8 @@ acquire_910c_node() {
     if [[ $all_locked == true ]] && npu-smi info > "$snapshot"; then
       if [[ "$scope" != full ]]; then
         grep -Eq "No running processes found in NPU $physical[[:space:]]*\|" "$snapshot" && return 0
-      elif [[ "$(grep -c 'No running processes found in NPU' "$snapshot" || true)" == 8 ]]; then
-        if [[ -z "$max_idle_hbm" ]] || awk -F'|' -v limit="$max_idle_hbm" '
-          $2 ~ /^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]*$/ &&
-          $3 ~ /^[[:space:]]*[0-9a-fA-F:.]+[[:space:]]*$/ {
-            n = split($4, parts, "/")
-            if (n < 2) {bad = 1; next}
-            used = parts[n-1]
-            sub(/[[:space:]]+$/, "", used)
-            sub(/^.*[[:space:]]/, "", used)
-            if (used !~ /^[0-9]+$/ || parts[n]+0 != 65536 || used+0 > limit) bad = 1
-            seen++
-          }
-          END {exit (seen != 16 || bad)}
-        ' "$snapshot"; then
-          return 0
-        fi
+      elif task18_910c_node_idle "$snapshot" "$max_idle_hbm"; then
+        return 0
       fi
     fi
     for fd in "${opened[@]}"; do

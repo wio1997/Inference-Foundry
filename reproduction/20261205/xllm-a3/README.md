@@ -230,3 +230,5 @@ DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一�
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和实际部署命令的采样参数均已复核，设备数据等待整机。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
 
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则及原 P/D marker 路径已通过 CPU 夹具，尚无新设备时延。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
+
+主节点 SGLang 正式队列若因未取得整机资源到期，观测队列只读检查设备进程和 16 路 HBM，不在等待时持锁。确认整机恢复后再走原发布、整机锁与四档校验入口。真实服务或测试失败仍保留结果供诊断。[资源恢复接续](queue_sglang_formal_on_resource_recovery.sh)
