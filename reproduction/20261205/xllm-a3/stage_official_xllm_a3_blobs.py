@@ -1,8 +1,11 @@
 """Download and verify the pinned Quay registry layers into directory transport."""
 
 import argparse
+import errno
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -36,7 +39,7 @@ def swr_credentials():
     return data.get('token') or data.get('access_token')
 
 
-def fetch_blob(directory, descriptor, prefer_swr):
+def fetch_blob(directory, descriptor, prefer_swr, reuse_directory=None):
     algorithm, digest = descriptor['digest'].split(':', 1)
     size = descriptor['size']
     if algorithm != 'sha256' or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
@@ -47,6 +50,19 @@ def fetch_blob(directory, descriptor, prefer_swr):
         if target.stat().st_size == size and file_sha256(target) == digest:
             return digest, size
         raise RuntimeError(f'Existing layer fails verification: {target.name}')
+
+    if reuse_directory is not None:
+        cached = reuse_directory / digest
+        if cached.is_file() and cached.stat().st_size == size and file_sha256(cached) == digest:
+            try:
+                os.link(cached, target)
+            except OSError as error:
+                if error.errno != errno.EXDEV:
+                    raise
+                pending_copy = target.with_suffix('.copying')
+                shutil.copyfile(cached, pending_copy)
+                pending_copy.replace(target)
+            return digest, size
 
     stalled_attempts = 0
     while True:
@@ -87,9 +103,11 @@ def main():
     parser.add_argument('manifest', type=Path)
     parser.add_argument('destination', type=Path)
     parser.add_argument('--swr-base-manifest', type=Path)
+    parser.add_argument('--manifest-sha256', default=MANIFEST_SHA256)
+    parser.add_argument('--reuse-verified-from', type=Path)
     args = parser.parse_args()
     raw = args.manifest.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != MANIFEST_SHA256:
+    if hashlib.sha256(raw).hexdigest() != args.manifest_sha256.removeprefix('sha256:'):
         parser.error('The registry manifest digest differs from the selected A3 image')
     manifest = json.loads(raw)
     layers = {item['digest']: item for item in [manifest['config'], *manifest['layers']]}
@@ -100,7 +118,8 @@ def main():
     args.destination.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = [pool.submit(fetch_blob, args.destination, descriptor,
-                               swr_layers.get(descriptor['digest']) == descriptor['size'])
+                               swr_layers.get(descriptor['digest']) == descriptor['size'],
+                               args.reuse_verified_from)
                    for descriptor in sorted(layers.values(), key=lambda value: value['size'], reverse=True)]
         for future in as_completed(futures):
             digest, size = future.result()
