@@ -34,6 +34,8 @@ CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN
 
 [四档归并脚本](compare_task18_four_tiers.py) 读取 SGLang 审核回执和两个引擎的实际 AISBench 输出。每个纳入档位需通过预热、正式请求、长度、时间及镜像核对。SGLang 回执应先与当前同一主机、模型和冻结输入的原件交叉核对，再在归并时传入 `--same-host-reviewed`。三套成绩齐全且范围匹配的档位才计算冻结分母和 1.5 倍目标。
 
+07:26 正式计分节点的新版 xLLM 四提案启动已退出。启动器生成 16 份 rank 命令，其中 12 份日志记录相同的分组 KV 投机校验失败。该轮未进入 AISBench。 [正式节点启动回执](xllm-a3-current-real-launch-receipt.json)
+
 DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
 
 DeepInfer 的 [PR #285](https://github.com/deepseek-ai/DeepInfer/pull/285) 已在 910C 报告主模型图、草稿图和推测解码验证，公开数据覆盖 W4A8、CP16、DP1 和两条长上下文请求。固定源码还有 ModelSlim W8A8 读取与 MoE 路径，任务权重的三个草稿层、置信度头和 Markov 权重均在索引中。本任务已经用 CANN 9.2.0 ARM64 镜像编译并导入该分支宿主扩展，三个关键依赖补丁通过固定版本的适用性检查。设备运行仍需与已记录环境配套的 CANN 9.2.1、MC2 Python 和 packed SMLA/QLI 扩展，以及 W8A8 整模校验。DP 分配、EOS 控制和流式计时需在计分前核对。[910C 图与 W8A8 适配回执](deepinfer-pr285-a3-compatibility.json)
