@@ -18,7 +18,7 @@
 
 ## 单机三框架目标
 
-先对照 SGLang、xLLM 和 DeepInfer 的单机混部 TTFT、TPOT 和输出 TPS。每档冻结三框架同口径输出 TPS 的最大值，融合版 SGLang 的目标为该值的 1.5 倍。以请求时间线核对收益来自排队、Prefill、Decode 或多个阶段。保留 vLLM 单机与 1P1D 的原配方复跑。已独立核对的历史吞吐比例见 [Foundry 归档复算](reference-recheck.json)。
+先对照 SGLang、xLLM 和 DeepInfer 的单机混部 TTFT、TPOT 和输出 TPS。 新版 xLLM 正式入口按 Foundry 顺序运行 32K、64K、128K、256K，保留原预热、计分次数和结束条件。每档冻结三框架同口径输出 TPS 的最大值，融合版 SGLang 的目标为该值的 1.5 倍。以请求时间线核对收益来自排队、Prefill、Decode 或多个阶段。保留 vLLM 单机与 1P1D 的原配方复跑。已独立核对的历史吞吐比例见 [Foundry 归档复算](reference-recheck.json)。
 
 [四档归并脚本](compare_task18_four_tiers.py) 读取 SGLang 审核回执和两个引擎的实际 AISBench 输出。每个纳入档位需通过预热、正式请求、长度、时间及镜像核对。SGLang 回执应先与当前同一主机、模型和冻结输入的原件交叉核对，再在归并时传入 `--same-host-reviewed`。三套成绩齐全且范围匹配的档位才计算冻结分母和 1.5 倍目标。
 
@@ -269,6 +269,6 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 另一台 910C 已经由受信的节点间 SSH 传输完成诊断预置。原镜像、六份模型控制文件、128K 与 256K 输入、两套 trace collector 摘要均通过核对。首个只读快照显示七张物理卡空闲，观察入口持续检查整机卡位和 HBM。保留现有诊断的执行归属，待确认设备条件后决定接续节点。[备用节点回执](sglang-diagnostic-standby-receipt.json) · [预置入口](prepare_sglang_diagnostic_standby.sh) · [只读观察](watch_sglang_diagnostic_standby.sh)
 
-另一台候选 910C 的历史故障发生在 W8A8 MoE 权重分配阶段。当时尽管进程列表为空，启动前单路 HBM 占用最高 55339 MiB。最新已按整机 HBM 条件复核并更新 copy-ready collector，后续卡位重新被占用，未启动诊断。真实 GNU tar 夹具还复现了备用双层包入口的多余参数，已修复并用完整入口验证三份外层助手继续有效。[备用节点复核](sglang-diagnostic-peer-lease-recheck.json)
+另一台候选 910C 的历史故障发生在 W8A8 MoE 权重分配阶段。当时尽管进程列表为空，启动前单路 HBM 占用最高 55339 MiB。最新已按整机 HBM 条件复核并更新 copy-ready collector，后续卡位重新被占用，未启动诊断。真实 GNU tar 夹具还复现了备用双层包入口的多余参数，已修复并用完整入口验证三份外层助手继续有效。 后续的 copy-ready 诊断由已预置候选的常驻队列接续，按整机快照和现有双锁申请。[备用节点复核](sglang-diagnostic-peer-lease-recheck.json)
 
 核对两处诊断日志时发现，旧卡位助手缺少整机就绪判断函数，备用节点的内层归档还覆盖了更新的启动脚本。已恢复现行助手与启动脚本，接续原等待任务。预置入口保留外层三份现行助手，队列在等待前校验所需函数，缺失时记录退出 66。固定 SGLang 镜像中，单卡 NPU Event 采样已实测读到未登记、已登记待完成和完成三种状态。真实 256K 调度采样仍待整机。[接续回执](sglang-diagnostic-standby-receipt.json) · [单卡探针](probe_sglang_a3_copy_ready.py) · [诊断回执](sglang-256k-decode-publication-wait.json)

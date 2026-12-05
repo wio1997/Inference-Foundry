@@ -7,15 +7,19 @@ model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
 pool=$(realpath -- "${2:?Fleet device lock directory is required}")
 benchmark_lock=${3:?Shared AISBench lock is required}
 shift 3
+runtime_profile=${XLLM_RUNTIME_PROFILE:-pr2844}
+[[ "$runtime_profile" == pr2844 || "$runtime_profile" == current ]]
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
-  profiles=(262144 32768 65536 131072)
+  if [[ "$runtime_profile" == current ]]; then
+    profiles=(32768 65536 131072 262144)
+  else
+    profiles=(262144 32768 65536 131072)
+  fi
 fi
 for profile in "${profiles[@]}"; do
   [[ "$profile" =~ ^(32768|65536|131072|262144)$ ]] || exit 64
 done
-runtime_profile=${XLLM_RUNTIME_PROFILE:-pr2844}
-[[ "$runtime_profile" == pr2844 || "$runtime_profile" == current ]]
 if [[ "$runtime_profile" == current ]]; then
   build_phase=xllm-a3-current-package-received
 else
