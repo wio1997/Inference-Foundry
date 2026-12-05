@@ -154,3 +154,5 @@ xLLM 128K 在 C16 下完成 32/32 条正式请求，每条生成 1024 token，�
 xLLM 的 256K 预热完成 16/16 条和冷前缀核对，正式批次在 Decoder SWA 重放的 `hc_pre` 申请 1.88 GiB 时退出。2048 行候选仅分块混合多路 residual，仍一次按原顺序交给 KV 写入器。六个 CPU 数值对照逐元素一致，256K 真机仍待复验。[256K 回执](xllm-pr2844-256k-replay-hc-receipt.json)
 
 官方 CANN 9.3 A3 的 27 个镜像层均已在 BAAI 校验，Docker 已回读精确 ARM64 image ID。CPU 前置验证核对 CANN 9.3.0、TorchNPU 2.10.0.post7 和 `cann_ops_transformer`。源码已应用 Decoder SWA 分块候选，原生构建在既有计分队列退出后接续。[镜像导入回执](xllm-official-a3-baai-image-import.json) [构建入口](run_xllm_cann93_build.sh)
+
+DeepInfer PR285 的完整算子包及 Python 扩展已完成编译。CPU 隔离检查中，Torch、TorchNPU 和算子共享库可独立加载，两个 packed MLA API 符号均存在。Python 扩展的生成库初始化调用 `aclrtGetSocName`，并在构造字符串时退出。已按先设置实际 910C 设备再导入扩展的顺序排队验证，复用同一构建产物。[构建指纹与异常回执](deepinfer-pr285-provider-binding-device-precondition.json) [真机 ABI 检查入口](validate_deepinfer_pr285_provider.sh)

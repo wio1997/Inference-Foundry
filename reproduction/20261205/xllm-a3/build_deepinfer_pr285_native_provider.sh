@@ -58,39 +58,14 @@ PY
     python3 setup.py build_py --build-lib "$PWD/binding-build-lib"
     python3 setup.py build_ext --inplace
     provider="$PWD/vllm_ascend/_cann_ops_custom/vendors/custom_transformer"
-    torch_npu_lib=$(python3 -c 'from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec("torch_npu").origin).parent / "lib")')
-    test -r "$torch_npu_lib/libtorch_npu.so"
-    export ASCEND_CUSTOM_OPP_PATH="$provider${ASCEND_CUSTOM_OPP_PATH:+:$ASCEND_CUSTOM_OPP_PATH}"
-    export LD_LIBRARY_PATH="$provider/op_api/lib:$torch_npu_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
-    python3 - <<'PY'
-import ctypes
-import importlib
-import json
-from pathlib import Path
-
-import torch
-
-extension = importlib.import_module('vllm_ascend.vllm_ascend_C')
-assert Path(extension.__file__).resolve().parent == Path.cwd() / 'vllm_ascend'
-provider = Path('vllm_ascend/_cann_ops_custom/vendors/custom_transformer/op_api/lib/libcust_opapi.so').resolve()
-native = ctypes.CDLL(str(provider))
-symbols = ['aclnnSparseFlashMlaPacked', 'aclnnSparseFlashMlaPackedMetadata']
-for name in symbols:
-    getattr(native, name)
-registered = [
-    'dispatch_ffn_combine', 'npu_sparse_flash_mla', 'npu_sparse_flash_mla_metadata',
-    'npu_quant_lightning_indexer_v2_metadata', 'npu_quant_lightning_indexer_v3',
-    'npu_hc_pre_v3', 'npu_hc_post', 'npu_scatter_nd_update_sk',
-]
-for name in registered:
-    getattr(torch.ops._C_ascend, name).default._schema
-Path('provider-abi-registration.json').write_text(json.dumps({
-    'extension_imported': True, 'packed_acl_symbols': symbols, 'torch_operator_schemas': registered,
-    'scope': 'CPU extension import and symbol registration in the fixed runtime image'}, indent=2) + '\n')
-PY
+    # CANN 9.2.1 generates a kernel-library constructor that queries the active SoC.
+    # Check ELF exports here and import the binding after set_device() in the device validator.
+    nm -D --defined-only "$provider/op_api/lib/libcust_opapi.so" | awk '
+      $3 == "aclnnSparseFlashMlaPacked" { packed = 1 }
+      $3 == "aclnnSparseFlashMlaPackedMetadata" { metadata = 1 }
+      END { exit !(packed && metadata) }'
 BUILD
 mapfile -t packages < <(find "$build/csrc/build" -maxdepth 1 -type f -name 'cann-ops-transformer*.run' -print | sort)
 mapfile -t bindings < <(find "$build/vllm_ascend" -maxdepth 1 -type f -name 'vllm_ascend_C*.so' -print | sort)
-[[ ${#packages[@]} == 1 && ${#bindings[@]} == 1 && -s "$build/provider-abi-registration.json" ]]
-sha256sum "${packages[@]}" "${bindings[@]}" "$build/provider-abi-registration.json" > "$build/operator-archives.sha256"
+[[ ${#packages[@]} == 1 && ${#bindings[@]} == 1 ]]
+sha256sum "${packages[@]}" "${bindings[@]}" > "$build/provider-build.sha256"

@@ -4,9 +4,11 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
 deadline=$((SECONDS + 120000))
-until [[ -s log/vllm-reference-observer-retry.exit ]]; do
-  ((SECONDS < deadline)) || exit 75
-  sleep 45
+for phase in vllm-reference-observer-retry deepinfer-pr285-single-retry sglang-two-donor-formal-retry; do
+  until [[ -s "log/$phase.exit" ]]; do
+    ((SECONDS < deadline)) || exit 75
+    sleep 45
+  done
 done
 
 image=sha256:034b1c5d5469c89677ab8540134ba3a101fca05f2839e27748e57ee6bddcd4aa
