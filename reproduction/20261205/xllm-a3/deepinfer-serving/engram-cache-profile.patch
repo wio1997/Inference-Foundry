@@ -1,0 +1,22 @@
+--- a/deepinfer/ascend_910c/runtime/profiling.py
++++ b/deepinfer/ascend_910c/runtime/profiling.py
+@@ -140,7 +140,7 @@
+     sequences = []
+     num_blocks = 1  # Reserve padding block zero, as in the actual engine.
+     for index, (length_q, length_k) in enumerate(zip(lengths_q, lengths_k, strict=True)):
+-        prompt = rng.integers(0, token_limit, size=length_k, dtype=np.int32).tolist()
++        prompt = rng.integers(0, token_limit, size=length_k, dtype=np.int32)
+         compressed = CompressedTokenizer.encode(prompt) if use_compressed_tokenizer else prompt
+         count = (length_k + block_size - 1) // block_size
+         sequences.append(
+@@ -148,8 +148,8 @@
+                 request_id=str(index),
+                 seq_id=index,
+                 is_prompt=True,
+-                seq_data=SequenceData(prompt),
+-                compressed_seq_data=SequenceData(compressed),
++                seq_data=SequenceData(prompt.tolist()),
++                compressed_seq_data=SequenceData(np.asarray(compressed, dtype=np.int32).tolist()),
+                 multi_modal_data=None,
+                 sampling_params=SamplingParams(top_p=0.99, top_logprobs=min(20, vocab_size)),
+                 block_table=list(range(num_blocks, num_blocks + count)),

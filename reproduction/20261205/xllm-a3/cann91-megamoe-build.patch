@@ -38,3 +38,19 @@
              extra_compile_args=["-O2", "-fvisibility=hidden", "-fvisibility-inlines-hidden"],
          )
      )
+--- a/xllm/core/kernels/npu/CMakeLists.txt
++++ b/xllm/core/kernels/npu/CMakeLists.txt
+@@ -4,6 +4,13 @@
+
+ add_subdirectory(xllm_ops)
+
++# The same bundled MegaMoE source is also built by the wheel extension.
++if("$ENV{XLLM_DISABLE_CANN93_MEGA_MOE}" STREQUAL "1")
++  set_source_files_properties("${PROJECT_SOURCE_DIR}/xllm-kernel/csrc/npu/mega_moe.cpp"
++    PROPERTIES COMPILE_DEFINITIONS XLLM_DISABLE_CANN93_MEGA_MOE=1
++  )
++endif()
++
+ # Keep this adapter's cache separate from torch_npu's incompatible TLS cache.
+ set_source_files_properties(atb_matmul_ein_sum.cpp rope.cpp PROPERTIES
+   COMPILE_OPTIONS "-fvisibility=hidden"

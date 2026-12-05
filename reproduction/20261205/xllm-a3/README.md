@@ -21,3 +21,11 @@
 DeepInfer 选择 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。该 PR 的硬件回执为 12 个逻辑设备、短上下文，采用原生 C++ 调度。CANN 9.2 容器中的 host extension 已编译并通过导入检查。[单机 HTTP 接入候选](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。其 [HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 来自同一项目历史公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 使用的生成长度参数。接入候选已检查语法和请求字段，16 逻辑设备上的整模运行待验证。该分支当前按 CP4 × DP4 设置单机注意力组，不能视为 TP4 的相同切分，MTP 与 ACLGraph 所需的路径仍待适配。
 
 该 xLLM CANN 9.1 镜像内为 torch `2.10.0+cpu`、torch-npu `2.10.0.post4+git5dd8ef3`、triton-ascend `3.2.2`。[构建兼容补丁](cann91-megamoe-build.patch) 在 `XLLM_DISABLE_CANN93_MEGA_MOE=1` 时屏蔽当前 TorchNPU 缺失接口的 MegaMoE 选项。对照配置的 fused MC2 为独立选项，运行效果仍待验证。
+
+## 本轮真机与构建边界
+
+DeepInfer 的 16 个逻辑设备读完 1017 W8A8 权重后，Engram 容量探测将列表传给要求 NumPy 数组的编码器。[类型修复](deepinfer-serving/engram-cache-profile.patch) 后，单设备探针在 270336 上下文长度构造了 4 条序列和含 padding 的 2161 个块。随后的整模重试在预取读取权重时收到 SIGSEGV，后续改用 native 串行读权重并保留分 rank 日志。整模生成和性能待验证。
+
+xLLM 的 Triton 构建门槛使用 Ascend 容器运行时映射一张真实 A3 逻辑设备，209 个测试通过、3 个跳过。主 CMake 目标也编译了同一 `mega_moe.cpp`，因此将兼容开关应用到该文件的两个编译入口。整机加载和四档压测待验证。
+
+SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。
