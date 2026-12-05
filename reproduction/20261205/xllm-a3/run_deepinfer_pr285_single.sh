@@ -26,6 +26,15 @@ if [[ "$moe_layout" == 1 ]]; then
   [[ "$wv_layout" == 1 ]]
   host_marker="$work/host-runtime-moe-layout-ready.txt"
 fi
+gpu_memory_utilization=${TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION:-}
+if [[ -z "$gpu_memory_utilization" ]]; then
+  if [[ "$moe_layout" == 1 && -s "$work/kv-utilization-verified.txt" ]]; then
+    read -r gpu_memory_utilization <"$work/kv-utilization-verified.txt"
+  else
+    gpu_memory_utilization=0.93
+  fi
+fi
+[[ "$gpu_memory_utilization" =~ ^(0\.[0-9]+|1(\.0+)?)$ ]]
 host_runtime=$(cat "$host_marker")
 flashmla=$(cat "$work/flashmla-runtime-ready.txt")
 python_deps=$(cat "$work/python-deps-ready.txt")
@@ -37,6 +46,7 @@ provider=$(cat log/active-deepinfer-pr285-provider-binding-build.txt)
 sha256sum -c "$provider/operator-archives.sha256"
 
 out=$(mktemp -d "$work/single-run.XXXXXX")
+printf '%s\n' "$gpu_memory_utilization" >"$out/gpu-memory-utilization.txt"
 printf '%s\n' "$out" >log/active-deepinfer-pr285-single.txt
 source "$root/acquire_910c_node.sh"
 acquire_910c_node "$pool" "$out/npu-before.txt" 2700
@@ -61,6 +71,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -e ASCEND_VISIBLE_DEVICES=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 \
   -e MASTER_ADDR=127.0.0.1 -e MASTER_PORT=18690 -e DEEPINFER_USE_NEXTN_DECODE=4 \
   -e "DEEPINFER_910C_CPU_WV_LAYOUT=$wv_layout" -e "DEEPINFER_910C_CPU_MOE_LAYOUT=$moe_layout" \
+  -e "TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION=$gpu_memory_utilization" \
   -e DEEPINFER_ENABLE_MTP_VARLEN=0 -e VLLM_BATCH_INVARIANT=0 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
   -e OMP_NUM_THREADS=4 -e OPENBLAS_NUM_THREADS=1 -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
   -e TRITON_CACHE_DIR=/run-task/triton -e ASCEND_PROCESS_LOG_PATH=/run-task/ascend \
@@ -80,7 +91,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
     mkdir -p /run-task/triton /run-task/ascend
     exec python3 -u /benchmark-adapter/task18_deepinfer_pr285.py --model /model \
       --ep 16 --cp 4 --max-num-seqs 4 --max-num-batched-tokens 8192 --max-model-len 270336 \
-      --gpu-memory-utilization 0.93
+      --gpu-memory-utilization "$TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION"
   ' >"$out/container.id"
 docker logs -f "$name" >"$out/engine.log" 2>&1 &
 

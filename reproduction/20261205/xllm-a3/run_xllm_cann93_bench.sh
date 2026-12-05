@@ -6,15 +6,17 @@ cd -- "$root"
 model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
 pool=$(realpath -- "${2:?Fleet device lock directory is required}")
 benchmark_lock=${3:?Shared AISBench lock is required}
+build_phase=${TASK18_XLLM_BUILD_PHASE:-xllm-cann93-device-build}
+[[ "$build_phase" == xllm-cann93-device-build || "$build_phase" == xllm-cann93-device-resume ]]
 
 deadline=$((SECONDS + 120000))
-for phase in xllm-cann93-device-build deepinfer-pr285-single-wv-layout-retry sglang-two-donor-formal-wv-layout-retry; do
+for phase in "$build_phase" deepinfer-pr285-single-wv-layout-retry sglang-two-donor-formal-wv-layout-retry; do
   until [[ -s "log/$phase.exit" ]]; do
     ((SECONDS < deadline)) || exit 75
     sleep 45
   done
 done
-[[ $(cat log/xllm-cann93-device-build.exit) == 0 ]]
+[[ $(cat "log/$build_phase.exit") == 0 ]]
 [[ $(wc -l < log/datasets-verified.tsv) == 8 ]]
 
 registry="$root/reference-images/xllm-official-a3-cann9.3"

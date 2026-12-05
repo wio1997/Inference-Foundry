@@ -22,6 +22,12 @@ grep -F 'deepseek_v41_engram.py' "$candidate/model-source.sha256" | sha256sum -c
 if git -C "$candidate" apply --reverse --check "$root/xllm-cann93-explicit-build-platform.patch" 2>/dev/null; then
   git -C "$candidate" apply --reverse "$root/xllm-cann93-explicit-build-platform.patch"
 fi
+opapi_patch="$root/cann91-cust-opapi-include.patch"
+if git -C "$candidate" apply --check "$opapi_patch" 2>/dev/null; then
+  git -C "$candidate" apply "$opapi_patch"
+else
+  git -C "$candidate" apply --reverse --check "$opapi_patch"
+fi
 git -C "$candidate" diff --check
 
 source "$root/acquire_910c_node.sh"
@@ -38,6 +44,7 @@ docker run --rm --runtime runc --network host --ipc private --shm-size 8g --priv
     set -e
     source /usr/local/Ascend/cann/set_env.sh
     test "$CANN_VERSION" = 9.3.0
+    test -r /usr/local/Ascend/ascend-toolkit/latest/include/op_common/log/log.h
     export LD_LIBRARY_PATH="/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     python3 setup.py build --device npu --tilelang-jobs 8
   '

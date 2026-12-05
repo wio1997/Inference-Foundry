@@ -7,19 +7,25 @@ runtime=$(realpath -- "${1:?Fresh diagnostic-only fusion runtime is required}")
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
 tools=$(realpath -- "${3:?Staged request-trace support directory is required}")
 input_tokens=${4:-262144}
+mode=${5:-after-formal}
 [[ "$input_tokens" == 131072 || "$input_tokens" == 262144 ]]
+[[ "$mode" == after-formal || "$mode" == isolated ]]
 [[ "$runtime" == "$root/sglang-diagnostic-inputs/two-donor-runtime."* && "$tools" == "$root/sglang-diagnostic-inputs/trace-tools" ]]
 [[ -s "$runtime/fusion-launch-argv.json" && ! -e "$runtime/baseline/sglang/server.log" ]]
 [[ -s "$tools/scheduler.py" && -s "$tools/probe.py" && -s "$tools/sglang_scheduler_trace.py" ]]
 
-deadline=$((SECONDS + 144000))
-for phase in sglang-two-donor-formal-wv-layout-retry xllm-cann93-bench; do
-  until [[ -s "log/$phase.exit" ]]; do
-    ((SECONDS < deadline)) || exit 75
-    sleep 45
+if [[ "$mode" == after-formal ]]; then
+  deadline=$((SECONDS + 144000))
+  for phase in sglang-two-donor-formal-wv-layout-retry xllm-cann93-bench; do
+    until [[ -s "log/$phase.exit" ]]; do
+      ((SECONDS < deadline)) || exit 75
+      sleep 45
+    done
   done
-done
-[[ $(cat log/sglang-two-donor-formal-wv-layout-retry.exit) == 0 ]]
+  [[ $(cat log/sglang-two-donor-formal-wv-layout-retry.exit) == 0 ]]
+else
+  [[ -n "${TASK18_LEGACY_NPU_LOCK_DIR:-}" ]]
+fi
 
 image=sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]

@@ -192,3 +192,9 @@ SGLang 诊断使用独立复制的融合运行时，锁定当前服务 scheduler
 DeepInfer Wv 绑定、源码和依赖的完整包已在同驱动 910C 备用节点通过校验，备用运行只请求 16 token 的短生成。主节点继续用于同机正式比较。[备用节点入口](stage_deepinfer_peer_smoke.sh)
 
 采用 Wv 宿主布局后，DeepInfer 备用节点启动在 W8A8 MoE 的 `w13` NZ 转换申请 542 MiB 时退出。候选先将两个原始投影迁至宿主并释放设备端原布局，再逐个调用配套算子的 NZ 转换。两组 910C 实测中，两个 NZ 张量的逻辑 INT8 元素、格式和三个尺度张量均相等。较大形状的显存分配峰值从 403159552 字节降至 201831936 字节。主节点已匹配验证用源码摘要，整模分配和正式性能待实测。[MoE 布局回执](deepinfer-pr285-a3-moe-layout-receipt.json)
+
+联合两处权重布局改动后，93% 显存预算的 16 个 rank 有 8 个剩余 KV 预算为负。引擎将各 rank 的非负页数求均值再向下取偶数，实机报告 70 块，启动长度上限 7168。保留 CP4、DP4、EP16、最大长度和原调度参数，调整为 97% 后，16 个 rank 测得 2.20 至 2.48 GiB KV 预算，共享页数设为 11902，图预热完成，四条并发短请求各生成 16 token。实际 256K 接纳和四档计分仍待验证。[显存预算与短生成回执](deepinfer-pr285-kv-budget.json)
+
+固定 CANN 9.3.0 镜像的 xLLM 原生构建在 `cust_opapi` 编译 `quant_lightning_indexer_v2_metadata_va` 时找不到 `log/log.h`。同一镜像在 `include/op_common/log/log.h` 提供该头文件。复用已有的 include 路径补丁，在现有构建树完成 `cust_opapi` 目标，完整引擎续编已排队。[include 补丁](cann91-cust-opapi-include.patch) [构建入口](run_xllm_cann93_build.sh) [接续队列](queue_xllm_cann93_resume.sh) [定点回执](task18-cann93-opapi-and-trace-peer.json)
+
+SGLang 的独立 256K 诊断已在备用 910C 验证固定镜像、六份权重控制文件和 128K/256K 两套输入。运行时只重定位宿主挂载，将 scheduler 重新应用埋点后逐字节比对。诊断沿用 C16 和每条 1024 输出，单独保留事件。[备用节点准备](stage_sglang_trace_peer.sh) [诊断入口](run_sglang_mixed_trace.sh)
