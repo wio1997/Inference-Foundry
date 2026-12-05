@@ -131,4 +131,4 @@ xLLM 压测入口取 `/vars?console=1` 的阶段前后计数差，检查实际�
 
 [vLLM 原单机复跑入口](run_vllm_reference_single.sh) 使用现有全设备认领、已有客户端测量锁和原 Foundry 启动验证。已在目标主机校验发布入口生成的 8 个阶段，输入并发 16，输出 1024。正式执行等待镜像导入并核对历史镜像 ID，待取得实测回执。
 
-已在两个内网节点核对完整的 ARM64 缓存镜像 ID。内网使用有界压缩归档，从已验证的缓存读取参考镜像。导入与正式计分错开，启动前再次核对目标镜像 ID。内网归档正在传输。[内网核对](vllm032rc1-peer-source-proof.json) [归档准备](stage_vllm_reference_from_peer.sh) [镜像导入](import_vllm_reference_from_peer.sh)
+已在两个内网节点核对完整的 ARM64 缓存镜像 ID。压缩归档已完整传回，8,766,645,451 字节，通过 `zstd -t` 和 SHA-256 校验。导入排在当前 xLLM 计分之后，启动前再次核对本机镜像 ID。[归档回执](vllm032rc1-peer-source-proof.json) [归档准备](stage_vllm_reference_from_peer.sh) [镜像导入](import_vllm_reference_from_peer.sh)
