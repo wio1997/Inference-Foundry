@@ -60,6 +60,37 @@ def decode_wait_by_following_mode(events):
             for (mode, extend), rows in sorted(groups.items(), key=lambda item: str(item[0]))]
 
 
+def prefill_chunk_windows(events):
+    chunks = [row for row in events if row['phase'] == 'scheduler.target_work']
+    phases = ('worker.forward_call', 'scheduler.run_batch', 'scheduler.result_wait',
+              'scheduler.select', 'scheduler.dispatch_gap', 'scheduler.process_batch_result')
+    durations = {phase: {row['step']: (row['end_ns'] - row['start_ns']) / 1e6
+                         for row in events if row['phase'] == phase and row.get('mode') == 'prefill'}
+                 for phase in phases}
+    windows = []
+    prior_tokens = 0
+    # Keep the observed 64K slices on fixed 8K chunks. Retain the real token
+    # counts for a future trace that uses a different chunk size.
+    for start in range(0, len(chunks), 8):
+        group = chunks[start:start + 8]
+        steps = [row['step'] for row in group]
+        new_tokens = sum(row['scheduled_tokens'] for row in group)
+        windows.append({'first_chunk': start + 1, 'last_chunk': start + len(group),
+                        'prior_prompt_work_tokens': prior_tokens, 'new_tokens': new_tokens,
+                        'median_ms': {phase: median(samples[step] for step in steps)
+                                      for phase, samples in durations.items() if all(step in samples for step in steps)}})
+        prior_tokens += new_tokens
+    frontend = ('scheduler.select', 'scheduler.dispatch_gap', 'scheduler.process_batch_result')
+    intervals = sorted((row['start_ns'], row['end_ns']) for row in events
+                       if row['phase'] in frontend and row.get('mode') == 'prefill')
+    covered = 0
+    previous_end = 0
+    for begin, end in intervals:
+        covered += max(0, end - max(begin, previous_end))
+        previous_end = max(previous_end, end)
+    return {'chunks': windows, 'selected_frontend_interval_union_ms': covered / 1e6}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
@@ -104,6 +135,7 @@ def main():
         'scheduler_queue_ms': (queue['end_ns'] - queue['start_ns']) / 1e6,
         'scheduler_first_selected_to_output_progress_s': (first['end_ns'] - first['start_ns']) / 1e9,
         'observed_target_prefill_tokens': work,
+        'target_prefill_by_context': prefill_chunk_windows(reference),
         'host_timings': timings(reference),
         'decode_result_wait_by_following_batch': decode_wait_by_following_batch(reference),
     }

@@ -220,3 +220,5 @@ DeepInfer 96.4% 接续队列以主节点 SGLang 正式尝试的终态为前置�
 CANN 9.3 的 xLLM 正式仍优先跑 256K。若同一构建通过短生成、实际进入 256K 后发生 NPU 显存分配失败，接续队列会重启同构型服务，保留原失败证据并继续取得 32K、64K 和 128K 数据。256K 单独继续验证。[接续入口](queue_xllm_cann93_short_after_long_oom.sh)
 
 32K 历史最佳与同配方复跑的 32 条请求按 ID 和输入哈希完全对齐。平均首帧时间约为 6.99 与 6.95 秒，平均流式阶段约为 28.80 与 34.14 秒。超过 250 ms 的帧间隔每条平均累计从 13.57 增至 17.85 秒。来自 AISBench 客户端的帧数只表明传输粒度，接受率与设备执行仍需引擎证据。[配对复算](sglang-32k-matched-stream-reproduction.json) [复算脚本](compare_sglang_32k_reproduction.py)
+
+同一 256K 目标请求的 32 个 8192-token chunk 每八个成组，四组 worker 前向主机调用中位数分别为 717.449、746.748、787.561、844.042 ms。Prefill 选批、派发间隙和结果处理的区间并集为 232.678 ms。后续设备追踪可对照相同 chunk 的早期与末期上下文，并核对同轮的 DP 工作量。[按上下文分组的回执](sglang-a3-fusion-256k-context-timing.json)
