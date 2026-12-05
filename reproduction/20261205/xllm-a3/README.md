@@ -44,6 +44,8 @@ TileLang 在 910C 上生成了 13 组 manifest，核对到 1347 个非空编译�
 
 xLLM 固定依赖中的 A3 Flash Linear Attention wheel 已生成，校验了完整 ZIP 和 SHA-256。回执保留来源 revision、包名和内容摘要，便于复用同一工件。[FLA wheel 回执](xllm-pr2844-fla-wheel-receipt.json)
 
+原构建已生成并安装 xLLM Ops 和 ops-transformer 两个 A3 算子包。包内 `_atb.so` 和配套 `libcust_opapi.so` 在同一镜像的 `ldd` 探针中均解析了动态依赖。`custom_xllm_math` 的固定版本标记及库摘要已保存。原构建若达到时限，可由恢复脚本校验源提交、原 CMake 参数、两份包内库和已安装算子版本，再调用原生 CMake 与打包入口。整机生成仍待验证。[算子包回执](xllm-pr2844-native-package-receipt.json) [原生构建恢复脚本](resume_native_build.py)
+
 CANN 9.1 的 `log/log.h` 由 SDK 的 `include/op_common` 提供。首次主构建中，QLI V2 metadata 与 Sparse Flash MLA metadata 的 ACLNN 宿主包装层缺少该包含目录。[构建补丁](cann91-cust-opapi-include.patch) 将同一 SDK 路径添加到 `cust_opapi`。用原镜像和已配置的构建目录重测 `cust_opapi`，三个此前中止的编译单元均生成对象，定向构建退出 0。按生成的生产链接参数另行生成 `libcust_opapi.so`，在同一 SDK 镜像执行 `ldd -r`，全部动态依赖解析成功。[定向编译和动态链接回执](xllm-pr2844-cust-opapi-receipt.json)
 
 [整机启动脚本](launch_xllm_pr2844_ranks.sh) 从 `PYTHONPATH` 的构建包位置选择 `xllm/xllm`，核对相邻算子包的 `.xllm_ops_git_head` 为固定 xLLM Ops 提交后记录二进制和 vendor 库摘要。启动逻辑沿用 xLLM 内置的包内 OPP 注册和 RPATH 搜索策略。脚本已验证会选到包内二进制，版本标记不匹配时提前退出，真机部署仍按队列接续。
