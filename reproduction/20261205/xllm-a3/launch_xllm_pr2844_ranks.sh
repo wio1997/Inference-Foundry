@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${XLLM_BIN:?Absolute path to the built xLLM server}"
+: "${XLLM_RUN_DIR:?Writable, private run directory}"
+[[ -x "$XLLM_BIN" && -d "$XLLM_RUN_DIR" ]]
+cd -- "$XLLM_RUN_DIR"
+
+export HCCL_OP_EXPANSION_MODE=AIV HCCL_BUFFSIZE=512 HCCL_CONNECT_TIMEOUT=600
+export OMP_NUM_THREADS=1 PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+export GLOG_logtostderr=1
+export TRITON_CACHE_DIR="$XLLM_RUN_DIR/cache/triton"
+export ASCEND_PROCESS_LOG_PATH="$XLLM_RUN_DIR/ascend-logs"
+mkdir -p "$TRITON_CACHE_DIR" "$ASCEND_PROCESS_LOG_PATH"
+
+model=/model
+model_id=Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8
+rank_pids=()
+cleanup() {
+  if ((${#rank_pids[@]})); then
+    kill -TERM "${rank_pids[@]}" 2>/dev/null || true
+    wait "${rank_pids[@]}" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+common=(
+  "--model=$model" "--model_id=$model_id" --model_impl=python
+  --host=127.0.0.1 --master_node_addr=127.0.0.1:18600
+  --worker_memory_master_node_addr=127.0.0.1:18601
+  --nnodes=16 --dp_size=4 --ep_size=16 --cp_size=1 --communication_backend=hccl
+  --max_memory_utilization=0.93 --max_tokens_per_batch=32768
+  --max_tokens_per_chunk_for_prefill=8192 --max_seqs_per_batch=16 --max_concurrent_requests=16
+  --block_size=128 --kv_cache_dtype=auto --indexer_cache_dtype=int8
+  --enable_prefix_cache=true --enable_chunked_prefill=true --enable_swa_bounded_replay=true
+  --enable_schedule_overlap=true --enable_graph=true --enable_mix_batch=false
+  --enable_prefill_piecewise_graph=false --enable_engram_host_offload=true
+  --npu_kernel_backend=TORCH --enable_flashcomm1=true --enable_fused_mc2=1
+  --speculative_algorithm=dspark "--draft_model=$model" --num_speculative_tokens=4
+)
+
+for rank in $(seq 0 15); do
+  port=$((18518 + rank))
+  {
+    printf 'ASCEND_RT_VISIBLE_DEVICES=%q ' "$rank"
+    printf '%q ' "$XLLM_BIN" "${common[@]}" "--node_rank=$rank" "--port=$port"
+    printf '\n'
+  } > "rank-${rank}.argv"
+  ASCEND_RT_VISIBLE_DEVICES=$rank "$XLLM_BIN" "${common[@]}" \
+    "--node_rank=$rank" "--port=$port" > "rank-${rank}.log" 2>&1 &
+  rank_pids+=("$!")
+done
+
+wait -n "${rank_pids[@]}"

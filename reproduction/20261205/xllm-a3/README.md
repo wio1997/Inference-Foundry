@@ -5,7 +5,7 @@
 | 项目 | 核对结果 |
 | --- | --- |
 | xLLM 源码 | `fab460acf3da28b552b17f31a5f52cb088c4e8c6`。3911 个非子模块文件与 Git tree 的 blob 一致。V4.1 NPU 基础适配来自上游 [PR #2734](https://github.com/xLLM-AI/xllm/pull/2734)。 |
-| 昇腾开发镜像 | `quay.io/jd_xllm/xllm-ai@sha256:e6acda96cbd9db9e7d7100223686513435f175af3f737ab30a9894f84e46641b`，arm64。 |
+| 昇腾开发镜像 | `quay.io/jd_xllm/xllm-ai:xllm-dev-cann9.1.0-a3-openeuler24.03-py3.12`，2026-11-26 发布，arm64，固定摘要 `sha256:e6acda96cbd9db9e7d7100223686513435f175af3f737ab30a9894f84e46641b`。[Quay 标签清单](https://quay.io/api/v1/repository/jd_xllm/xllm-ai/tag/?limit=100&onlyActiveTags=true) |
 | 权重 | `Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8`，六份控制文件符合 [单机指纹](../../20261128/model-control-hashes.json)，索引引用的 142 份分片在位。核对范围见 [准备快照](preflight.json)。 |
 
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
@@ -24,8 +24,12 @@ DeepInfer 选择 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) �
 
 ## 本轮真机与构建边界
 
-DeepInfer 的 16 个逻辑设备读完 1017 W8A8 权重后，Engram 容量探测将列表传给要求 NumPy 数组的编码器。[类型修复](deepinfer-serving/engram-cache-profile.patch) 后，单设备探针在 270336 上下文长度构造了 4 条序列和含 padding 的 2161 个块。随后的整模重试在预取读取权重时收到 SIGSEGV，后续改用 native 串行读权重并保留分 rank 日志。整模生成和性能待验证。
+DeepInfer 的 16 个逻辑设备读完 1017 W8A8 权重后，Engram 容量探测将列表传给要求 NumPy 数组的编码器。[类型修复](deepinfer-serving/engram-cache-profile.patch) 后，单设备探针在 270336 上下文长度构造了 4 条序列和含 padding 的 2161 个块。串行读取的一次尝试加载了 16 rank 权重并初始化 KV，首次生成在推理张量变更时失败。服务入口改用 `torch.inference_mode()` 后，重试在读权重时有一个 rank 收到 SIGSEGV。生成和性能待验证。
 
 xLLM 的 Triton 构建门槛使用 Ascend 容器运行时映射一张真实 A3 逻辑设备，209 个测试通过、3 个跳过。主 CMake 目标也编译了同一 `mega_moe.cpp`，因此将兼容开关应用到该文件的两个编译入口。整机加载和四档压测待验证。
+
+xLLM 完成主工程构建后，按 DSpark 四提案启动，16 个 rank 均在加载权重前触发分组 KV 保护条件。固定提交的 V4.1 推测解码路径尚未接入 C1/C2。[运行能力回执](runtime-capability-check.json)
+
+[PR #2844](https://github.com/xLLM-AI/xllm/pull/2844) 已关闭且未合入，固定头提交 `217832057ee9875124bdb4f09bb7837378b20ef5` 的 4009 个非子模块文件均已通过 Git blob 校验。该版本接入 Python DSpark 与 C1/C2，PR 作者在单机 16 个 A3 逻辑设备上报告了 W8A8、DP4×TP4、EP16、Engram host offload 和 ACLGraph 的短档运行。当前 [四提案候选启动命令](launch_xllm_pr2844_ranks.sh) 将作者配方的五提案切换为四提案，按目标使用 16 并发、8192 prefill chunk、32768 全局 token 预算。启动后的生效参数、实际生成和四档性能仍待验证。
 
 SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。

@@ -4,6 +4,7 @@ from itertools import count
 import signal
 import threading
 
+import torch
 import torch.distributed as dist
 
 from deepinfer.model_executor.parallel_utils.parallel_state import PG
@@ -11,6 +12,7 @@ from deepinfer.sampling_params import SamplingParams
 from task18_deepinfer_http import CompletionService, RequestError, make_http_server
 
 
+@torch.inference_mode()
 def serve(engine, tokenizer, port: int, model_name: str) -> None:
     world = dist.new_group(backend='gloo')
     rank = dist.get_rank()
