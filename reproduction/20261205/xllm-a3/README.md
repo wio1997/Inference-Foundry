@@ -208,3 +208,5 @@ DeepInfer 主节点 97% 实际分配 11028 个 KV 块，MHC pre 图捕获申请 
 备用节点已核对 CANN 9.3 官方镜像、同路径构建树与转运时遗漏的传递 Git 对象库。备机只为编译使用一个物理设备的两份逻辑锁，容器仅映射其中一个逻辑设备，实测 `Ascend910_9382`，已进入 AscendC 编译。正式计分沿用主节点和整机锁。主节点可在验证完整包、镜像、源码和长档补丁后直接接续。[备用编译回执](xllm-cann93-peer-build-preflight.json) [包回收入口](fetch_xllm_cann93_peer_package.sh)
 
 后续 SGLang 诊断补记进入目标回收等待窗口的下一批本地模式、DP 同步后的 Extend 标记与主机提交耗时。CPU 夹具通过已提交其他请求 Prefill 和直接回收两种路径，已对实装 scheduler 再次生成埋点文件。[后续观测补丁](sglang-following-batch-trace.patch) [验证回执](sglang-following-batch-trace-preflight.json)
+
+另一台 910C 已核验同样的 SGLang 运行时、六份模型控制文件和两套长输入。两处旧锁目录都缺少部分逻辑设备条目，已保留运行资产等待整机资源，未在该节点发起压测。[备用节点准备回执](sglang-second-peer-staging.json)

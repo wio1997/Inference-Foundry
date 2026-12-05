@@ -6,7 +6,9 @@ cd -- "$root"
 node=${1:?Idle 910C peer required}
 peer_root=${2:?Existing peer task directory required}
 peer_model=${3:?Peer model directory required}
+peer_label=${4:-}
 [[ "$node" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]
+[[ -z "$peer_label" || "$peer_label" =~ ^[a-z0-9-]+$ ]]
 for path in "$peer_root" "$peer_model"; do [[ "$path" =~ ^/data/[[:alnum:]_./-]+$ ]]; done
 
 parent=sglang-diagnostic-inputs
@@ -87,4 +89,4 @@ mkdir -p log
 printf '%s\n' "$runtime" >"log/trace-runtime.txt"
 printf '%s\n' "$digest" >"log/verified-bundle.sha256"
 VERIFY
-printf '%s\n' "$destination" >log/active-sglang-trace-peer-stage.txt
+printf '%s\n' "$destination" >"log/active-sglang-trace-peer-stage${peer_label:+-$peer_label}.txt"
