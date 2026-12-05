@@ -8,7 +8,7 @@
 | 昇腾开发镜像 | `quay.io/jd_xllm/xllm-ai:xllm-dev-cann9.1.0-a3-openeuler24.03-py3.12`，2026-11-26 发布，arm64，固定摘要 `sha256:e6acda96cbd9db9e7d7100223686513435f175af3f737ab30a9894f84e46641b`。[Quay 标签清单](https://quay.io/api/v1/repository/jd_xllm/xllm-ai/tag/?limit=100&onlyActiveTags=true) |
 | 权重 | `Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8`，六份控制文件符合 [单机指纹](../../20261128/model-control-hashes.json)，索引引用的 142 份分片在位。核对范围见 [准备快照](preflight.json)。 |
 
-官方当前开发标签为 `quay.io/xllm-ai/xllm:latest-a3-arm64`，已校验 Linux ARM64 清单和配置。镜像构建于 2026-12-04，使用 CANN 9.3.0，OCI 源码版本为 `5e8f2797887ceff15f4d08df55f7542881e19657`。主线已合入 V4.1 基础适配，W8A8 和固定步数 DSpark 的 A3 整模运行仍待用该镜像验证。当前真机成绩对应上表 CANN 9.1.0 开发镜像、固定 PR #2844 源码和本项目适配。[官方镜像与版本回执](xllm-a3-official-image-registry.json)
+官方 A3 开发标签 `quay.io/xllm-ai/xllm:latest-a3-arm64` 在 2026-12-06 核对时指向新摘要 `sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22`。该镜像为 Linux ARM64、CANN 9.3.0，源码包含 V4.1 Flash 基础适配。W8A8/DSpark PR #2844 和 Ascend 算子打包 PR #2960 仍未合入，新摘要的 910C 整模运行待验证。下文进行中的 CANN 9.3 原生构建固定在 2026-12-04 镜像。已取得的正式数字对应上表 CANN 9.1.0 开发镜像、固定 PR #2844 源码和本项目适配。[新摘要回执](xllm-a3-official-image-tag-refresh-20261206.json) [原镜像回执](xllm-a3-official-image-registry.json)
 
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
