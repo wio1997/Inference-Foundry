@@ -180,3 +180,5 @@ DeepInfer 的 9 个 wheel 已按锁逐个校验，安装在任务私有目录。
 DeepInfer 进一步完成权重加载，并在构建运行时模块时出现 fatal NPU OOM。确认的一个失败点位于 BF16 `Wv` 的设备端转置拷贝，申请 66 MiB。宿主摆放候选先在 CPU 生成同布局的数据，释放原 NPU 权重引用后再迁回。三个 BF16 布局 CPU 对照逐元素一致。设备重试已排在实际设备启动的 CANN 9.3 xLLM 构建之后。[显存与数值回执](deepinfer-pr285-wv-layout-hbm-receipt.json)
 
 1P1D 两侧的固定 vLLM 镜像直拉均达到超时，已开始从任务内已校验的压缩归档传送。接收侧需再次通过 SHA-256 和完整镜像 ID 核对，随后才能进行双角色验证。
+
+已在 Prefill 和 Decode 两台候选宿主确认固定压缩镜像归档开始入站。传输完成后执行 SHA-256 校验、Docker 导入与 ARM64 image ID 核对。[受限传送入口](stage_pd_cached_vllm_image.sh)
