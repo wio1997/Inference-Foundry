@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Summarize one fixed-shape SGLang trace without duplicating tensor-parallel work."""
+
+import argparse
+from collections import Counter, defaultdict
+import hashlib
+import json
+from pathlib import Path
+from statistics import median
+
+
+def read_json(root, name, hashes, lines=False):
+    data = (root / name).read_bytes()
+    hashes[str(name)] = hashlib.sha256(data).hexdigest()
+    return [json.loads(line) for line in data.splitlines()] if lines else json.loads(data)
+
+
+def timings(events):
+    groups = defaultdict(list)
+    for event in events:
+        if event.get('mode') in ('prefill', 'decode') and 'step' in event:
+            groups[(event['mode'], event['phase'])].append((event['end_ns'] - event['start_ns']) / 1e6)
+    output = defaultdict(dict)
+    for (mode, phase), durations in sorted(groups.items()):
+        output[mode][phase] = {'count': len(durations), 'median_ms': median(durations), 'max_ms': max(durations),
+                               'sum_ms': sum(durations)}
+    return dict(output)
+
+
+def decode_wait_by_following_batch(events):
+    submitted = {row['scheduler_step']: row for row in events
+                 if row['phase'] == 'scheduler.run_batch' and 'scheduler_step' in row}
+    groups = defaultdict(list)
+    for row in events:
+        if row['phase'] != 'scheduler.result_wait' or row.get('mode') != 'decode':
+            continue
+        following = submitted.get(row.get('scheduler_step', -2) + 1)
+        if following is None:
+            label = 'following_batch_not_observed_for_target'
+        elif row['start_ns'] <= following['start_ns'] <= following['end_ns'] <= row['end_ns']:
+            label = 'following_target_batch_submitted_before_recovery'
+        else:
+            label = 'following_target_batch_outside_wait'
+        groups[label].append((row['end_ns'] - row['start_ns']) / 1e6)
+    return {key: {'count': len(values), 'median_ms': median(values), 'max_ms': max(values)}
+            for key, values in sorted(groups.items())}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('run', type=Path)
+    args = parser.parse_args()
+    hashes = {}
+    wave = read_json(args.run, 'client/wave.json', hashes)
+    requests = wave['requests']
+    target, = (row for row in requests if row['diagnostic_target'])
+    if len(requests) != 32 or wave['concurrency'] != 16 or any(
+        (row['input_tokens'], row['output_tokens']) != (262144, 1024) for row in requests
+    ):
+        raise ValueError('The original 32-request C16/256K/1024 workload was not preserved')
+    client_events = read_json(args.run, 'client/client.jsonl', hashes, lines=True)
+    worker_events = []
+    for path in sorted((args.run / 'events').glob('scheduler-*.jsonl')):
+        worker_events.append(read_json(args.run, path.relative_to(args.run), hashes, lines=True))
+    if len(worker_events) != 4:
+        raise ValueError('Expected the four tensor-parallel ranks of the target request')
+    reference = worker_events[0]
+    ranks = sorted({event['rank'] for events in worker_events for event in events})
+    dp_rank, = {event['dp_rank'] for events in worker_events for event in events}
+    selected = [[(row['step'], row['mode'], row['batch_size']) for row in events if row['phase'] == 'scheduler.select']
+                for events in worker_events]
+    if any(rows != selected[0] for rows in selected[1:]):
+        raise ValueError('Tensor-parallel replicas differ on observed scheduling steps')
+    work = sum(row['scheduled_tokens'] for row in reference if row['phase'] == 'scheduler.target_work')
+    if work != target['input_tokens']:
+        raise ValueError('Observed per-request Prefill token work differs from the replay')
+    first, = (row for row in reference if row['phase'] == 'scheduler.first_output_progress')
+    queue, = (row for row in reference if row['phase'] == 'queue.initial')
+    output = {
+        'scope': 'Isolated SGLang 910C C16 diagnostic on the pinned fusion build. Worker calls are host intervals; no device duration or formal performance claim.',
+        'input_sha256': wave['data_sha256'], 'source_sha256': hashes,
+        'successful_requests': len(requests), 'concurrency': wave['concurrency'],
+        'target_slot': target['slot'], 'input_tokens': target['input_tokens'], 'output_tokens': target['output_tokens'],
+        'client_first_frame_s': (target['first_content_ns'] - target['start_ns']) / 1e9,
+        'client_done_s': (target['end_ns'] - target['start_ns']) / 1e9,
+        'client_events': len(client_events),
+        'target_tp_ranks': ranks, 'target_dp_rank': dp_rank, 'analysis_rank': reference[0]['rank'],
+        'scheduler_observed_modes': dict(Counter(mode for _, mode, _ in selected[0])),
+        'scheduler_observed_batch_sizes': dict(Counter(size for _, _, size in selected[0])),
+        'scheduler_queue_ms': (queue['end_ns'] - queue['start_ns']) / 1e6,
+        'scheduler_first_selected_to_output_progress_s': (first['end_ns'] - first['start_ns']) / 1e9,
+        'observed_target_prefill_tokens': work,
+        'host_timings': timings(reference),
+        'decode_result_wait_by_following_batch': decode_wait_by_following_batch(reference),
+    }
+    print(json.dumps(output, indent=2))
+
+
+if __name__ == '__main__':
+    main()

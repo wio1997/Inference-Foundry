@@ -10,6 +10,7 @@ peer_model=${3:?Peer model directory required}
 for path in "$peer_root" "$peer_model"; do [[ "$path" =~ ^/data/[[:alnum:]_./-]+$ ]]; done
 
 parent=sglang-diagnostic-inputs
+PYTHONPATH="$parent/trace-tools" python3 -B -c 'import brief'
 runtime=$(cat "$parent/active-runtime.txt")
 [[ "$runtime" == "$root/$parent/two-donor-runtime."* && ! -e "$runtime/baseline/sglang/server.log" ]]
 relative=${runtime#"$root"/}

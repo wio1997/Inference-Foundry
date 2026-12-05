@@ -198,3 +198,9 @@ DeepInfer Wv 绑定、源码和依赖的完整包已在同驱动 910C 备用节�
 固定 CANN 9.3.0 镜像的 xLLM 原生构建在 `cust_opapi` 编译 `quant_lightning_indexer_v2_metadata_va` 时找不到 `log/log.h`。同一镜像在 `include/op_common/log/log.h` 提供该头文件。复用已有的 include 路径补丁，在现有构建树完成 `cust_opapi` 目标，完整引擎续编已排队。[include 补丁](cann91-cust-opapi-include.patch) [构建入口](run_xllm_cann93_build.sh) [接续队列](queue_xllm_cann93_resume.sh) [定点回执](task18-cann93-opapi-and-trace-peer.json)
 
 SGLang 的独立 256K 诊断已在备用 910C 验证固定镜像、六份权重控制文件和 128K/256K 两套输入。运行时只重定位宿主挂载，将 scheduler 重新应用埋点后逐字节比对。诊断沿用 C16 和每条 1024 输出，单独保留事件。[备用节点准备](stage_sglang_trace_peer.sh) [诊断入口](run_sglang_mixed_trace.sh)
+
+256K 诊断实际完成 32 条请求。目标所在 DP 的四个 TP rank 一致记录了 32 轮 Prefill 和 280 轮 Decode。选中目标的下一批先于当前结果回收提交时，128 次回收等待中位为 61.815 ms。下一批未覆盖目标的 152 次为 855.779 ms。这是重叠循环中的主机边界，尚需为其配对下一批模式与设备执行。[诊断回执](sglang-a3-fusion-256k-mixed-trace.json) [摘要脚本](summarize_sglang_mixed_trace.py)
+
+重算 xLLM CANN 9.1 和 SGLang 原版 128K/C16 流式原件。xLLM 在 84.030 到 189.965 秒之间没有输出帧，区间起点有 11 条已开始输出、5 条仍等首帧。SGLang 最长帧间隔为 0.862 秒。服务端完成行与客户端完成时刻按顺序吻合至 1.16 ms，流式间隔不提供 xLLM 设备核因果。[xLLM 请求完成与流式回执](xllm-pr2844-128k-server-completion.json) [对照与图显存回执](task18-128k-stream-and-deepinfer-graph-headroom.json)
+
+DeepInfer 主节点 97% 实际分配 11028 个 KV 块，MHC pre 图捕获申请 210 MiB 时剩余 162.80 MiB。96.4% 候选按原测量估算可多留约 0.368 GiB，约 9160 个块，仍需验证图捕获和实际长档准入。[接续入口](queue_deepinfer_graph_headroom.sh)

@@ -11,8 +11,9 @@ mode=${5:-after-formal}
 [[ "$input_tokens" == 131072 || "$input_tokens" == 262144 ]]
 [[ "$mode" == after-formal || "$mode" == isolated ]]
 [[ "$runtime" == "$root/sglang-diagnostic-inputs/two-donor-runtime."* && "$tools" == "$root/sglang-diagnostic-inputs/trace-tools" ]]
-[[ -s "$runtime/fusion-launch-argv.json" && ! -e "$runtime/baseline/sglang/server.log" ]]
+[[ -s "$runtime/fusion-launch-argv.json" ]]
 [[ -s "$tools/scheduler.py" && -s "$tools/probe.py" && -s "$tools/sglang_scheduler_trace.py" ]]
+PYTHONPATH="$tools" python3 -B -c 'import brief'
 ready="$root/foundry-reference-verified/reproduction/20261128/width4-steady/check_ready.py"
 [[ -s "$ready" && -s "${ready%/*}/deployment/sglang-docker.json" ]]
 
@@ -63,6 +64,21 @@ paths = [i for i, part in enumerate(argv) if part.startswith('PYTHONPATH=') and 
 assert len(paths) == 1
 i = paths[0]
 argv[i] = 'PYTHONPATH=/request-trace:' + argv[i].split('=', 1)[1]
+audit = 'SGLANG_G95_MAPPING_AUDIT_PLAN='
+mapping, = (i for i, part in enumerate(argv) if part.startswith(audit) and argv[i - 1] == '-e')
+original_plan = Path(argv[mapping].split('=', 1)[1]).relative_to('/task')
+plan = json.loads((runtime / original_plan).read_bytes())
+plan['output_dir'] = '/request-trace-events/mapping-audit'
+(out / 'events' / 'mapping-audit-plan.json').write_text(json.dumps(plan) + '\n')
+argv[mapping] = audit + '/request-trace-events/mapping-audit-plan.json'
+audit_outputs = {
+    'SGLANG_G95_ROUTE_CAPTURE_DIR': 'route-histograms',
+    'SGLANG_BALANCED_REFILL_AUDIT': 'refill-route.jsonl',
+    'SGLANG_COMPLETION_SNAPSHOT_AUDIT': 'completion-publication.jsonl',
+}
+for key, filename in audit_outputs.items():
+    index, = (i for i, part in enumerate(argv) if part.startswith(key + '=') and argv[i - 1] == '-e')
+    argv[index] = f'{key}=/request-trace-events/{filename}'
 argv[argv.index('--name') + 1] = name
 argv[entry:entry] = ['-v', f'{tools}:/request-trace:ro', '-v', f'{out / "events"}:/request-trace-events',
                      '-e', f'SGLANG_REQUEST_TRACE_RID={rid}', '-e', 'SGLANG_REQUEST_TRACE_DIR=/request-trace-events']
@@ -79,7 +95,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 143' TERM
-bash "$out/launch.sh" >"$runtime/baseline/sglang/server.log" 2>&1 &
+bash "$out/launch.sh" >"$out/server.log" 2>&1 &
 launch=$!
 deadline=$((SECONDS + 3600))
 until curl -fsS --noproxy '*' --max-time 8 http://127.0.0.1:18167/health >"$out/health.txt" 2>/dev/null; do
