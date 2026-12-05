@@ -1,12 +1,14 @@
 # xLLM A3 DeepSeek-V4.1-Flash-1017 准备记录
 
-这份记录用于接续构建和验证。已核对 A3 镜像、源码版本和 Eco-Tech 1017 W8A8 权重控制文件。xLLM 权重加载、四档正式压测及 Foundry 原对照的真机复跑仍待完成。
+已核对 A3 镜像、源码版本和 Eco-Tech 1017 W8A8 权重控制文件。当前 xLLM 适配版已有 32K 和 64K 正式成绩，128K 仍在定位显存问题。
 
 | 项目 | 核对结果 |
 | --- | --- |
 | xLLM 源码 | `fab460acf3da28b552b17f31a5f52cb088c4e8c6`。3911 个非子模块文件与 Git tree 的 blob 一致。V4.1 NPU 基础适配来自上游 [PR #2734](https://github.com/xLLM-AI/xllm/pull/2734)。 |
 | 昇腾开发镜像 | `quay.io/jd_xllm/xllm-ai:xllm-dev-cann9.1.0-a3-openeuler24.03-py3.12`，2026-11-26 发布，arm64，固定摘要 `sha256:e6acda96cbd9db9e7d7100223686513435f175af3f737ab30a9894f84e46641b`。[Quay 标签清单](https://quay.io/api/v1/repository/jd_xllm/xllm-ai/tag/?limit=100&onlyActiveTags=true) |
 | 权重 | `Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8`，六份控制文件符合 [单机指纹](../../20261128/model-control-hashes.json)，索引引用的 142 份分片在位。核对范围见 [准备快照](preflight.json)。 |
+
+官方当前开发标签为 `quay.io/xllm-ai/xllm:latest-a3-arm64`，已校验 Linux ARM64 清单和配置。镜像构建于 2026-12-04，使用 CANN 9.3.0，OCI 源码版本为 `5e8f2797887ceff15f4d08df55f7542881e19657`。主线已合入 V4.1 基础适配，W8A8 和固定步数 DSpark 的 A3 整模运行仍待用该镜像验证。当前真机成绩对应上表 CANN 9.1.0 开发镜像、固定 PR #2844 源码和本项目适配。[官方镜像与版本回执](xllm-a3-official-image-registry.json)
 
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
@@ -132,3 +134,5 @@ xLLM 压测入口取 `/vars?console=1` 的阶段前后计数差，检查实际�
 [vLLM 原单机复跑入口](run_vllm_reference_single.sh) 使用现有全设备认领、已有客户端测量锁和原 Foundry 启动验证。已在目标主机校验发布入口生成的 8 个阶段，输入并发 16，输出 1024。正式执行等待镜像导入并核对历史镜像 ID，待取得实测回执。
 
 已在两个内网节点核对完整的 ARM64 缓存镜像 ID。压缩归档已完整传回，8,766,645,451 字节，通过 `zstd -t` 和 SHA-256 校验。导入排在当前 xLLM 计分之后，启动前再次核对本机镜像 ID。[归档回执](vllm032rc1-peer-source-proof.json) [归档准备](stage_vllm_reference_from_peer.sh) [镜像导入](import_vllm_reference_from_peer.sh)
+
+512 行 MC2 复验通过了 128K/C16 预热。正式运行在 Engram `_apply_gate` 出现显存分配失败，rank 12 申请 322 MiB 时记录 229.66 MiB 可用，计分退出 1，服务回收退出 0。本轮 128K 无合格成绩，256K 尚未启动。[复验回执](xllm-pr2844-128k-mc2-512-trial.json)
