@@ -182,3 +182,11 @@ DeepInfer 进一步完成权重加载，并在构建运行时模块时出现 fat
 1P1D 两侧的固定 vLLM 镜像直拉均达到超时，已开始从任务内已校验的压缩归档传送。接收侧需再次通过 SHA-256 和完整镜像 ID 核对，随后才能进行双角色验证。
 
 已在 Prefill 和 Decode 两台候选宿主确认固定压缩镜像归档开始入站。传输完成后执行 SHA-256 校验、Docker 导入与 ARM64 image ID 核对。[受限传送入口](stage_pd_cached_vllm_image.sh)
+
+新版 xLLM 计分使用固定 CANN 9.3 A3 镜像和构建产物指纹，先测 256K，再按原协议覆盖 32K、64K、128K。C16、1024 输出、原始输入文件和冷前缀检查保持一致。[计分入口](run_xllm_cann93_bench.sh)
+
+两台 1P1D 候选宿主均完成固定 vLLM ARM64 镜像导入。Prefill 侧另核对了八份原始输入和八份 AISBench 配置。正式 PD 仍待双机完整空闲和主阶段进度。[数据准备入口](stage_pd_vllm_workload.sh)
+
+SGLang 诊断使用独立复制的融合运行时，锁定当前服务 scheduler 来源，已验证 128K 和 256K 的原始请求。入口经过 C16 HTTP 夹具验证，诊断轮的一个 RID 关联逐批选中、worker forward 和输出进度。正式计分的运行时未插桩。诊断队列等待本轮正式计分终态。[诊断与旁路验证回执](task18-diagnostic-and-peer-readiness.json)
+
+DeepInfer Wv 绑定、源码和依赖的完整包已在同驱动 910C 备用节点通过校验，备用运行只请求 16 token 的短生成。主节点继续用于同机正式比较。[备用节点入口](stage_deepinfer_peer_smoke.sh)

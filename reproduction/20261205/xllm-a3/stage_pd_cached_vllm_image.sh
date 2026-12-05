@@ -7,7 +7,7 @@ archive=${3:?Verified compressed Docker archive is required}
 terminal=${4:?Terminal-state file is required}
 trap 'printf "%s\n" "$?" >"$terminal"' EXIT
 [[ "$recipient" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]
-[[ "$directory" =~ ^/data/tiankuan/yxy/task-18-pd-(prefill|decode)\.[[:alnum:]]+$ ]]
+[[ "$directory" =~ ^/data/[[:alnum:]_./-]+/task-18-pd-(prefill|decode)\.[[:alnum:]]+$ ]]
 [[ $(stat -c %s -- "$archive") == 8766645451 ]]
 
 ssh=(ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -o NumberOfPasswordPrompts=0 -o ConnectTimeout=5 "root@$recipient")

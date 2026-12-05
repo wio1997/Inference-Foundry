@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+cd -- "$root"
+model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
+pool=$(realpath -- "${2:?Fleet device lock directory is required}")
+benchmark_lock=${3:?Shared AISBench lock is required}
+
+deadline=$((SECONDS + 120000))
+for phase in xllm-cann93-device-build deepinfer-pr285-single-wv-layout-retry sglang-two-donor-formal-wv-layout-retry; do
+  until [[ -s "log/$phase.exit" ]]; do
+    ((SECONDS < deadline)) || exit 75
+    sleep 45
+  done
+done
+[[ $(cat log/xllm-cann93-device-build.exit) == 0 ]]
+[[ $(wc -l < log/datasets-verified.tsv) == 8 ]]
+
+registry="$root/reference-images/xllm-official-a3-cann9.3"
+image=sha256:034b1c5d5469c89677ab8540134ba3a101fca05f2839e27748e57ee6bddcd4aa
+candidate=$(cat "$registry/source-staged.txt")
+package=$(cat "$registry/package-ready.txt")
+[[ "$candidate" == "$root/xllm-a3-cann93-source."* && "$package" == "$candidate/build/lib.linux-aarch64-"* ]]
+[[ -x "$package/xllm/xllm" && -s "$package/xllm/python/models/deepseek_v41.py" ]]
+[[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
+sha256sum -c "$candidate/cann93-build.sha256"
+source_record="$package/xllm/python/models/deepseek_v41.py"
+[[ $(sha256sum "$source_record" | cut -d ' ' -f 1) == $(cut -d ' ' -f 1 "$candidate/replay-hc-source.sha256") ]]
+
+run=$(mktemp -d -- "$root/xllm-cann93-run.XXXXXX")
+printf '%s\n' "$run" >log/active-xllm-cann93-run.txt.next
+mv -f -- log/active-xllm-cann93-run.txt.next log/active-xllm-cann93-run.txt
+source "$root/acquire_910c_node.sh"
+acquire_910c_node "$pool" "$run/npu-before.txt" 2700
+exec {bench_fd}<>"$benchmark_lock"
+flock -n "$bench_fd"
+for port in {18518..18533} 18600 18601; do
+  [[ -z $(ss -Hl "sport = :$port") ]]
+done
+
+name="task18-xllm-${run##*/}"
+owns_container() {
+  [[ $(docker inspect --format '{{index .Config.Labels "task18.run"}} {{.Image}}' "$name" 2>/dev/null || true) == "$name $image" ]]
+}
+cleanup() {
+  if owns_container; then
+    docker stop --time 40 "$name" >/dev/null 2>&1 || true
+    docker logs "$name" >"$run/docker.log" 2>&1 || true
+    docker rm "$name" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+
+devices=()
+for n in {0..15}; do devices+=(--device "/dev/davinci$n"); done
+docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
+  --runtime runc --network host --privileged --ipc private --shm-size 384g --memory 1500g \
+  --ulimit memlock=-1 --cap-add IPC_LOCK "${devices[@]}" \
+  --device /dev/davinci_manager --device /dev/devmm_svm --device /dev/hisi_hdc \
+  -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro \
+  -v /usr/local/dcmi:/usr/local/dcmi:ro -v /etc/ascend_install.info:/etc/ascend_install.info:ro \
+  -v "$root:$root:ro" -v "$run:$run" -v "$model:/model:ro" -w "$candidate" \
+  -e "XLLM_PACKAGE_DIR=$package" -e "XLLM_TASK_ROOT=$root" -e "XLLM_RUN_DIR=$run" \
+  -e XLLM_MAX_CACHE_SIZE=6442450944 -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
+  -e XLLM_API_ADMISSION_LIMIT=32 -e XLLM_MC2_PREFILL_TILE_ROWS=512 -e XLLM_V41_REPLAY_HC_ROWS=2048 \
+  -e PYTHONDONTWRITEBYTECODE=1 --entrypoint /bin/bash "$image" -lc '
+    set -e
+    source /usr/local/Ascend/cann/set_env.sh
+    test "$CANN_VERSION" = 9.3.0
+    export LD_LIBRARY_PATH="/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    exec bash "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh"
+  ' >"$run/container.id"
+
+deadline=$((SECONDS + 2700))
+until curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:18518/v1/models >"$run/models.json.next" 2>/dev/null; do
+  [[ $(docker inspect --format '{{.State.Running}}' "$name") == true && $SECONDS -lt $deadline ]] || exit 76
+  sleep 15
+done
+mv -- "$run/models.json.next" "$run/models.json"
+curl --noproxy '*' --fail-with-body -sS --max-time 180 http://127.0.0.1:18518/v1/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8","prompt":"Continue with a sentence about arithmetic: two plus two equals","max_tokens":16,"min_tokens":16,"temperature":0,"ignore_eos":true}' \
+  >"$run/generation.json"
+python3 - "$run/generation.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding='utf-8') as source:
+    response = json.load(source)
+assert response['usage']['completion_tokens'] == 16
+assert response['choices'][0]['text'].strip()
+PY
+date -Iseconds >"$run/smoke-passed"
+python3 "$root/run_xllm_aisbench.py" --engine xllm --run "$run" --model "$model" \
+  --reference-tools "$root/aisbench-tools" --campaign-seconds 10800 --profiles 262144 32768 65536 131072

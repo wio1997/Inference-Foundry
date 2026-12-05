@@ -5,6 +5,8 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
 model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
+mode=${3:-formal}
+[[ "$mode" == formal || "$mode" == smoke ]]
 work="$root/deepinfer-pr285"
 image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
@@ -84,5 +86,6 @@ done
 mv -- "$out/models.json.next" "$out/models.json"
 python3 "$work/benchmark-adapter/verify_dp_smoke.py" http://127.0.0.1:18538/v1/completions "$out/prefill-smoke.json"
 date -Iseconds >"$out/smoke-passed"
+[[ "$mode" != smoke ]] || exit 0
 python3 "$root/run_xllm_aisbench.py" --engine deepinfer --deepinfer-revision pr285 \
   --run "$out" --model "$model" --reference-tools "$root/aisbench-tools" --campaign-seconds 10500

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+cd -- "$root"
+runtime=$(realpath -- "${1:?Fresh diagnostic-only fusion runtime is required}")
+pool=$(realpath -- "${2:?Shared device lock directory is required}")
+tools=$(realpath -- "${3:?Staged request-trace support directory is required}")
+input_tokens=${4:-262144}
+[[ "$input_tokens" == 131072 || "$input_tokens" == 262144 ]]
+[[ "$runtime" == "$root/sglang-diagnostic-inputs/two-donor-runtime."* && "$tools" == "$root/sglang-diagnostic-inputs/trace-tools" ]]
+[[ -s "$runtime/fusion-launch-argv.json" && ! -e "$runtime/baseline/sglang/server.log" ]]
+[[ -s "$tools/scheduler.py" && -s "$tools/probe.py" && -s "$tools/sglang_scheduler_trace.py" ]]
+
+deadline=$((SECONDS + 144000))
+for phase in sglang-two-donor-formal-wv-layout-retry xllm-cann93-bench; do
+  until [[ -s "log/$phase.exit" ]]; do
+    ((SECONDS < deadline)) || exit 75
+    sleep 45
+  done
+done
+[[ $(cat log/sglang-two-donor-formal-wv-layout-retry.exit) == 0 ]]
+
+image=sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
+[[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
+out=$(mktemp -d -- "$runtime/mixed-trace.XXXXXX")
+mkdir "$out/events"
+printf '%s\n' "$out" >log/active-sglang-mixed-trace.txt
+rid="task18-mixed-${out##*.}"
+name="task18-sglang-trace-${out##*.}"
+source "$root/acquire_910c_node.sh"
+acquire_910c_node "$pool" "$out/npu-before.txt" 2700
+[[ -z $(ss -Hl 'sport = :18167') ]]
+
+python3 - "$runtime" "$tools" "$out" "$name" "$rid" "$image" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import shlex
+import sys
+
+runtime, tools, out = map(Path, sys.argv[1:4])
+name, rid, image = sys.argv[4:]
+required = '1855767c1c11cf866a602a9241016f9952f059e1bada0f5f7d9de4d911018990'
+assert hashlib.sha256((runtime / 'completion_overlays/scheduler.py').read_bytes()).hexdigest() == required
+argv = json.loads((runtime / 'fusion-launch-argv.json').read_bytes())
+entry = argv.index('--entrypoint')
+assert argv[:2] == ['docker', 'run'] and argv[entry + 2] == image
+source = str(runtime / 'completion_overlays/scheduler.py')
+indices = [i for i, part in enumerate(argv) if part.startswith(source + ':') and argv[i - 1] == '-v']
+assert len(indices) == 1
+i = indices[0]
+argv[i] = str(tools / 'scheduler.py') + ':' + argv[i].split(':', 1)[1]
+paths = [i for i, part in enumerate(argv) if part.startswith('PYTHONPATH=') and argv[i - 1] == '-e']
+assert len(paths) == 1
+i = paths[0]
+argv[i] = 'PYTHONPATH=/request-trace:' + argv[i].split('=', 1)[1]
+argv[argv.index('--name') + 1] = name
+argv[entry:entry] = ['-v', f'{tools}:/request-trace:ro', '-v', f'{out / "events"}:/request-trace-events',
+                     '-e', f'SGLANG_REQUEST_TRACE_RID={rid}', '-e', 'SGLANG_REQUEST_TRACE_DIR=/request-trace-events']
+argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']
+(out / 'launch.sh').write_text(shlex.join(argv) + '\n')
+PY
+
+cleanup() {
+  if [[ $(docker inspect --format '{{index .Config.Labels "task18.run"}} {{.Image}}' "$name" 2>/dev/null || true) == "$name $image" ]]; then
+    docker stop --time 40 "$name" >/dev/null 2>&1 || true
+    docker logs "$name" >"$out/docker.log" 2>&1 || true
+    docker rm "$name" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+bash "$out/launch.sh" >"$runtime/baseline/sglang/server.log" 2>&1 &
+launch=$!
+deadline=$((SECONDS + 3600))
+until curl -fsS --noproxy '*' --max-time 8 http://127.0.0.1:18167/health >"$out/health.txt" 2>/dev/null; do
+  kill -0 "$launch" && ((SECONDS < deadline)) || exit 76
+  sleep 15
+done
+python3 "$root/foundry-reference-verified/reproduction/20261128/width4-steady/check_ready.py" \
+  --engine sglang --container "$name" >"$out/ready.json"
+python3 "$root/run_sglang_mixed_trace_load.py" --runtime "$runtime" --trace-tools "$tools" \
+  --input-tokens "$input_tokens" --rid "$rid" --out "$out/client"
+
+shopt -s nullglob
+for _ in {1..15}; do
+  events=("$out/events/"scheduler-*.jsonl)
+  ((${#events[@]} > 0)) && break
+  sleep 2
+done
+((${#events[@]} > 0))
+python3 "$tools/timeline.py" brief "$out/client/client.jsonl" "${events[@]}" --request-id "$rid" >"$out/brief.txt"
