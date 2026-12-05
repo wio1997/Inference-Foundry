@@ -269,7 +269,11 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 两段 Prefill 已完成同口径设备复算。第 32 个 chunk 在已调度 253952 个 prompt token 后执行，目标 TP8 与首段 TP4 分属同主机不同 DP 组。设备区间覆盖由 623.323 增至 832.493 ms。两段各有 8 次 VllmAscendQuantLightningIndexerV2，覆盖由 4.617 增至 166.631 ms。DispatchFFNCombine 由 98.497 增至 151.658 ms，SparseFlashMla 两段均约 68 ms。该组现象用于选择长上下文索引和调度的进一步对照。
 
-已核对实际 SGLang 绑定和 DeepInfer PR #285。两者都调用社区 QLI v3，SGLang 在当前配置按 query row 分片并走 mask mode 3，DeepInfer 把每个 query 作为单 token 序列并以压缩后前缀调用 mask mode 0。最新版 xLLM 整包中的 CSA2 源码沿用分块评分、候选掩码和稳定排序。下一步对照实际扫描前缀与 candidate mode 的成本，避免将接口版本名当作收益证据。
+已核对实际 SGLang 绑定和 DeepInfer PR #285。两者都调用社区 QLI v3，SGLang 在当前配置按 query row 分片并走 mask mode 3，DeepInfer 把每个 query 作为单 token 序列并以压缩后前缀调用 mask mode 0。最新版 xLLM 整包中的 CSA2 源码沿用分块评分、候选掩码和稳定排序。
+
+用已绑定原始 CSV 行的设备轨迹复算 256K/1024、C16 的首段与第 32 段 Prefill。首段和第 32 段各执行 3 次直接索引、1 次候选生成和 4 次候选复用，设备区间分别为 0.977 / 38.466 ms、0.628 / 30.450 ms 和 3.013 / 97.715 ms。第 32 段的复用占该段 QLI 区间 58.6%，占采样 rank 的设备活动并集 11.7%。[逐次计时与 CANN 指标](sglang-256k-qli-candidate-modes.json) · [复算脚本](summarize_sglang_qli_candidate_modes.py)
+
+第 32 段中，候选生成与单次复用的 CANN `aic_mac_time` 分别为 10.524 ms 和 10.542–10.544 ms。已核对的社区 arch22 实现先读取矩阵计算结果与 K scale，再在向量阶段施加候选掩码。下一步在相同输入和候选块下对照评分前筛块，观察矩阵计算与算子耗时能否下降。保持 2048 个本地 query row，逐值核对 TopK 索引及长度，并覆盖候选不足时的原有补位规则。实际读页、可跳过比例和端到端收益均待验证。
 
 同开关状态的两段诊断均完成 32/32，按输入摘要和序号配对后，仅 1 条渲染输出摘要一致。镜像中的文本完成接口逐帧返回增量。实际变动的环境项为采样步骤和追踪 ID，根因仍需核对。DP 候选已按单一开关启动，后续同样的诊断配方将无设备 profiler 地复跑关闭开关的控制组。[设备及输出对照](sglang-256k-prefill-window-pair.json) · [输出配对入口](compare_sglang_diagnostic_wave.py)
 
