@@ -8,11 +8,18 @@ pool=$(realpath -- "${2:?Shared device lock directory is required}")
 tools=$(realpath -- "${3:?Staged request-trace support directory is required}")
 input_tokens=${4:-262144}
 mode=${5:-after-formal}
+profile_step=${TASK18_SGLANG_PREFILL_PROFILE_STEP:-}
 [[ "$input_tokens" == 131072 || "$input_tokens" == 262144 ]]
 [[ "$mode" == after-formal || "$mode" == isolated ]]
 parent="$root/sglang-diagnostic-inputs"
 [[ "$runtime" == "$parent/two-donor-runtime."* ]]
-[[ "$tools" == "$parent/trace-tools" || "$tools" == "$parent/following-batch-tools."* ]]
+if [[ "$tools" == "$parent/prefill-device-tools."* ]]; then
+  [[ "$mode" == isolated && "$input_tokens" == 262144 && ( "$profile_step" == 1 || "$profile_step" == 32 ) ]]
+  [[ -s "$tools/profiled-collector.json" ]]
+else
+  [[ "$tools" == "$parent/trace-tools" || "$tools" == "$parent/following-batch-tools."* ]]
+  [[ -z "$profile_step" ]]
+fi
 [[ -s "$runtime/fusion-launch-argv.json" ]]
 [[ -s "$tools/scheduler.py" && -s "$tools/probe.py" && -s "$tools/sglang_scheduler_trace.py" ]]
 PYTHONPATH="$tools" python3 -B -c 'import brief'
@@ -43,7 +50,7 @@ source "$root/acquire_910c_node.sh"
 TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" 2700
 [[ -z $(ss -Hl 'sport = :18167') ]]
 
-python3 - "$runtime" "$tools" "$out" "$name" "$rid" "$image" <<'PY'
+python3 - "$runtime" "$tools" "$out" "$name" "$rid" "$image" "$profile_step" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -51,7 +58,7 @@ import shlex
 import sys
 
 runtime, tools, out = map(Path, sys.argv[1:4])
-name, rid, image = sys.argv[4:]
+name, rid, image, profile_step = sys.argv[4:]
 required = '1855767c1c11cf866a602a9241016f9952f059e1bada0f5f7d9de4d911018990'
 assert hashlib.sha256((runtime / 'completion_overlays/scheduler.py').read_bytes()).hexdigest() == required
 argv = json.loads((runtime / 'fusion-launch-argv.json').read_bytes())
@@ -84,6 +91,9 @@ for key, filename in audit_outputs.items():
 argv[argv.index('--name') + 1] = name
 argv[entry:entry] = ['-v', f'{tools}:/request-trace:ro', '-v', f'{out / "events"}:/request-trace-events',
                      '-e', f'SGLANG_REQUEST_TRACE_RID={rid}', '-e', 'SGLANG_REQUEST_TRACE_DIR=/request-trace-events']
+if profile_step:
+    argv[entry:entry] = ['-e', f'SGLANG_PREFILL_PROFILE_STEP={profile_step}']
+    (out / 'requested-prefill-profile-step.txt').write_text(profile_step + '\n')
 argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']
 (out / 'launch.sh').write_text(shlex.join(argv) + '\n')
 PY

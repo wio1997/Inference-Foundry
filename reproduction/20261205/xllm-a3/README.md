@@ -226,3 +226,7 @@ CANN 9.3 的 xLLM 正式仍优先跑 256K。若同一构建通过短生成、实
 CANN 9.3 原生构建的四个 KDA Prepare 目标已完成。首个失败来自 `CausalConv1d` BF16 变体，OPC 采用了 `fla_npu` 同名 12 输入定义，而生成的 xLLM 算子有 8 个输入。在一次性构建容器里仅移除 FLA 的同名条目，保留其他 33 条定义，原 OPC 参数成功生成 JSON 和目标文件。独立的整包接续仍待验证。[定点复编回执](xllm-cann93-causal-conv-registry-repair.json) [构建时处理](isolate_xllm_cann93_op_registry.py)
 
 DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一条固定 256K/1024 请求，核对真实输入、输出和长度终止。该单请求用于定位长上下文容量，四档计分继续使用整机同机配方。[冒烟入口](deepinfer-serving/verify_dp_smoke.py)
+
+已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和实际部署命令的采样参数均已复核，设备数据等待整机。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
+
+已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则及原 P/D marker 路径已通过 CPU 夹具，尚无新设备时延。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)

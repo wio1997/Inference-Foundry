@@ -1,0 +1,83 @@
+--- a/profile_member.py
++++ b/profile_member.py
+@@ -5,0 +6 @@
++import os
+@@ -14,2 +15,12 @@
+-    if (trace.ranks.get("rank") != 0 or mode != trace.role or trace.role not in ("prefill", "decode")
+-            or getattr(scheduler, "_profile_member_attempted", False)):
++    step = fields.get("step")
++    rank = trace.ranks.get("rank")
++    if getattr(scheduler, "_profile_member_attempted", False):
++        return invoke(*args, **kwargs)
++    if trace.role == "mixed":
++        selected = os.environ.get("SGLANG_PREFILL_PROFILE_STEP")
++        dp_rank = trace.ranks.get("dp_rank")
++        if (selected not in ("1", "32") or type(step) is not int or step != int(selected)
++                or mode != "prefill" or fields.get("scheduled_tokens") != 8192
++                or type(rank) is not int or type(dp_rank) is not int or rank != 4 * dp_rank):
++            return invoke(*args, **kwargs)
++    elif rank != 0 or mode != trace.role or trace.role not in ("prefill", "decode"):
+@@ -19 +29,0 @@
+-    step = fields.get("step")
+@@ -22,2 +32,6 @@
+-    name = f"PD_member/{trace.role}/{trace.bootstrap_room}/{trace.rid}/TP0/step{step}/iter{native}"
+-    directory = trace.path.parent / f"device-{trace.role}-TP0"
++    if trace.role == "mixed":
++        name = f"Mixed_member/prefill/{trace.rid}/TP{rank}/step{step}/iter{native}"
++        directory = trace.path.parent / f"device-mixed-prefill-TP{rank}-step{step}"
++    else:
++        name = f"PD_member/{trace.role}/{trace.bootstrap_room}/{trace.rid}/TP0/step{step}/iter{native}"
++        directory = trace.path.parent / f"device-{trace.role}-TP0"
+--- a/map_member_profile.py
++++ b/map_member_profile.py
+@@ -96 +96 @@
+-                if isinstance(name, str) and name.startswith("PD_member/"):
++                if isinstance(name, str) and name.startswith(("PD_member/", "Mixed_member/")):
+@@ -171 +171 @@
+-               and row.get("phase") == "profiler.member" and type(row.get("rank")) is int and row["rank"] == 0]
++               and row.get("phase") == "profiler.member"]
+@@ -182,4 +182,5 @@
+-    if (role not in ("prefill", "decode") or member.get("mode") != role or member.get("scope") != "batch"
+-            or not RID_FORMAT.fullmatch(alias) or not isinstance(clock, str) or not clock.strip()
+-            or any(type(value) is not int for value in (room, step, native, batch))
+-            or room < 0 or step < 1 or native < 0 or batch < 1):
++    rank = member.get("rank")
++    if (member.get("scope") != "batch" or not RID_FORMAT.fullmatch(alias)
++            or not isinstance(clock, str) or not clock.strip()
++            or any(type(value) is not int for value in (rank, step, native, batch))
++            or rank < 0 or step < 1 or native < 0 or batch < 1):
+@@ -187 +188,10 @@
+-    expected_marker = f"PD_member/{role}/{room}/{alias}/TP0/step{step}/iter{native}"
++    if role is None:
++        dp_rank = member.get("dp_rank")
++        if (room is not None or member.get("mode") != "prefill" or step not in (1, 32)
++                or type(dp_rank) is not int or rank != 4 * dp_rank or member.get("scheduled_tokens") != 8192):
++            raise ValueError("invalid mixed Prefill target or TP group leader")
++        expected_marker = f"Mixed_member/prefill/{alias}/TP{rank}/step{step}/iter{native}"
++    else:
++        if role not in ("prefill", "decode") or member.get("mode") != role or rank != 0 or type(room) is not int or room < 0:
++            raise ValueError("invalid P/D target or TP0 rank")
++        expected_marker = f"PD_member/{role}/{room}/{alias}/TP0/step{step}/iter{native}"
+@@ -233,2 +243,3 @@
+-        filename = re.fullmatch(r"scheduler-(prefill|decode)-([0-9]+)(?:-s[0-9]+)?", args.scheduler.stem)
+-        if filename is None or filename[1] != member["role"]:
++        role = member.get("role")
++        filename = re.fullmatch(r"scheduler-(?:(prefill|decode)-)?([0-9]+)(?:-s[0-9]+)?", args.scheduler.stem)
++        if filename is None or filename[1] != role:
+@@ -254 +265 @@
+-                f"room={member['bootstrap_room']} native_iter={member['scheduler_step']} "
++                f"room={member.get('bootstrap_room')} native_iter={member['scheduler_step']} "
+@@ -259,4 +270,6 @@
+-            mapped.append(dict(trace_sha256=trace_sha, event_index=index, clock=f"npu-{member['role']}",
+-                               role=member["role"], bootstrap_room=member["bootstrap_room"],
+-                               rank=0, step=member["step"], batch=f"{member['role']}-{pid}-{member['scheduler_step']}",
+-                               request_ids=member["request_ids"], batch_size=member["batch_size"], source=evidence))
++            record = dict(trace_sha256=trace_sha, event_index=index, clock=f"npu-{role or 'mixed'}",
++                          rank=member["rank"], step=member["step"], batch=f"{role or 'mixed'}-{pid}-{member['scheduler_step']}",
++                          request_ids=member["request_ids"], batch_size=member["batch_size"], source=evidence)
++            if role is not None:
++                record.update(role=role, bootstrap_room=member["bootstrap_room"])
++            mapped.append(record)
+@@ -268 +281 @@
+-    print(json.dumps({"role": member["role"], "room": member["bootstrap_room"], "host_marker": member["name"],
++    print(json.dumps({"role": member.get("role", "mixed"), "room": member.get("bootstrap_room"), "host_marker": member["name"],
