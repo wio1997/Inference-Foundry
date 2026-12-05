@@ -218,3 +218,5 @@ DeepInfer 主节点 97% 实际分配 11028 个 KV 块，MHC pre 图捕获申请 
 DeepInfer 96.4% 接续队列以主节点 SGLang 正式尝试的终态为前置。备用节点编译 xLLM 时，主节点如果已有整机空闲窗口，可以先启动 DeepInfer 图捕获及四档验证。正式执行通过已有整机互斥锁调度。[接续入口](queue_deepinfer_graph_headroom.sh)
 
 CANN 9.3 的 xLLM 正式仍优先跑 256K。若同一构建通过短生成、实际进入 256K 后发生 NPU 显存分配失败，接续队列会重启同构型服务，保留原失败证据并继续取得 32K、64K 和 128K 数据。256K 单独继续验证。[接续入口](queue_xllm_cann93_short_after_long_oom.sh)
+
+32K 历史最佳与同配方复跑的 32 条请求按 ID 和输入哈希完全对齐。平均首帧时间约为 6.99 与 6.95 秒，平均流式阶段约为 28.80 与 34.14 秒。超过 250 ms 的帧间隔每条平均累计从 13.57 增至 17.85 秒。来自 AISBench 客户端的帧数只表明传输粒度，接受率与设备执行仍需引擎证据。[配对复算](sglang-32k-matched-stream-reproduction.json) [复算脚本](compare_sglang_32k_reproduction.py)
