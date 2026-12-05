@@ -136,3 +136,5 @@ xLLM 压测入口取 `/vars?console=1` 的阶段前后计数差，检查实际�
 已在两个内网节点核对完整的 ARM64 缓存镜像 ID。压缩归档已完整传回，8,766,645,451 字节，通过 `zstd -t` 和 SHA-256 校验。导入排在当前 xLLM 计分之后，启动前再次核对本机镜像 ID。[归档回执](vllm032rc1-peer-source-proof.json) [归档准备](stage_vllm_reference_from_peer.sh) [镜像导入](import_vllm_reference_from_peer.sh)
 
 512 行 MC2 复验通过了 128K/C16 预热。正式运行在 Engram `_apply_gate` 出现显存分配失败，rank 12 申请 322 MiB 时记录 229.66 MiB 可用，计分退出 1，服务回收退出 0。本轮 128K 无合格成绩，256K 尚未启动。[复验回执](xllm-pr2844-128k-mc2-512-trial.json)
+
+vLLM 参考镜像通过 Docker 导入并回读固定 ARM64 镜像 ID。原配方的控制文件核对因宿主 Python 3.9 缺少 `hashlib.file_digest` 提前退出。在启动包装器补上等价的分块 SHA-256 后，原配方已通过冻结文件和模型指纹检查并生成启动命令。设备复跑已排队。[vLLM 单机启动包装器](run_vllm_reference_single.sh)

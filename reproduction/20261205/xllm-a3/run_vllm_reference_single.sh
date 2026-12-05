@@ -25,6 +25,30 @@ until image_ready; do
 done
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
 
+run_reference_python() {
+  python3 - "$@" <<'PY'
+import hashlib
+import runpy
+import sys
+from pathlib import Path
+
+# The host has Python 3.9. The pinned recipe uses Python 3.11's file hashing API.
+if not hasattr(hashlib, 'file_digest'):
+    def file_digest(stream, algorithm):
+        digest = hashlib.new(algorithm)
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+        return digest
+
+    hashlib.file_digest = file_digest
+
+script = Path(sys.argv[1]).resolve()
+sys.argv = [str(script), *sys.argv[2:]]
+sys.path.insert(0, str(script.parent))
+runpy.run_path(str(script), run_name='__main__')
+PY
+}
+
 mapfile -t prepared < <(find foundry-runs -maxdepth 2 -type f -name prepared.json -print)
 [[ ${#prepared[@]} == 1 ]]
 runtime=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["runtimes"]["vllm"])' "${prepared[0]}")
@@ -37,7 +61,7 @@ source "$root/acquire_910c_node.sh"
 acquire_910c_node "$device_locks" "$out/npu-before.txt" 2700
 [[ -z $(ss -Hl 'sport = :18168') && -z $(ss -Hl 'sport = :18288') ]]
 
-python3 "$recipe/reproduce.py" command --engine vllm --runtime-root "$runtime" --model-path "$model" \
+run_reference_python "$recipe/reproduce.py" command --engine vllm --runtime-root "$runtime" --model-path "$model" \
   --name "$name" --check-files > "$out/launch.sh"
 [[ $(head -c 11 "$out/launch.sh") == 'docker run ' ]]
 
