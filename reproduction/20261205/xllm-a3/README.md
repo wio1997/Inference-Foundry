@@ -267,4 +267,6 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 另一台 910C 已经由受信的节点间 SSH 传输完成诊断预置。原镜像、六份模型控制文件、128K 与 256K 输入、两套 trace collector 摘要均通过核对。首个只读快照显示七张物理卡空闲，观察入口持续检查整机卡位和 HBM。保留现有诊断的执行归属，待确认设备条件后决定接续节点。[备用节点回执](sglang-diagnostic-standby-receipt.json) · [预置入口](prepare_sglang_diagnostic_standby.sh) · [只读观察](watch_sglang_diagnostic_standby.sh)
 
+另一台候选 910C 的历史故障发生在 W8A8 MoE 权重分配阶段。当时尽管进程列表为空，启动前单路 HBM 占用最高 55339 MiB。最新已按整机 HBM 条件复核并更新 copy-ready collector，后续卡位重新被占用，未启动诊断。真实 GNU tar 夹具还复现了备用双层包入口的多余参数，已修复并用完整入口验证三份外层助手继续有效。[备用节点复核](sglang-diagnostic-peer-lease-recheck.json)
+
 核对两处诊断日志时发现，旧卡位助手缺少整机就绪判断函数，备用节点的内层归档还覆盖了更新的启动脚本。已恢复现行助手与启动脚本，接续原等待任务。预置入口保留外层三份现行助手，队列在等待前校验所需函数，缺失时记录退出 66。固定 SGLang 镜像中，单卡 NPU Event 采样已实测读到未登记、已登记待完成和完成三种状态。真实 256K 调度采样仍待整机。[接续回执](sglang-diagnostic-standby-receipt.json) · [单卡探针](probe_sglang_a3_copy_ready.py) · [诊断回执](sglang-256k-decode-publication-wait.json)
