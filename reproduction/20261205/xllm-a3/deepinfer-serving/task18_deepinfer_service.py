@@ -1,6 +1,9 @@
 """Loopback benchmark transport for PR 267's native 910C LLMEngine."""
 
+from contextlib import nullcontext
+from functools import partial
 from itertools import count
+import os
 import signal
 import threading
 
@@ -8,8 +11,13 @@ import torch
 import torch.distributed as dist
 
 from deepinfer.model_executor.parallel_utils.parallel_state import PG
+from deepinfer.ascend_910c.diagnostics.progress import report_stage
 from deepinfer.sampling_params import SamplingParams
 from task18_deepinfer_http import CompletionService, RequestError, make_http_server
+
+
+def trace_round(round_number: int, stage: str):
+    return report_stage(f'first_request_round_{round_number:02d}_{stage}', interval=15, stack_after=30)
 
 
 @torch.inference_mode()
@@ -38,6 +46,8 @@ def serve(engine, tokenizer, port: int, model_name: str) -> None:
         print(f'Native DeepInfer is ready on 127.0.0.1:{port}', flush=True)
 
     unfinished = False
+    trace_request = os.environ.get('DEEPINFER_910C_TRACE_FIRST_REQUEST') == '1'
+    remaining_traced_rounds = 0
     try:
         while True:
             message = [None]
@@ -61,6 +71,13 @@ def serve(engine, tokenizer, port: int, model_name: str) -> None:
             stop, arrivals, cancellations = message[0]
             if stop:
                 break
+            if trace_request and arrivals:
+                remaining_traced_rounds = 32
+                trace_request = False
+            stage = nullcontext
+            if remaining_traced_rounds:
+                stage = partial(trace_round, 33 - remaining_traced_rounds)
+                remaining_traced_rounds -= 1
 
             admission_errors = []
             if engine.is_driver:
@@ -84,8 +101,10 @@ def serve(engine, tokenizer, port: int, model_name: str) -> None:
                             del active[identifier]
 
             had_work = unfinished or bool(arrivals) or bool(cancellations)
-            unfinished = engine.has_unfinished_requests() if had_work else False
-            outputs = engine.step() if unfinished else engine.flush_inflight_reqs() if had_work else []
+            with stage('global_unfinished'):
+                unfinished = engine.has_unfinished_requests() if had_work else False
+            with stage('engine_step' if unfinished else 'flush_inflight'):
+                outputs = engine.step() if unfinished else engine.flush_inflight_reqs() if had_work else []
             if not engine.is_driver or not had_work:
                 continue
             events = admission_errors
@@ -98,7 +117,8 @@ def serve(engine, tokenizer, port: int, model_name: str) -> None:
                 if output.finished:
                     del active[output.request_id]
             results = [None] * dp.size() if controller is not None else None
-            dist.gather_object(events, object_gather_list=results, dst=0, group=dp)
+            with stage('gather_outputs'):
+                dist.gather_object(events, object_gather_list=results, dst=0, group=dp)
             if results is not None:
                 for event_list in results:
                     for key, token, finish, error in event_list:

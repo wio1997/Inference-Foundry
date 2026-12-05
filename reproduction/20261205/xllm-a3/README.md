@@ -34,6 +34,8 @@ DeepInfer PR #267 在 Engram 容量探测中需要 NumPy 数组。[类型修复]
 
 第一次运行探针时，16 个 rank 均进入 65536 档，算子报缺少 tiling 注册。探针已改用 DeepInfer 原生 runtime bootstrap，先配置自定义 OPP 再初始化 TorchNPU。第一次运行未形成有效容量对照，修正后已安排复跑。
 
+修正后的单算子对照退出 0。65536 与 98304 两档各有 16 个 rank 通过设备同步，并且每个 rank 的输出均为有限非零值，跨容量精确一致。该对照使用均衡合成路由，仍需定位原生服务在实际首请求中的阻塞。服务入口可通过 `DEEPINFER_910C_TRACE_FIRST_REQUEST=1` 记录首请求前 32 轮的全局状态检查、执行和输出汇聚，计分保持关闭该开关。[MoE 容量实测回执](deepinfer-pr267-moe-capacity-receipt.json)
+
 xLLM 的 Triton 构建门槛使用 Ascend 容器运行时映射一张真实 A3 逻辑设备，209 个测试通过、3 个跳过。主 CMake 目标也编译了同一 `mega_moe.cpp`，因此将兼容开关应用到该文件的两个编译入口。整机加载和四档压测待验证。
 
 xLLM 完成主工程构建后，按 DSpark 四提案启动，16 个 rank 均在加载权重前触发分组 KV 保护条件。固定提交的 V4.1 推测解码路径尚未接入 C1/C2。[运行能力回执](runtime-capability-check.json)
@@ -56,6 +58,8 @@ CANN 9.1 的 `log/log.h` 由 SDK 的 `include/op_common` 提供。首次主构�
 
 修订后的 xLLM 在 16 个 rank 上加载了 W8A8 模型和包内算子，随后 fused MC2 初始化请求的 1,074,790,400 字节 HCCL 设备分配失败。下一次保留原 `0.93`、512 MiB HCCL 配置和四提案，设置 14 GiB 的 KV 缓存上限，按已保存的缓存探测预计多留约 2.7 GiB。先核对实际余量和真实生成，再核对最长档是否能按 16 并发完成。[MC2 初始化回执](xllm-pr2844-mc2-headroom.json)
 
+14 GiB 复验初始化了目标 KV 池 `[290, 35354, 17677]`，在 Engram eager 门控的 FP32 乘积处又无法分配 642 MiB。10 GiB 复验已确认 16 个 rank 都收到新上限。其余启动设置沿用同一配方，仍须验证真实生成及最长档的实际 KV 容量。
+
 整机启动前，[设备认领助手](acquire_910c_node.sh) 沿用已有 16 个逻辑设备锁和设备空闲检查。遇到锁竞争或设备仍有进程时释放本轮锁并限时复查。已单独验证成功持锁和两类竞争回退，真机启动由原队列接续。
 
 SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。
@@ -75,4 +79,4 @@ Ascend 910C 单机 16 个逻辑设备，Eco-Tech 1017 W8A8，C16，每档 16 条
 
 xLLM 压测入口取 `/vars` 的阶段前后计数差，检查实际接纳的 prompt token 合计和前缀缓存命中增量。草稿、验证和调度计数以 rank 0 进程为观测边界。该路径已验证解析、显示舍入和冷态判定，待 xLLM 真机服务使用。[压测入口](run_xllm_aisbench.py)
 
-原对照的 vLLM A3 镜像已核对 arm64 manifest 和 Foundry 记录的 Docker config ID。原配方复跑使用 [固定镜像回执](vllm032rc1-a3-oci-manifest.json) 中的 arm64 摘要，18 层的注册表压缩总量为 9.53 GB。镜像拉取排在同节点当前构建和计分之后。
+原对照的 vLLM A3 镜像已核对 arm64 manifest 和 Foundry 记录的 Docker config ID。原配方复跑使用 [固定镜像回执](vllm032rc1-a3-oci-manifest.json) 中的 arm64 摘要，18 层的注册表压缩总量为 9.53 GB。[镜像准备脚本](stage_vllm_reference_image.sh) 将镜像先保存在任务目录，核对 manifest 后再导入 Docker 并核对镜像 ID。拉取排在同节点当前验证之后。
