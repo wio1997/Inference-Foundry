@@ -1,4 +1,4 @@
-"""Export the original SGLang run's accepted metrics and anonymized SQLite timings."""
+"""Export a Foundry reference run's accepted metrics and anonymized SQLite timings."""
 
 import argparse
 import ast
@@ -93,6 +93,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
     parser.add_argument('--reference-tools', type=Path, required=True)
+    parser.add_argument('--engine', choices=('sglang', 'vllm'), default='sglang')
     parser.add_argument('--profiles', type=int, nargs='+', choices=PROFILES, default=PROFILES)
     args = parser.parse_args()
     sys.path.insert(0, str(args.reference_tools.resolve()))
@@ -105,8 +106,8 @@ def main() -> None:
     if len(phases) != len(expected) or {(r['input_tokens'], r['phase']) for r in phases} != expected:
         raise ValueError('The requested original phases have yet to complete')
     metrics = [item for item in report['formal_metrics'] if item['input_tokens'] in args.profiles]
-    if report['engine'] != 'sglang' or len(metrics) != len(args.profiles):
-        raise ValueError('Invalid SGLang formal receipt')
+    if report['engine'] != args.engine or len(metrics) != len(args.profiles):
+        raise ValueError(f'Invalid {args.engine} formal receipt')
     for phase, metric in zip((r for r in phases if r['phase'] == 'formal'), metrics):
         if phase['input_tokens'] != metric['input_tokens'] or not math.isclose(
             phase['output_tokens_per_s'], metric['aggregate_output_tokens_per_s'], abs_tol=.001,
