@@ -279,6 +279,8 @@ DP 协调候选在服务就绪后触发 Engram 尺寸断言。三个五 token �
 
 Engram 修复后，协调候选实际推进到低比率稀疏注意力的 token-to-request 映射，再因填充长度导致重复展开失败。现已让真实块维持原请求号、填充尾部沿用 ragged verify 的空槽 0，保留生产者非填充数检查。固定镜像 CPU 重现旧失败并验证三种填充和三种非法形状。两份补丁仅在当前重跑中挂载。 [稀疏注意力修复回执](sglang-dp-sparse-verify-padding.json)
 
+同时加载两处 padding 修复后，开启 DP 协调的无设备 profiler 诊断完成 32/32 条。目标 DP 在全局 Extend 下的本地 Idle 由 50 次降至 0，新增 31 次同目标连续 Decode。目标请求结束从 162.970 秒降至 120.168 秒。整批客户端墙时由 302.791 秒变为 303.406 秒。按实际 RID 关联路由后，两轮各 DP 均为 8 条，批末尾由 DP3 移到 DP2。候选最长尾在首内容后又耗时 143.663 秒。两轮 32 条渲染文本摘要均不一致，基准之间已观测到明显差异。以上为诊断收发边界。 [同负载配对回执](sglang-dp-coordination-retry-result.json) · [整批尾部复算](summarize_sglang_wave_critical_tail.py)
+
 第 1 个 8192-token Prefill chunk 已实测，目标 TP4 在 native step 381。按成员、主机发射、设备 flow 和 CSV 身份核验到 5341 个设备活动，去除重叠后的总覆盖为 623.323 ms。精确同名活动以 DispatchFFNCombine 和 SparseFlashMla 的覆盖较大，分别为 98.497 ms 和 68.410 ms。该单 rank 的 profiler 停止本身耗时约 519 ms，不能直接用带 profiler 的请求衡量端到端收益。整个诊断通过原 32/32 条请求并验证了 32 份输出摘要。第 32 个 chunk 已接续。 [首段设备实测与原件摘要](sglang-256k-first-prefill-device-window.json) · [区间复算](summarize_sglang_prefill_device_coverage.py)
 
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
