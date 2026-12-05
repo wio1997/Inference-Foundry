@@ -237,6 +237,8 @@ DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一�
 
 第二备用节点使用最新官方镜像通过 ARM64 CPU、单可见 A3 设备和 ACL 检查，已进入 TileLang 原生编译。引擎收包核对实际镜像 ID、Git 版本、补丁和传输清单。新版启动沿用已声明的 35 个旧参数，通过共享 Engram 路径传递卸载配置，并登记新的算子目录。两种版本的 16 rank 启动参数均通过 CPU 夹具。主节点收到引擎及镜像后，继续原四档 AISBench。[引擎收包](fetch_xllm_a3_current_peer_package.sh) [正式队列](queue_xllm_a3_current_formal.sh)
 
+首次新版构建在 TileLang 输出写入后，因 CMake 下载 glog 0.6.0 失败而退出。已按源码声明的 URL_HASH 补齐现有下载缓存。在与原生构建相同的容器安全配置下，断网 CPU 构建成功生成并校验 `libglog.a`，随后用原源码、镜像、设备锁和构建目录重启了完整构建及主节点收包队列。[下载缓存接续](seed_xllm_a3_current_glog.sh) [构建回执](xllm-a3-official-image-tag-refresh-20261206.json)
+
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
 
 主节点 SGLang 正式队列若因未取得整机资源到期，观测队列只读检查设备进程和 16 路 HBM，不在等待时持锁。确认整机恢复后再走原发布、整机锁与四档校验入口。真实服务或测试失败仍保留结果供诊断。[资源恢复接续](queue_sglang_formal_on_resource_recovery.sh)
