@@ -10,6 +10,6 @@
 
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
-[适配补丁](deepseek-v41-a3-engram-uva.patch) 保留 xLLM 原有 TP 行归属及 TP all-gather。候选把每层每个 TP rank 的切片放入容器私有 tmpfs，由同机 DP replicas 共用。UVA 查表沿用 [Foundry A3 INT8/E8M0 实现](../../../compat/runtime/g30/engram_npu_uva.py)，以原始 code 和 scale 字节查表。候选已经过 Python 静态语法和补丁应用检查，启用方式为给 `XLLM_V41_ENGRAM_SHM_DIR` 指定本次服务独占的私有 tmpfs 目录。实际运行前需用 [A3 数值与图重放探针](check_engram_uva.py) 检查 eager、越界行和修改静态输入后的 ACLGraph replay。探针使用小型确定性样本。
+[适配补丁](deepseek-v41-a3-engram-uva.patch) 保留 xLLM 原有 TP 行归属及 TP all-gather。候选把每层每个 TP rank 的切片放入容器私有 tmpfs，由同机 DP replicas 共用。UVA 查表沿用 [Foundry A3 INT8/E8M0 实现](../../../compat/runtime/g30/engram_npu_uva.py)，以原始 code 和 scale 字节查表。启用方式为给 `XLLM_V41_ENGRAM_SHM_DIR` 指定本次服务独占的私有 tmpfs 目录。[A3 数值与图重放探针](check_engram_uva.py) 用 17 行 × 256 的确定性数据在单个逻辑设备上验证了 eager、越界行和改写静态输入后的 ACLGraph replay。完整 Engram 表、多 rank 共享加载和整模生成-推理路径仍待验证。[探针与输入核对回执](verified-inputs-and-probe.json)
 
-计分复用四档原始输入与端到端时钟定义，32K、64K、128K、256K 输入，1024 输出，C16。单机每档预热 16 条，计分 32 条。PD 32K 参考结论合并两批。TP4×DP4、EP16、KV 页与类型、prefill 预算、Engram 和投机配置需要在服务启动后逐项核实。参考版本和配置见 [单机四提案](../../20261128/width4-steady/README.md) 和 [1P1D](../../20261129/1p1d/README.md)。
+计分复用四档原始输入与端到端时钟定义，32K、64K、128K、256K 输入，1024 输出，C16。单机每档预热 16 条，计分 32 条。八份文件的 SHA-256 均与参考清单一致，其中 128K 和 256K 正式输入用原始生成规则重建。PD 32K 参考结论合并两批。TP4×DP4、EP16、KV 页与类型、prefill 预算、Engram 和投机配置需要在服务启动后逐项核实。参考版本和配置见 [单机四提案](../../20261128/width4-steady/README.md) 和 [1P1D](../../20261129/1p1d/README.md)。
