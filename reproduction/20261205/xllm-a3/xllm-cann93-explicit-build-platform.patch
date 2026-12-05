@@ -1,0 +1,15 @@
+diff --git a/scripts/build_support/utils.py b/scripts/build_support/utils.py
+--- a/scripts/build_support/utils.py
++++ b/scripts/build_support/utils.py
+@@ -44,6 +44,11 @@ def get_cpu_arch() -> str:
+ 
+ 
+ def get_ascend_platform() -> str:
++    explicit = os.environ.get("XLLM_ASCEND_BUILD_PLATFORM")
++    if explicit is not None:
++        if explicit not in {"a2", "a3", "a5"}:
++            raise ValueError(f"Unsupported Ascend build platform: {explicit}")
++        return explicit
+     if not hasattr(get_ascend_platform, "_cached_platform"):
+         set_npu_envs()
+         import acl

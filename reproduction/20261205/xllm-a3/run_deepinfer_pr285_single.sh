@@ -10,9 +10,11 @@ image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
 host_runtime=$(cat "$work/host-runtime-ready.txt")
 flashmla=$(cat "$work/flashmla-runtime-ready.txt")
+python_deps=$(cat "$work/python-deps-ready.txt")
 provider=$(cat log/active-deepinfer-pr285-provider-binding-build.txt)
 [[ "$host_runtime" == "$work/host-runtime."* && -s "$host_runtime/cpu-import.json" ]]
 [[ "$flashmla" == "$work/flashmla-runtime."* && -s "$flashmla/flash_mla/flash_mla_interface.py" ]]
+[[ "$python_deps" == "$work/python-deps."* && -s "$python_deps/tile_kernels/__init__.py" ]]
 [[ "$provider" == "$work/operator-build."* && -s "$provider/provider-abi-registration.json" ]]
 sha256sum -c "$provider/operator-archives.sha256"
 
@@ -43,9 +45,10 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -e DEEPINFER_ENABLE_MTP_VARLEN=0 -e VLLM_BATCH_INVARIANT=0 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
   -e OMP_NUM_THREADS=4 -e OPENBLAS_NUM_THREADS=1 -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
   -e TRITON_CACHE_DIR=/run-task/triton -e ASCEND_PROCESS_LOG_PATH=/run-task/ascend \
-  -e PYTHONPATH=/provider:/deepinfer-source:/flashmla:/benchmark-adapter \
+  -e PYTHONPATH=/provider:/deepinfer-source:/flashmla:/python-deps:/benchmark-adapter \
   -v "$host_runtime/source:/deepinfer-source:ro" -v "$flashmla:/flashmla:ro" -v "$provider:/provider:ro" \
-  -v "$work/benchmark-adapter:/benchmark-adapter:ro" -v "$out:/run-task" -v "$model:/model:ro" \
+  -v "$python_deps:/python-deps:ro" -v "$work/benchmark-adapter:/benchmark-adapter:ro" \
+  -v "$out:/run-task" -v "$model:/model:ro" \
   -w /deepinfer-source --entrypoint /bin/bash "$image" -lc '
     set -e
     source /usr/local/Ascend/cann-9.2.1/set_env.sh

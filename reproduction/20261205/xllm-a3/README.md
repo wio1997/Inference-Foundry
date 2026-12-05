@@ -166,3 +166,11 @@ vLLM 原配方的 64K 正式批次完成 32/32 条，输出吞吐 215.9573 token
 vLLM 原配方 128K 完成 32/32 条、C16、1024 输出，稳态和 SQLite 时钟核对通过。输出吞吐 121.9227 token/s，平均 TTFT 35.968 秒，平均 TPOT 77.5 ms/token，同档 SGLang 为 164.6111，xLLM 为 103.8273 token/s。历史 vLLM 基准为 144.3875 token/s。[128K 正式与逐条时钟](vllm032rc1-single-128k-qualified.json)
 
 DeepInfer 在独立节点保留了一次单卡映射诊断。已取得空闲物理卡的两份逻辑设备锁，固定镜像仍未枚举到 NPU，测试在加载模型前退出。主节点的 ABI 验证沿用已跑通的 vLLM 宿主驱动映射，并在整机独占后选定逻辑设备。两台 910C 在本轮盘点时整机空闲，双机正式启动前仍需同步核对占用。[单卡验证回执](deepinfer-pr285-peer-device-mapping-receipt.json)
+
+vLLM 原配方完成全部四档。256K 的 32 条正式请求均通过，输出吞吐 66.0263 token/s，平均 TTFT 87.610 秒，平均 TPOT 139.2 ms/token。八阶段 192 条 SQLite 请求时钟均已独立复算。同机 SGLang 原版相对本轮 vLLM 的四档吞吐变化为 −6.10%、+19.17%、+35.01%、+53.72%。对照分母来自本轮 vLLM 原配方，SGLang 融合目标仍需三框架完整基线。[四档校验索引](vllm032rc1-single-four-tier-audit.json)
+
+DeepInfer 的配套扩展已在实际 Ascend910_9382 设备通过注册检查，验证 8 个算子 schema 和 2 个 packed MLA 符号。整模首试停在 Python 的 TileKernels 导入。TileKernels 2.1.0、TileLang 0.1.15 及缺失的兼容 ARM64 wheel 已按官方发布元数据固定并发起补齐。[设备 ABI 回执](deepinfer-pr285-provider-a3-device-abi.json) [TileKernels 2.1.0](https://pypi.org/project/tile-kernels/2.1.0/)
+
+两台 910C 分别完成原始 1P1D Prefill 与 Decode 的只读模型指纹和原配方 argv 检查。各 16 个逻辑设备配置已有回执，固定 vLLM 镜像正在目标节点准备。真机仍需同期检查占用、角色启动、实际 Mooncake KV 传输及计分。[双机准备回执](foundry-1p1d-candidate-role-preflight.json)
+
+xLLM CANN 9.3 的 CPU 原生构建在 TileLang 的自动设备识别退出。新增受校验的显式 A3 编译目标并保留默认检测。回执覆盖补丁适用和参数校验，新版构建继续排队。[原生构建入口](run_xllm_cann93_build.sh)
