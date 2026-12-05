@@ -19,13 +19,17 @@ finish() {
 trap finish EXIT
 trap 'exit 143' TERM
 
+source "$root/acquire_910c_node.sh"
+declare -F task18_910c_node_idle >/dev/null || {
+  printf '%s\n' 'The diagnostic queue requires the current 910C readiness helper' >&2
+  exit 66
+}
 deadline=$((SECONDS + 35000))
 until [[ -s "$prior" && -s "$capacity_exit" ]]; do
   ((SECONDS < deadline)) || exit 75
   sleep 45
 done
 
-source "$root/acquire_910c_node.sh"
 snapshot=log/prefill-device-windows.npu.txt
 run_trace_when_idle() {
   local trace_tools=$1 step=$2 status

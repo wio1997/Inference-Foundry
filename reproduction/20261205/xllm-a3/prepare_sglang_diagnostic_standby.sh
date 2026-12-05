@@ -13,7 +13,8 @@ image=sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
 printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
 tar -xf "$archive" --no-same-owner --no-same-permissions
-tar -I zstd -xf runtime.tar.zst --no-same-owner --no-same-permissions
+tar -I zstd -xf runtime.tar.zst --no-same-owner --no-same-permissions +  --exclude=acquire_910c_node.sh --exclude=run_sglang_mixed_trace.sh +  --exclude=run_sglang_mixed_trace_load.py
+bash -c 'set -e; source "$1"; declare -F task18_910c_node_idle >/dev/null' _ "$root/acquire_910c_node.sh"
 mapfile -t controls < <(find sglang-diagnostic-inputs -path '*/peer-trace-bundle.*/model.sha256' -type f)
 [[ ${#controls[@]} == 1 ]]
 (cd -- "$model" && sha256sum -c "$root/${controls[0]}")

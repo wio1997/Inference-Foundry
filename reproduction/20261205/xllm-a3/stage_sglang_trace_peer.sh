@@ -13,6 +13,7 @@ for path in "$peer_root" "$peer_model"; do [[ "$path" =~ ^/data/[[:alnum:]_./-]+
 
 parent=sglang-diagnostic-inputs
 PYTHONPATH="$parent/trace-tools" python3 -B -c 'import brief'
+bash -c 'set -e; source "$1"; declare -F task18_910c_node_idle >/dev/null' _ "$root/acquire_910c_node.sh"
 runtime=$(cat "$parent/active-runtime.txt")
 [[ "$runtime" == "$root/$parent/two-donor-runtime."* && ! -e "$runtime/baseline/sglang/server.log" ]]
 relative=${runtime#"$root"/}
@@ -53,6 +54,7 @@ root=$PWD
 digest=$1 relative=$2 bundle_dir=$3 model=$4
 printf '%s  %s\n' "$digest" runtime.tar.zst | sha256sum -c -
 tar -I zstd -xf runtime.tar.zst --no-same-owner --no-same-permissions
+bash -c 'set -e; source "$1"; declare -F task18_910c_node_idle >/dev/null' _ "$root/acquire_910c_node.sh"
 cd -- "$model"
 sha256sum -c "$root/$bundle_dir/model.sha256"
 cd -- "$root"

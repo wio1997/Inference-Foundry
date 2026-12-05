@@ -5,7 +5,6 @@ umask 077
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
 [[ -s log/standby-ready.json ]]
-source "$root/acquire_910c_node.sh"
 
 finish() {
   local status=$?
@@ -15,6 +14,11 @@ finish() {
 trap finish EXIT
 trap 'exit 143' TERM
 
+source "$root/acquire_910c_node.sh"
+declare -F task18_910c_node_idle >/dev/null || {
+  printf '%s\n' 'The standby watcher requires the current 910C readiness helper' >&2
+  exit 66
+}
 snapshot=log/standby-watch.npu.txt
 deadline=$((SECONDS + 7200))
 while ((SECONDS < deadline)); do
