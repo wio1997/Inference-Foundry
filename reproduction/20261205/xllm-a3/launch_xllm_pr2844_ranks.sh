@@ -8,20 +8,33 @@ python_path=${PYTHONPATH:-}
 package_root=${XLLM_PACKAGE_DIR:-${python_path%%:*}}
 : "${package_root:?Directory containing the packaged xLLM build}"
 XLLM_BIN="$package_root/xllm/xllm"
-vendor="$package_root/xllm/opp/vendors/custom_xllm_math"
-vendor_marker="$vendor/.xllm_ops_git_head"
-vendor_library="$vendor/op_api/lib/libcust_opapi.so"
-ops_revision=8bd2b014c38fec33ecf14dd33e05e8ad792ec5c8
+profile=${XLLM_RUNTIME_PROFILE:-pr2844}
+[[ "$profile" == pr2844 || "$profile" == current ]]
 if [[ ! -x "$XLLM_BIN" || ! -d "$XLLM_RUN_DIR" ]]; then
   printf 'Missing packaged executable or run directory: %s\n' "$XLLM_BIN" >&2
   exit 1
 fi
-if [[ ! -s "$vendor_library" || ! -s "$vendor_marker" || "$(cat "$vendor_marker")" != "$ops_revision" ]]; then
-  printf 'Missing or mismatched xLLM vendor package: %s\n' "$vendor" >&2
-  exit 1
-fi
 cd -- "$XLLM_RUN_DIR"
-sha256sum "$XLLM_BIN" "$vendor_library" "$vendor_marker" "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh" > build.sha256
+if [[ "$profile" == pr2844 ]]; then
+  vendor="$package_root/xllm/opp/vendors/custom_xllm_math"
+  vendor_marker="$vendor/.xllm_ops_git_head"
+  vendor_library="$vendor/op_api/lib/libcust_opapi.so"
+  ops_revision=8bd2b014c38fec33ecf14dd33e05e8ad792ec5c8
+  if [[ ! -s "$vendor_library" || ! -s "$vendor_marker" || "$(cat "$vendor_marker")" != "$ops_revision" ]]; then
+    printf 'Missing or mismatched xLLM vendor package: %s\n' "$vendor" >&2
+    exit 1
+  fi
+  sha256sum "$XLLM_BIN" "$vendor_library" "$vendor_marker" "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh" > build.sha256
+else
+  vendor="$package_root/xllm_kernel/ascendc_opp/xllm_kernel"
+  vendor_library="$vendor/op_api/lib/libcust_opapi.so"
+  [[ -s "$vendor_library" && -s "$package_root/xllm_kernel/_ascendc_opp.py" ]]
+  export ASCEND_CUSTOM_OPP_PATH="$vendor${ASCEND_CUSTOM_OPP_PATH:+:$ASCEND_CUSTOM_OPP_PATH}"
+  export XLLM_V41_ENGRAM_SHM_DIR
+  XLLM_V41_ENGRAM_SHM_DIR=$(mktemp -d /dev/shm/task18-xllm-engram.XXXXXX)
+  sha256sum "$XLLM_BIN" "$vendor_library" "$package_root/xllm_kernel/_ascendc_opp.py" \
+    "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh" > build.sha256
+fi
 
 export PYTHONPATH="$package_root${PYTHONPATH:+:$PYTHONPATH}"
 export HCCL_OP_EXPANSION_MODE=AIV HCCL_BUFFSIZE=512 HCCL_CONNECT_TIMEOUT=600
@@ -65,6 +78,16 @@ common=(
   --npu_kernel_backend=TORCH --enable_flashcomm1=true --enable_fused_mc2=1
   --speculative_algorithm=dspark "--draft_model=$model" --num_speculative_tokens=4
 )
+if [[ "$profile" == current ]]; then
+  current=()
+  for flag in "${common[@]}"; do
+    case "$flag" in
+      --enable_swa_bounded_replay=*|--enable_engram_host_offload=*) ;;
+      *) current+=("$flag") ;;
+    esac
+  done
+  common=("${current[@]}")
+fi
 if [[ -n "${XLLM_MAX_CACHE_SIZE:-}" ]]; then
   if [[ ! "$XLLM_MAX_CACHE_SIZE" =~ ^[1-9][0-9]*$ ]]; then
     printf 'XLLM_MAX_CACHE_SIZE must be a positive byte count\n' >&2

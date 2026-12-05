@@ -53,11 +53,23 @@ def decode_wait_by_following_mode(events):
             continue
         following = event.get('following_batch_mode', 'no_following_submission_observed')
         groups[following, event.get('following_global_extend')].append(event)
-    return [{'following_mode': mode, 'global_extend': extend, 'count': len(rows),
-             'median_wait_ms': median((row['end_ns'] - row['start_ns']) / 1e6 for row in rows),
-             'median_following_host_ms': median(row.get('following_batch_host_ns', 0) / 1e6 for row in rows)
-             if mode != 'no_following_submission_observed' else None}
-            for (mode, extend), rows in sorted(groups.items(), key=lambda item: str(item[0]))]
+    observations = []
+    for (mode, extend), rows in sorted(groups.items(), key=lambda item: str(item[0])):
+        item = {
+            'following_mode': mode, 'global_extend': extend, 'count': len(rows),
+            'median_wait_ms': median((row['end_ns'] - row['start_ns']) / 1e6 for row in rows),
+            'median_following_host_ms': median(row.get('following_batch_host_ns', 0) / 1e6 for row in rows)
+            if mode != 'no_following_submission_observed' else None,
+        }
+        measured = [row for row in rows if 'copy_status_before_following' in row]
+        if measured:
+            item['copy_status_before_following'] = dict(Counter(
+                row['copy_status_before_following'] for row in measured))
+            durations = [row['copy_query_ns'] / 1e6 for row in measured]
+            item['copy_query_median_ms'] = median(durations)
+            item['copy_query_max_ms'] = max(durations)
+        observations.append(item)
+    return observations
 
 
 def prefill_chunk_windows(events):

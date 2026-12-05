@@ -235,8 +235,12 @@ BAAI 的 Git 拉取和 HTTPS 归档下载超时后，官方 Codeload 归档与 1
 
 DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一条固定 256K/1024 请求，核对真实输入、输出和长度终止。该单请求用于定位长上下文容量，四档计分继续使用整机同机配方。[冒烟入口](deepinfer-serving/verify_dp_smoke.py)
 
+第二备用节点使用最新官方镜像通过 ARM64 CPU、单可见 A3 设备和 ACL 检查，已进入 TileLang 原生编译。引擎收包核对实际镜像 ID、Git 版本、补丁和传输清单。新版启动沿用已声明的 35 个旧参数，通过共享 Engram 路径传递卸载配置，并登记新的算子目录。两种版本的 16 rank 启动参数均通过 CPU 夹具。主节点收到引擎及镜像后，继续原四档 AISBench。[引擎收包](fetch_xllm_a3_current_peer_package.sh) [正式队列](queue_xllm_a3_current_formal.sh)
+
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
 
 主节点 SGLang 正式队列若因未取得整机资源到期，观测队列只读检查设备进程和 16 路 HBM，不在等待时持锁。确认整机恢复后再走原发布、整机锁与四档校验入口。真实服务或测试失败仍保留结果供诊断。[资源恢复接续](queue_sglang_formal_on_resource_recovery.sh)
 
 主节点的 DeepInfer 96.4% 正式尝试也因整机申请超时在启动前退出。接续入口沿用相同内存预算、权重、运行包和四档负载，先只读核对整机空闲和 HBM，再走原共享锁。CPU 夹具核对了启动前锁竞争的重试，以及服务启动后保留失败终态的行为。[DeepInfer 整机接续](queue_deepinfer_graph_headroom.sh)
+
+已有 256K 目标请求的输出 ID 变化窗口为 143.619 秒，其中 152 轮的下一批提交超出目标请求的追踪范围，等待区间并集为 127.739 秒。这组轮次进入结果处理后的主机耗时中位数为 0.365 ms。下一轮诊断在提交下一批前，按同一结果对象查询已记录的 NPU 拷贝事件，并保存查询耗时。CPU 夹具已验证结果对象关联及有记录、未记录和错误事件的处理。实测就绪比例仍待设备资源。[原件复算](sglang-256k-decode-publication-wait.json) [复算入口](analyze_sglang_decode_publication_wait.py) [设备就绪观测](sglang-following-copy-ready-trace.patch)

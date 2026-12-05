@@ -1,0 +1,74 @@
+--- a/sglang_scheduler_trace.py
++++ b/sglang_scheduler_trace.py
+@@ -511,6 +511,33 @@
+     return measured
+
+
++def probe_previous_decode_copy(scheduler, registry):
++    queue = getattr(scheduler, "result_queue", None)
++    if not queue:
++        return None
++    _, result = queue[0]
++    if not any(
++        inflight is not None and inflight[3].get("mode") == "decode"
++        for inflight in (trace.inflight.get(id(result)) for trace in registry.active)
++    ):
++        return None
++    event = getattr(result, "copy_done", None)
++    started = CLOCK()
++    try:
++        ready = getattr(event, "query", None)
++        if not callable(ready):
++            status = "unsupported"
++        elif not getattr(event, "npu_event", None):
++            status = "unrecorded"
++        else:
++            value = ready()
++            status = ("ready" if value else "pending") if type(value) is bool else "unsupported"
++    except (AttributeError, RuntimeError, TypeError):
++        status = "query_error"
++    finished = CLOCK()
++    return result, started, finished, status
++
++
+ def install(cls, get_parallel=None):
+     rid = os.environ.get(RID_ENV)
+     target_spec = os.environ.get(TARGETS_ENV)
+@@ -679,6 +706,7 @@
+         try:
+             if not states and role != "mixed":
+                 return run(self, batch, *args, **kwargs)
++            readiness = probe_previous_decode_copy(self, registry) if role == "mixed" else None
+             start = CLOCK()
+             result = run(self, batch, *args, **kwargs)
+             end = CLOCK()
+@@ -687,7 +715,7 @@
+         if role == "mixed":
+             native_step = getattr(batch, "forward_iter", getattr(self, "forward_ct", None))
+             global_extend = getattr(batch, "is_extend_in_batch", None)
+-            registry.latest_submission = start, end, native_step, mode_of(batch), global_extend
++            registry.latest_submission = start, end, native_step, mode_of(batch), global_extend, readiness
+         for state in states:
+             end_run(self, batch, result, start, end, state)
+         return result
+@@ -697,7 +725,7 @@
+         trace.previous_result_end = end, fields["step"]
+         observation = {}
+         if following is not None:
+-            submission_start, submission_end, native_step, mode, global_extend = following
++            submission_start, submission_end, native_step, mode, global_extend, readiness = following
+             if dispatch_end <= submission_start <= submission_end <= start:
+                 observation = dict(following_batch_mode=mode,
+                                    following_batch_host_ns=submission_end - submission_start)
+@@ -705,6 +733,11 @@
+                     observation["following_scheduler_step"] = native_step
+                 if type(global_extend) is bool:
+                     observation["following_global_extend"] = global_extend
++                if readiness is not None:
++                    measured_result, probe_start, probe_end, status = readiness
++                    if measured_result is inflight[0] and dispatch_end <= probe_start <= probe_end <= submission_start:
++                        observation["copy_status_before_following"] = status
++                        observation["copy_query_ns"] = probe_end - probe_start
+         trace.add("scheduler.result_wait", "run_batch return to result processing entry",
+                   dispatch_end, start, "Scheduler.run_batch -> process_batch_result", batch_scope=True,
+                   **fields, **observation)

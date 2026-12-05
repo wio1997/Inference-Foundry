@@ -14,8 +14,14 @@ fi
 for profile in "${profiles[@]}"; do
   [[ "$profile" =~ ^(32768|65536|131072|262144)$ ]] || exit 64
 done
-build_phase=${TASK18_XLLM_BUILD_PHASE:-xllm-cann93-device-build}
-[[ "$build_phase" == xllm-cann93-device-build || "$build_phase" == xllm-cann93-device-resume ]]
+runtime_profile=${XLLM_RUNTIME_PROFILE:-pr2844}
+[[ "$runtime_profile" == pr2844 || "$runtime_profile" == current ]]
+if [[ "$runtime_profile" == current ]]; then
+  build_phase=xllm-a3-current-package-received
+else
+  build_phase=${TASK18_XLLM_BUILD_PHASE:-xllm-cann93-device-build}
+  [[ "$build_phase" == xllm-cann93-device-build || "$build_phase" == xllm-cann93-device-resume ]]
+fi
 
 deadline=$((SECONDS + 120000))
 for phase in "$build_phase" deepinfer-pr285-single-wv-layout-retry sglang-two-donor-formal-wv-layout-retry; do
@@ -27,24 +33,55 @@ done
 [[ $(cat "log/$build_phase.exit") == 0 ]]
 [[ $(wc -l < log/datasets-verified.tsv) == 8 ]]
 
-registry="$root/reference-images/xllm-official-a3-cann9.3"
-image=sha256:034b1c5d5469c89677ab8540134ba3a101fca05f2839e27748e57ee6bddcd4aa
-candidate=$(cat "$registry/source-staged.txt")
-package=$(cat "$registry/package-ready.txt")
-[[ "$candidate" == "$root/xllm-a3-cann93-source."* && "$package" == "$candidate/build/lib.linux-aarch64-"* ]]
+legacy_env=()
+if [[ "$runtime_profile" == current ]]; then
+  registry="$root/reference-images/xllm-official-a3-current"
+  image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
+  image_stage=$(cat log/active-xllm-a3-current-image.txt)
+  until [[ -s "$image_stage/image-importer.exit" ]]; do
+    ((SECONDS < deadline)) || exit 75
+    sleep 45
+  done
+  [[ $(cat "$image_stage/image-importer.exit") == 0 && $(cat "$image_stage/image-ready.txt") == "$image" ]]
+  source_stage=$(cat log/xllm-a3-current-source-resolution.path)
+  candidate="$source_stage/source"
+  staged=$(cat "$registry/peer-package-ready.txt")
+  [[ "$source_stage" == "$root/xllm-a3-current-archive."* && "$staged" == "$registry/peer-package."* ]]
+  [[ $(cat "$staged/image-id.txt") == "$image" && $(cat "$staged/source-head.txt") == "$(git -C "$candidate" rev-parse HEAD)" ]]
+  [[ $(cat "$staged/overlay-sha256.txt") == "$(sha256sum "$source_stage/applied-overlay.patch" | cut -d ' ' -f 1)" ]]
+  package="$staged/package"
+  ( cd -- "$package" && sha256sum -c --quiet "$staged/package-files.sha256" )
+else
+  registry="$root/reference-images/xllm-official-a3-cann9.3"
+  image=sha256:034b1c5d5469c89677ab8540134ba3a101fca05f2839e27748e57ee6bddcd4aa
+  candidate=$(cat "$registry/source-staged.txt")
+  package=$(cat "$registry/package-ready.txt")
+  [[ "$candidate" == "$root/xllm-a3-cann93-source."* && "$package" == "$candidate/build/lib.linux-aarch64-"* ]]
+  sha256sum -c "$candidate/cann93-build.sha256"
+  source_record="$package/xllm/python/models/deepseek_v41.py"
+  [[ $(sha256sum "$source_record" | cut -d ' ' -f 1) == $(cut -d ' ' -f 1 "$candidate/replay-hc-source.sha256") ]]
+  legacy_env=(-e XLLM_MC2_PREFILL_TILE_ROWS=512 -e XLLM_V41_REPLAY_HC_ROWS=2048)
+fi
 [[ -x "$package/xllm/xllm" && -s "$package/xllm/python/models/deepseek_v41.py" ]]
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
-sha256sum -c "$candidate/cann93-build.sha256"
-source_record="$package/xllm/python/models/deepseek_v41.py"
-[[ $(sha256sum "$source_record" | cut -d ' ' -f 1) == $(cut -d ' ' -f 1 "$candidate/replay-hc-source.sha256") ]]
 
-run=$(mktemp -d -- "$root/xllm-cann93-run.XXXXXX")
-printf '%s\n' "$run" >log/active-xllm-cann93-run.txt.next
-mv -f -- log/active-xllm-cann93-run.txt.next log/active-xllm-cann93-run.txt
+if [[ "$runtime_profile" == current ]]; then
+  run=$(mktemp -d -- "$root/xllm-a3-current-run.XXXXXX")
+  pointer=log/active-xllm-a3-current-run.txt
+else
+  run=$(mktemp -d -- "$root/xllm-cann93-run.XXXXXX")
+  pointer=log/active-xllm-cann93-run.txt
+fi
+printf '%s\n' "$run" >"$pointer.next"
+mv -f -- "$pointer.next" "$pointer"
 source "$root/acquire_910c_node.sh"
-TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$run/npu-before.txt" 2700
+device_wait=${TASK18_XLLM_DEVICE_WAIT_SECONDS:-2700}
+TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$run/npu-before.txt" "$device_wait"
 exec {bench_fd}<>"$benchmark_lock"
-flock -n "$bench_fd"
+if ! flock -n "$bench_fd"; then
+  [[ "$runtime_profile" != current ]] || exit 73
+  exit 1
+fi
 for port in {18518..18533} 18600 18601; do
   [[ -z $(ss -Hl "sport = :$port") ]]
 done
@@ -72,9 +109,9 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro \
   -v /usr/local/dcmi:/usr/local/dcmi:ro -v /etc/ascend_install.info:/etc/ascend_install.info:ro \
   -v "$root:$root:ro" -v "$run:$run" -v "$model:/model:ro" -w "$candidate" \
-  -e "XLLM_PACKAGE_DIR=$package" -e "XLLM_TASK_ROOT=$root" -e "XLLM_RUN_DIR=$run" \
+  -e "XLLM_PACKAGE_DIR=$package" -e "XLLM_TASK_ROOT=$root" -e "XLLM_RUN_DIR=$run" -e "XLLM_RUNTIME_PROFILE=$runtime_profile" \
   -e XLLM_MAX_CACHE_SIZE=6442450944 -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
-  -e XLLM_API_ADMISSION_LIMIT=32 -e XLLM_MC2_PREFILL_TILE_ROWS=512 -e XLLM_V41_REPLAY_HC_ROWS=2048 \
+  -e XLLM_API_ADMISSION_LIMIT=32 "${legacy_env[@]}" \
   -e PYTHONDONTWRITEBYTECODE=1 --entrypoint /bin/bash "$image" -lc '
     set -e
     source /usr/local/Ascend/cann/set_env.sh
