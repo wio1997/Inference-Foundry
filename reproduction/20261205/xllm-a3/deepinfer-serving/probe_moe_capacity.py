@@ -6,9 +6,13 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
+from deepinfer.ascend_910c.extensions.bootstrap import load_runtime
+
+# CANN must see the custom OPP paths before torch-npu initializes the device.
+torch_npu = load_runtime()
+
 import torch
 import torch.distributed as dist
-import torch_npu
 
 from deepinfer.ascend_910c.ops.fused_moe import DispatchFFNCombine
 
@@ -17,7 +21,6 @@ from deepinfer.ascend_910c.ops.fused_moe import DispatchFFNCombine
 def main() -> None:
     device = torch.device("npu", int(os.environ["LOCAL_RANK"]))
     torch.npu.set_device(device)
-    torch.npu.config.allow_internal_format = True
     dist.init_process_group(backend="hccl", timeout=timedelta(seconds=120))
     rank = dist.get_rank()
     world_size = dist.get_world_size()
