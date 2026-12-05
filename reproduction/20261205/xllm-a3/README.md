@@ -229,7 +229,9 @@ CANN 9.3 原生构建的四个 KDA Prepare 目标已完成。首个失败来自 
 
 固定新版源码仍要求 Engram 以 FP32 scale 加载，1017 W8A8 权重使用 F8_E8M0。共享的 UVA 和 E8M0 补丁可直接应用。其上新增 512 行可配置的 Engram gate eager 分块，ARM64 Torch CPU 对照的 24 个 BF16 用例逐值一致，覆盖尾块、掩码、QuaRot 和图模式旁路。旧 MC2 行限制和 SWA 回放分块需按新版调用路径重新定位。[新版分块补丁](xllm-a3-current-engram-gate-chunking.patch) [源码和数值回执](xllm-a3-current-engram-preflight.json)
 
-新版固定源码的 12 个直接 Git 子模块通过本地核对，上游 serving 构建的依赖检查返回空结果。BAAI 的 Git 拉取和 HTTPS 归档下载超时后，官方 Codeload 归档已经由堡垒机传入并通过目标节点的 SHA-256 校验。接续脚本用该归档重建同一 Git tree 与 commit，再准备构建依赖。旧启动脚本用到的 37 个参数中，新版声明 35 个。新版 1017 补丁通过 `XLLM_V41_ENGRAM_SHM_DIR` 配置 Engram 主存卸载，旧 SWA bounded replay 开关的等效执行路径待真机核对。[源码准备入口](stage_xllm_a3_current_source.sh) [归档接续](queue_xllm_a3_current_source_fallback.sh) [源码和参数核对](xllm-a3-current-source-transport.json)
+BAAI 的 Git 拉取和 HTTPS 归档下载超时后，官方 Codeload 归档与 16 个固定 serving 构建依赖的 Git 对象包经堡垒机送达。目标机对照 Git tree、commit 与父仓库的 gitlink 完成检查，源码准备退出 0，两份 1017 补丁已应用。旧启动脚本用到的 37 个参数中，新版声明 35 个。新版 1017 补丁通过 `XLLM_V41_ENGRAM_SHM_DIR` 配置 Engram 主存卸载，旧 SWA bounded replay 开关的等效执行路径待真机核对。[源码准备入口](stage_xllm_a3_current_source.sh) [生成依赖包](prepare_xllm_a3_serving_packs.py) [恢复依赖](restore_xllm_a3_serving_packs.py) [源码和参数核对](xllm-a3-current-source-transport.json)
+
+新版 A3 镜像的 29 个条目已有 28 个在 BAAI 校验，最后一层通过本地摘要检查后将经堡垒机接续。目标机再验证固定 Quay 清单及全部条目。镜像导入入口核对 Docker config ID、ARM64、CANN 版本及 CPU Torch 环境。[分层核对](xllm-a3-official-image-tag-refresh-20261206.json) [镜像核验与导入](stage_xllm_a3_current_image.sh)
 
 DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一条固定 256K/1024 请求，核对真实输入、输出和长度终止。该单请求用于定位长上下文容量，四档计分继续使用整机同机配方。[冒烟入口](deepinfer-serving/verify_dp_smoke.py)
 

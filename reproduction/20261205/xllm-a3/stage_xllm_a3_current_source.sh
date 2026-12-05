@@ -4,6 +4,8 @@ umask 077
 
 destination=${1:?Private source staging directory is required}
 patches=${2:?Directory containing the verified patches is required}
+mode=${3:-network}
+[[ "$mode" == network || "$mode" == offline || "$mode" == root-only ]]
 revision=2437a395e2840fe7bed127babf34f5817d3fe5d6
 tree=a48758177f34c8e115c85f0b1ce8b4ddb24729e5
 patches=$(realpath -- "$patches")
@@ -15,7 +17,9 @@ cd -- "$destination"
 git init -q source
 cd source
 export GIT_TERMINAL_PROMPT=0
-if [[ -s "$destination/source.tar.gz" ]]; then
+if [[ "$mode" == offline ]]; then
+  [[ -s "$destination/serving-packs-ready.json" ]]
+elif [[ -s "$destination/source.tar.gz" ]]; then
   printf '%s  %s\n' aea1b5d0a535b9e50e823e0b8957fcd5a3fc89bde41a55a80391dfc93adfc49f \
     "$destination/source.tar.gz" | sha256sum -c -
   [[ $(git hash-object -t commit "$destination/upstream.commit") == "$revision" ]]
@@ -27,6 +31,9 @@ if [[ -s "$destination/source.tar.gz" ]]; then
   [[ $(git write-tree) == "$tree" ]]
   [[ $(git hash-object -w -t commit "$destination/upstream.commit") == "$revision" ]]
   printf '%s\n' "$revision" >.git/shallow
+elif [[ "$mode" == root-only ]]; then
+  printf 'A verified Codeload archive is required for root-only staging\n' >&2
+  exit 75
 elif ! timeout --kill-after=10 600 git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=45 \
     fetch --depth=1 --no-tags https://github.com/xLLM-AI/xllm.git "$revision"; then
   timeout --kill-after=10 360 git -c http.version=HTTP/1.1 -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=35 \
@@ -35,7 +42,12 @@ fi
 [[ $(git rev-parse "$revision^{commit}") == "$revision" && $(git rev-parse "$revision^{tree}") == "$tree" ]]
 git checkout --detach "$revision"
 git config remote.origin.url https://github.com/xLLM-AI/xllm.git
-timeout --kill-after=10 900 bash -c '
+if [[ "$mode" == root-only ]]; then
+  git fsck --connectivity-only --no-dangling
+  exit 0
+fi
+if [[ "$mode" == network ]]; then
+  timeout --kill-after=10 900 bash -c '
   set -e
   export GIT_CONFIG_COUNT=3
   export GIT_CONFIG_KEY_0=http.version GIT_CONFIG_VALUE_0=HTTP/1.1
@@ -48,6 +60,7 @@ timeout --kill-after=10 900 bash -c '
     fi
   '"'"'
 '
+fi
 git submodule status --recursive >"$destination/gitlinks.txt"
 # Match the upstream serving build's CATLASS include-tree exception.
 awk '$2 !~ /^xllm-kernel\/third_party\/catlass\// {
