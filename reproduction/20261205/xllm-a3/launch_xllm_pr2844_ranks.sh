@@ -60,6 +60,13 @@ common=(
   --npu_kernel_backend=TORCH --enable_flashcomm1=true --enable_fused_mc2=1
   --speculative_algorithm=dspark "--draft_model=$model" --num_speculative_tokens=4
 )
+if [[ -n "${XLLM_MAX_CACHE_SIZE:-}" ]]; then
+  if [[ ! "$XLLM_MAX_CACHE_SIZE" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'XLLM_MAX_CACHE_SIZE must be a positive byte count\n' >&2
+    exit 1
+  fi
+  common+=("--max_cache_size=$XLLM_MAX_CACHE_SIZE")
+fi
 
 for rank in $(seq 0 15); do
   port=$((18518 + rank))

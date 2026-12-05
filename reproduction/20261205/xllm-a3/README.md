@@ -52,6 +52,8 @@ CANN 9.1 的 `log/log.h` 由 SDK 的 `include/op_common` 提供。首次主构�
 
 [整机启动脚本](launch_xllm_pr2844_ranks.sh) 接收部署容器的 `XLLM_PACKAGE_DIR`，将相同目录置于 CANN 初始化后的 `PYTHONPATH` 首位。初次设备启动时，CANN 登录 shell 前置了自身的 Python 目录，路径检查在派生 rank 前退出。修订后用同镜像 CPU 容器核对了实际 Python 包来源和 16 个模拟 rank 的路径传递。脚本继续核对邻接算子版本并记录摘要。NPU 生成由整机队列接续。[启动检查回执](xllm-pr2844-launch-package-probe.json)
 
+修订后的 xLLM 在 16 个 rank 上加载了 W8A8 模型和包内算子，随后 fused MC2 初始化请求的 1,074,790,400 字节 HCCL 设备分配失败。下一次保留原 `0.93`、512 MiB HCCL 配置和四提案，设置 14 GiB 的 KV 缓存上限，按已保存的缓存探测预计多留约 2.7 GiB。先核对实际余量和真实生成，再核对最长档是否能按 16 并发完成。[MC2 初始化回执](xllm-pr2844-mc2-headroom.json)
+
 整机启动前，[设备认领助手](acquire_910c_node.sh) 沿用已有 16 个逻辑设备锁和设备空闲检查。遇到锁竞争或设备仍有进程时释放本轮锁并限时复查。已单独验证成功持锁和两类竞争回退，真机启动由原队列接续。
 
 SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。
