@@ -257,6 +257,8 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 用正式节点已接收的引擎和固定 A3 镜像核对了实际 16 rank 启动入口的 35 项参数及其值。无设备场景的原生解析拒绝了非法参数，允许的参数已走到下一步 CPU affinity 的 NPU 设备枚举。整机短生成和性能待实测。[实际参数核对](xllm-a3-current-rank-flag-cpu-check.json) · [复核脚本](verify_xllm_current_rank_flags.py)
 
+备用构建节点的同版 A3 镜像、真实引擎和 142 份模型分片已核对。主节点旁路守候在备用整机可用时复用原 16 路启动入口，完成相同 16-token 短生成即退出并清理服务。主节点正式服务若先启动，守候结束。正式三框架数据仍由共同节点采集。[备用短生成准备回执](xllm-a3-peer-smoke-readiness.json) · [守候入口](watch_xllm_a3_peer_smoke.sh)
+
 主节点镜像导入因共享锁等待期满退出 73。持久入口沿用原设备池与 AISBench 锁，在锁冲突时接续，导入错误保留终态。[镜像导入队列](queue_xllm_a3_current_image_import.sh)。后续沿用备用构建节点验证过的物理卡对协调范围，保留两套设备锁与原计分锁。主节点 05:20:43 导入退出 0，Docker ID、ARM64、CANN 9.3.0 和 CPU 张量检查通过。[主节点导入回执](xllm-a3-current-primary-image-import.json)
 
 备用 910C 的 copy-ready 诊断已取得完整设备和双锁并开始加载模型。解析按各 TP rank 的 native step 关联下一批模式、全局 Extend 与上一结果拷贝就绪，分别统计回收等待和下一批的主机调用耗时。两段独立 Prefill 采样在该实际诊断的解析成功后接续。阶段回执只记录诊断运行和准备，正式性能仍用独立的无埋点压测。 [诊断接续回执](sglang-copy-ready-device-followup.json)

@@ -9,6 +9,8 @@ benchmark_lock=${3:?Shared AISBench lock is required}
 shift 3
 runtime_profile=${XLLM_RUNTIME_PROFILE:-pr2844}
 [[ "$runtime_profile" == pr2844 || "$runtime_profile" == current ]]
+local_smoke_stage=${TASK18_XLLM_LOCAL_SMOKE_STAGE:-}
+[[ -z "$local_smoke_stage" || "$runtime_profile" == current ]]
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
   if [[ "$runtime_profile" == current ]]; then
@@ -28,17 +30,29 @@ else
 fi
 
 deadline=$((SECONDS + 120000))
-for phase in "$build_phase" deepinfer-pr285-single-wv-layout-retry sglang-two-donor-formal-wv-layout-retry; do
-  until [[ -s "log/$phase.exit" ]]; do
-    ((SECONDS < deadline)) || exit 75
-    sleep 45
+if [[ -z "$local_smoke_stage" ]]; then
+  for phase in "$build_phase" deepinfer-pr285-single-wv-layout-retry sglang-two-donor-formal-wv-layout-retry; do
+    until [[ -s "log/$phase.exit" ]]; do
+      ((SECONDS < deadline)) || exit 75
+      sleep 45
+    done
   done
-done
-[[ $(cat "log/$build_phase.exit") == 0 ]]
-[[ $(wc -l < log/datasets-verified.tsv) == 8 ]]
+  [[ $(cat "log/$build_phase.exit") == 0 ]]
+  [[ $(wc -l < log/datasets-verified.tsv) == 8 ]]
+fi
 
 legacy_env=()
-if [[ "$runtime_profile" == current ]]; then
+if [[ -n "$local_smoke_stage" ]]; then
+  staged=$(realpath -- "$local_smoke_stage")
+  [[ "$staged" == "$root" ]]
+  [[ $(cat "$staged/current-native-build.exit") == 0 && $(cat "$staged/current-runtime-cpu.exit") == 0 ]]
+  candidate="$staged/source-input/source"
+  [[ $(git -C "$candidate" rev-parse HEAD) == 2437a395e2840fe7bed127babf34f5817d3fe5d6 ]]
+  package=$(realpath -- "$(cat "$staged/source-input/package-ready.txt")")
+  [[ "$package" == "$candidate/build/lib.linux-aarch64-"* ]]
+  sha256sum -c "$staged/source-input/current-build.sha256"
+  image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
+elif [[ "$runtime_profile" == current ]]; then
   registry="$root/reference-images/xllm-official-a3-current"
   image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
   image_stage=$(cat log/active-xllm-a3-current-image.txt)
@@ -69,7 +83,10 @@ fi
 [[ -x "$package/xllm/xllm" && -s "$package/xllm/python/models/deepseek_v41.py" ]]
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
 
-if [[ "$runtime_profile" == current ]]; then
+if [[ -n "$local_smoke_stage" ]]; then
+  run=$(mktemp -d -- "$root/xllm-a3-current-peer-smoke.XXXXXX")
+  pointer=log/active-xllm-a3-current-peer-smoke.txt
+elif [[ "$runtime_profile" == current ]]; then
   run=$(mktemp -d -- "$root/xllm-a3-current-run.XXXXXX")
   pointer=log/active-xllm-a3-current-run.txt
 else
@@ -148,5 +165,6 @@ assert response['usage']['completion_tokens'] == 16
 assert response['choices'][0]['text'].strip()
 PY
 date -Iseconds >"$run/smoke-passed"
+[[ -z "$local_smoke_stage" ]] || exit 0
 python3 "$root/run_xllm_aisbench.py" --engine xllm --run "$run" --model "$model" \
   --reference-tools "$root/aisbench-tools" --campaign-seconds 10800 --profiles "${profiles[@]}"
