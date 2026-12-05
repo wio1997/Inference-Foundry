@@ -190,3 +190,5 @@ DeepInfer 进一步完成权重加载，并在构建运行时模块时出现 fat
 SGLang 诊断使用独立复制的融合运行时，锁定当前服务 scheduler 来源，已验证 128K 和 256K 的原始请求。入口经过 C16 HTTP 夹具验证，诊断轮的一个 RID 关联逐批选中、worker forward 和输出进度。正式计分的运行时未插桩。诊断队列等待本轮正式计分终态。[诊断与旁路验证回执](task18-diagnostic-and-peer-readiness.json)
 
 DeepInfer Wv 绑定、源码和依赖的完整包已在同驱动 910C 备用节点通过校验，备用运行只请求 16 token 的短生成。主节点继续用于同机正式比较。[备用节点入口](stage_deepinfer_peer_smoke.sh)
+
+采用 Wv 宿主布局后，DeepInfer 备用节点启动在 W8A8 MoE 的 `w13` NZ 转换申请 542 MiB 时退出。候选先将两个原始投影迁至宿主并释放设备端原布局，再逐个调用配套算子的 NZ 转换。两组 910C 实测中，两个 NZ 张量的逻辑 INT8 元素、格式和三个尺度张量均相等。较大形状的显存分配峰值从 403159552 字节降至 201831936 字节。主节点已匹配验证用源码摘要，整模分配和正式性能待实测。[MoE 布局回执](deepinfer-pr285-a3-moe-layout-receipt.json)

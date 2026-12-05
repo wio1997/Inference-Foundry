@@ -12,9 +12,19 @@ image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
 host_marker="$work/host-runtime-ready.txt"
 wv_layout=${DEEPINFER_910C_CPU_WV_LAYOUT:-0}
+moe_layout=${DEEPINFER_910C_CPU_MOE_LAYOUT:-0}
+if [[ "$wv_layout" == 1 && -z "${DEEPINFER_910C_CPU_MOE_LAYOUT+x}" && -s "$work/moe-device-verified.sha256" ]]; then
+  sha256sum -c "$work/moe-device-verified.sha256"
+  moe_layout=1
+fi
 [[ "$wv_layout" == 0 || "$wv_layout" == 1 ]]
+[[ "$moe_layout" == 0 || "$moe_layout" == 1 ]]
 if [[ "$wv_layout" == 1 ]]; then
   host_marker="$work/host-runtime-wv-layout-ready.txt"
+fi
+if [[ "$moe_layout" == 1 ]]; then
+  [[ "$wv_layout" == 1 ]]
+  host_marker="$work/host-runtime-moe-layout-ready.txt"
 fi
 host_runtime=$(cat "$host_marker")
 flashmla=$(cat "$work/flashmla-runtime-ready.txt")
@@ -50,7 +60,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   --cap-add IPC_LOCK --security-opt seccomp=unconfined \
   -e ASCEND_VISIBLE_DEVICES=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 \
   -e MASTER_ADDR=127.0.0.1 -e MASTER_PORT=18690 -e DEEPINFER_USE_NEXTN_DECODE=4 \
-  -e "DEEPINFER_910C_CPU_WV_LAYOUT=$wv_layout" \
+  -e "DEEPINFER_910C_CPU_WV_LAYOUT=$wv_layout" -e "DEEPINFER_910C_CPU_MOE_LAYOUT=$moe_layout" \
   -e DEEPINFER_ENABLE_MTP_VARLEN=0 -e VLLM_BATCH_INVARIANT=0 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
   -e OMP_NUM_THREADS=4 -e OPENBLAS_NUM_THREADS=1 -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
   -e TRITON_CACHE_DIR=/run-task/triton -e ASCEND_PROCESS_LOG_PATH=/run-task/ascend \
