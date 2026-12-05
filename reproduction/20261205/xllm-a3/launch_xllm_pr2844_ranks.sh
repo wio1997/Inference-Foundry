@@ -34,6 +34,11 @@ mkdir -p "$TRITON_CACHE_DIR" "$ASCEND_PROCESS_LOG_PATH"
 model="$XLLM_RUN_DIR/model-context"
 python3 "$XLLM_TASK_ROOT/prepare_xllm_context.py" /model "$model"
 model_id=Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8
+admission_limit=${XLLM_API_ADMISSION_LIMIT:-16}
+if [[ ! "$admission_limit" =~ ^[1-9][0-9]*$ ]]; then
+  printf 'XLLM_API_ADMISSION_LIMIT must be a positive integer\n' >&2
+  exit 1
+fi
 rank_pids=()
 cleanup() {
   if ((${#rank_pids[@]})); then
@@ -52,7 +57,7 @@ common=(
   --random_seed=827671776
   --nnodes=16 --dp_size=4 --ep_size=16 --cp_size=1 --communication_backend=hccl
   --max_memory_utilization=0.93 --max_tokens_per_batch=32768
-  --max_tokens_per_chunk_for_prefill=8192 --max_seqs_per_batch=16 --max_concurrent_requests=16
+  --max_tokens_per_chunk_for_prefill=8192 --max_seqs_per_batch=16 "--max_concurrent_requests=$admission_limit"
   --block_size=128 --kv_cache_dtype=auto --indexer_cache_dtype=int8
   --enable_prefix_cache=true --enable_chunked_prefill=true --enable_swa_bounded_replay=true
   --enable_schedule_overlap=true --enable_graph=true --enable_mix_batch=false

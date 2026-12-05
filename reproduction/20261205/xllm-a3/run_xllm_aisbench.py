@@ -20,6 +20,8 @@ HIT_COUNTER = 'prefix_cache_hit_tokens_total'
 XLLM_COUNTERS = (
     PROMPT_COUNTER,
     HIT_COUNTER,
+    'num_concurrent_requests',
+    'server_request_total_limit',
     'scheduling_latency_seconds',
     'speculative_num_drafts_total',
     'speculative_num_accepted_tokens_total',
@@ -34,7 +36,7 @@ def read_xllm_counters() -> dict[str, str]:
     # The API process admits requests for all DP groups. Worker timing is retained
     # with the rank-0 process scope, where it may cover only a subset of ranks.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    url = 'http://127.0.0.1:18518/vars/' + ','.join(XLLM_COUNTERS)
+    url = 'http://127.0.0.1:18518/vars/' + ','.join(XLLM_COUNTERS) + '?console=1'
     try:
         with opener.open(url, timeout=5) as response:
             lines = response.read().decode().splitlines()

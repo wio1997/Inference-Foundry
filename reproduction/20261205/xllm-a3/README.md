@@ -74,6 +74,8 @@ CANN 9.1 的 `log/log.h` 由 SDK 的 `include/op_common` 提供。首次主构�
 
 固定源码下，6 GiB 的目标 KV 池为 `[290, 12092, 6046]`，短请求完成，32K C16 预热仍在 Engram 的 FP32 乘积处无法分配 1.25 GiB。后续维持 6 GiB，运行独立包内 4096 行的分行改动。包内二进制与原件同一 inode，原模型 Python 文件哈希保持一致。60 组 CPU Torch 闸门用例覆盖 mask、旋转和边界行数，输出逐元素精确一致。实际设备压测待验证。[数值对照脚本](check_eager_gate_rows.py) [显存实测回执](xllm-pr2844-mc2-headroom.json)
 
+分行实例首次完成原 32K C16 预热，16 条均生成 1024 token，原始 SQLite 时钟和输入通过验证。预热墙时 237.28 秒，输出 TPS 为 69.0493，期间生成 15 个编译工件。正式阶段的 32 条中仅 17 条完成，15 条由 `RateLimiter` 返回 HTTP 429，正式阶段未计分。复验把 API 接纳上限设为 32，组批上限和客户端并发均为 16。[预热和失败回执](xllm-pr2844-row-chunk-32k-receipt.json)
+
 整机启动前，[设备认领助手](acquire_910c_node.sh) 沿用已有 16 个逻辑设备锁和设备空闲检查。遇到锁竞争或设备仍有进程时释放本轮锁并限时复查。已单独验证成功持锁和两类竞争回退，真机启动由原队列接续。
 
 SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。
@@ -97,7 +99,7 @@ Ascend 910C 单机 16 个逻辑设备，Eco-Tech 1017 W8A8，C16，每档 16 条
 
 补丁针对本次实测使用的 G95 和 g31 两个覆盖文件，已通过应用和 Python 语法检查。模拟流确认了哈希生命周期、事件顺序及适用条件。真实设备上的数值、并发交互与端到端收益待验证。性能对照需要同时观察查表就绪到消费的重叠和端到端 TTFT、TPOT、TPS。[Engram 独立流查表补丁](sglang-a3-engram-lookahead.patch)
 
-xLLM 压测入口取 `/vars` 的阶段前后计数差，检查实际接纳的 prompt token 合计和前缀缓存命中增量。草稿、验证和调度计数以 rank 0 进程为观测边界。该路径已验证解析、显示舍入和冷态判定，待 xLLM 真机服务使用。[压测入口](run_xllm_aisbench.py)
+xLLM 压测入口取 `/vars?console=1` 的阶段前后计数差，检查实际接纳的 prompt token 合计、前缀缓存命中和 API 限流。真机复现了 bRPC 对默认 Python 客户端返回 HTML 的行为，加入 `console=1` 后读到纯文本。另留阶段观察器及复核入口，按原始 SQLite 时钟核对补采样点。[压测入口](run_xllm_aisbench.py) [计数观察器](observe_xllm_phase_counters.py) [保留数据复核](verify_xllm_retained_counter_phases.py)
 
 原对照的 vLLM A3 镜像已核对 arm64 manifest 和 Foundry 记录的 Docker config ID。原配方复跑使用 [固定镜像回执](vllm032rc1-a3-oci-manifest.json) 中的 arm64 摘要，18 层的注册表压缩总量为 9.53 GB。[镜像准备脚本](stage_vllm_reference_image.sh) 将镜像先保存在任务目录，核对 manifest 后再导入 Docker 并核对镜像 ID。拉取排在同节点当前验证之后。
 
