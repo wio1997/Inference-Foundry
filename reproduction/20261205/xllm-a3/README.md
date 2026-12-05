@@ -162,3 +162,7 @@ vLLM 0.32.0rc1 的 32K 原配方复跑通过。C16 下 32/32 条请求各输出 
 vLLM 原配方的 64K 正式批次完成 32/32 条，输出吞吐 215.9573 token/s，平均 TTFT 18.024 秒，平均 TPOT 50.2 ms/token。结果和时钟从原件重算，符合 C16、1024 输出与稳态要求。同档历史基准为 237.7842 token/s，本轮下降 9.18%。同机 SGLang 原版为 257.3568 token/s。[64K 正式与逐条时钟](vllm032rc1-single-64k-qualified.json)
 
 按本轮 SGLang 四档复跑的客户端时钟计算，单以 SGLang 自身的成绩作分母，要提高 50% 吞吐须分别缩短 31.52、42.44、66.35、107.62 秒。在其余区间保持原样的假设下，64K 及以上即使去掉全部纯流式输出区间，也达不到相应的墙时上限。下一轮逐批采样优先覆盖仍有请求等待首 token 且其他请求正输出的区间，记录 DP 逐轮组批、实际 Prefill token、每轮输出 token 和等待时长。三框架正式成绩齐全后冻结实际分母。[墙时预算与分段](sglang-fusion-50pct-wall-budget.json)
+
+vLLM 原配方 128K 完成 32/32 条、C16、1024 输出，稳态和 SQLite 时钟核对通过。输出吞吐 121.9227 token/s，平均 TTFT 35.968 秒，平均 TPOT 77.5 ms/token，同档 SGLang 为 164.6111，xLLM 为 103.8273 token/s。历史 vLLM 基准为 144.3875 token/s。[128K 正式与逐条时钟](vllm032rc1-single-128k-qualified.json)
+
+DeepInfer 在独立节点保留了一次单卡映射诊断。已取得空闲物理卡的两份逻辑设备锁，固定镜像仍未枚举到 NPU，测试在加载模型前退出。主节点的 ABI 验证沿用已跑通的 vLLM 宿主驱动映射，并在整机独占后选定逻辑设备。两台 910C 在本轮盘点时整机空闲，双机正式启动前仍需同步核对占用。[单卡验证回执](deepinfer-pr285-peer-device-mapping-receipt.json)
