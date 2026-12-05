@@ -176,3 +176,7 @@ DeepInfer 的配套扩展已在实际 Ascend910_9382 设备通过注册检查，
 xLLM CANN 9.3 的 CPU 原生构建在 TileLang 的自动设备识别退出。新增受校验的显式 A3 编译目标并保留默认检测。回执覆盖补丁适用和参数校验，新版构建继续排队。[原生构建入口](run_xllm_cann93_build.sh)
 
 DeepInfer 的 9 个 wheel 已按锁逐个校验，安装在任务私有目录。TileLang、TileKernels、orjson、posix_ipc 和 tabulate 的真实导入通过，W8A8 服务已进入权重加载。启动日志有部分 NUMA 元数据告警，实际 CPU 绑定仍需核对。xLLM 的显式 A3 CPU 构建进入 TileLang 后仍需要活跃的 SoC，已改为排队使用实际设备。[依赖与整模状态回执](deepinfer-pr285-pinned-python-runtime-receipt.json)
+
+DeepInfer 进一步完成权重加载，并在构建运行时模块时出现 fatal NPU OOM。确认的一个失败点位于 BF16 `Wv` 的设备端转置拷贝，申请 66 MiB。宿主摆放候选先在 CPU 生成同布局的数据，释放原 NPU 权重引用后再迁回。三个 BF16 布局 CPU 对照逐元素一致。设备重试已排在实际设备启动的 CANN 9.3 xLLM 构建之后。[显存与数值回执](deepinfer-pr285-wv-layout-hbm-receipt.json)
+
+1P1D 两侧的固定 vLLM 镜像直拉均达到超时，已开始从任务内已校验的压缩归档传送。接收侧需再次通过 SHA-256 和完整镜像 ID 核对，随后才能进行双角色验证。

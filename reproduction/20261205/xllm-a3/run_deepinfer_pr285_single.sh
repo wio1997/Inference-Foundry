@@ -8,7 +8,13 @@ pool=$(realpath -- "${2:?Shared device lock directory is required}")
 work="$root/deepinfer-pr285"
 image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
-host_runtime=$(cat "$work/host-runtime-ready.txt")
+host_marker="$work/host-runtime-ready.txt"
+wv_layout=${DEEPINFER_910C_CPU_WV_LAYOUT:-0}
+[[ "$wv_layout" == 0 || "$wv_layout" == 1 ]]
+if [[ "$wv_layout" == 1 ]]; then
+  host_marker="$work/host-runtime-wv-layout-ready.txt"
+fi
+host_runtime=$(cat "$host_marker")
 flashmla=$(cat "$work/flashmla-runtime-ready.txt")
 python_deps=$(cat "$work/python-deps-ready.txt")
 provider=$(cat log/active-deepinfer-pr285-provider-binding-build.txt)
@@ -42,6 +48,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   --cap-add IPC_LOCK --security-opt seccomp=unconfined \
   -e ASCEND_VISIBLE_DEVICES=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 \
   -e MASTER_ADDR=127.0.0.1 -e MASTER_PORT=18690 -e DEEPINFER_USE_NEXTN_DECODE=4 \
+  -e "DEEPINFER_910C_CPU_WV_LAYOUT=$wv_layout" \
   -e DEEPINFER_ENABLE_MTP_VARLEN=0 -e VLLM_BATCH_INVARIANT=0 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
   -e OMP_NUM_THREADS=4 -e OPENBLAS_NUM_THREADS=1 -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
   -e TRITON_CACHE_DIR=/run-task/triton -e ASCEND_PROCESS_LOG_PATH=/run-task/ascend \
@@ -68,6 +75,10 @@ docker logs -f "$name" >"$out/engine.log" 2>&1 &
 deadline=$((SECONDS + 4500))
 until curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:18538/v1/models >"$out/models.json.next" 2>/dev/null; do
   [[ $(docker inspect --format '{{.State.Running}}' "$name") == true && $SECONDS -lt $deadline ]] || exit 76
+  if grep -q '^torch.OutOfMemoryError:' "$out/engine.log" 2>/dev/null; then
+    printf 'A DeepInfer model-loading worker exited on an NPU allocation failure\n' >&2
+    exit 78
+  fi
   sleep 15
 done
 mv -- "$out/models.json.next" "$out/models.json"
