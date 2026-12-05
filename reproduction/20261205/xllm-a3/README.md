@@ -146,3 +146,7 @@ DeepInfer 的宿主扩展和已应用 A3 延迟加载补丁的 FlashMLA 在 CANN
 vLLM 原配方生成源已实测返回 1 token。首次 AISBench 调用在预热请求前因服务日志路径不一致退出。启动包装器现在把监测入口接到本次服务的真实日志，在目标节点调用原监测器验证成功。原单机八阶段复跑接在三框架主队列之后。[vLLM 恢复回执](vllm032rc1-observer-retry.json)
 
 xLLM 的最新 CANN 9.3 A3 镜像有 9 个层与官方华为 SWR 底座的摘要及长度一致，共 5.08 GB。其中 4.57 GB 的最大层已按官方 Quay 摘要通过完整校验。在目标机独立工作树按顺序应用 [PR #2964](https://github.com/xLLM-AI/xllm/pull/2964) 八个编译兼容提交，并核对 Engram 和 MC2 分块源码指纹。其余镜像层、原生构建和整模运行继续验证。[镜像及源码回执](xllm-a3-cann93-source-staging.json)
+
+xLLM 128K 在 C16 下完成 32/32 条正式请求，每条生成 1024 token，实际输入、冷前缀、SQLite 时钟和稳态检查通过。输出吞吐 103.8273 token/s，平均及 P99 TTFT 为 43.305 和 113.114 秒，平均及 P99 TPOT 为 107.3 和 233.6 ms/token。使用 CANN 9.1.0、PR #2844、512 行 Engram 和 MC2。256K 预热已接续。[128K 正式与时钟回执](xllm-pr2844-formal-128k-qualified.json)
+
+同档 SGLang 原版为 164.6111 token/s，约为 xLLM 的 1.585 倍。本轮 116.54 秒墙时差中有 115.70 秒来自客户端同时存在等待首 token 和流式输出请求的区间差。逐轮 engine trace 仍需区分组批、队列和设备执行各自贡献。[SGLang 四档实测](sglang-single-4tier-audited-receipt.json)
