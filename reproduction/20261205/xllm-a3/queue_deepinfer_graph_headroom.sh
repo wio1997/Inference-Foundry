@@ -25,8 +25,12 @@ grep -Fq 'GPU blocks: 11028' "$previous/engine.log"
 grep -Fq 'Tried to allocate 210.00 MiB' "$previous/engine.log"
 grep -Fq 'self.model_runner.capture_model(self.gpu_cache)' "$previous/engine.log"
 
-deadline=$((SECONDS + 55100))
-until [[ -s log/xllm-cann93-bench-resume.exit ]]; do
+prior=log/sglang-two-donor-formal-kv97.exit
+if [[ -s log/sglang-two-donor-formal-resource-retry.pid ]]; then
+  prior=log/sglang-two-donor-formal-resource-retry.exit
+fi
+deadline=$((SECONDS + 38000))
+until [[ -s "$prior" ]]; do
   ((SECONDS < deadline)) || exit 75
   sleep 30
 done

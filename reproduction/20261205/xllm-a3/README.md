@@ -214,3 +214,5 @@ DeepInfer 主节点 97% 实际分配 11028 个 KV 块，MHC pre 图捕获申请 
 按原 Foundry 角色的追加开锁方式复测后，第二备机无进程快照仍有多个逻辑设备占用大量 HBM。SGLang 在模型创建阶段申请 564 MiB 退出，DeepInfer 以 `aclInit` 507899 退出，均未到正式负载。长模型整机入口增加 16 路 HBM 快照检查。主节点资源等待到期时可接续同机正式队列。[显存与失败回执](sglang-deepinfer-peer-hbm-preflight.json) [队列接续](queue_sglang_formal_after_resource_wait.sh)
 
 已完成的 256K 诊断日志可核对四个 DP 各 256 个 8192-token Prefill 块，共 8388608 个新 token。按 4 条运行中的请求分组，最后一轮已记录的 Prefill 前后，日志中的草稿接受长度中位数为 4.19 与 4.575，吞吐中位数为 179.05 与 289.44 token/s。这些周期样本用于选取后续观测点，正式吞吐和设备归因仍由同机数据验证。[日志回执](sglang-a3-fusion-256k-prefill-pressure.json) [复算入口](analyze_sglang_prefill_pressure.py)
+
+DeepInfer 96.4% 接续队列以主节点 SGLang 正式尝试的终态为前置。备用节点编译 xLLM 时，主节点如果已有整机空闲窗口，可以先启动 DeepInfer 图捕获及四档验证。正式执行通过已有整机互斥锁调度。[接续入口](queue_deepinfer_graph_headroom.sh)
