@@ -38,6 +38,8 @@ DeepInfer PR #267 在 Engram 容量探测中需要 NumPy 数组。[类型修复]
 
 DeepInfer 在 98304 下的首请求追踪返回了 16 个 token。从第一轮 rank 0 调度记录到响应写盘约 106.25 秒。前 32 轮全部完成，具体预填充接纳轮次和首 token 时间仍未定位。下一次正式启动前用四条 16-token 冒烟请求覆盖四个 DP，随后运行原 C16 负载，正式计时关闭追踪。[首请求回执](deepinfer-pr267-first-request-trace.json) [四 DP 冒烟入口](deepinfer-serving/verify_dp_smoke.py)
 
+四个并发冒烟请求已在真实服务全部返回 16 个 token，随后开始 32K C16 预热。该实例仍使用 CP4×DP4、EP16 和 98304 的 MoE 接收容量，原生服务诊断与运行边界见回执。[四 DP 冒烟回执](deepinfer-pr267-four-dp-smoke.json)
+
 xLLM 的 Triton 构建门槛使用 Ascend 容器运行时映射一张真实 A3 逻辑设备，209 个测试通过、3 个跳过。主 CMake 目标也编译了同一 `mega_moe.cpp`，因此将兼容开关应用到该文件的两个编译入口。整机加载和四档压测待验证。
 
 xLLM 完成主工程构建后，按 DSpark 四提案启动，16 个 rank 均在加载权重前触发分组 KV 保护条件。固定提交的 V4.1 推测解码路径尚未接入 C1/C2。[运行能力回执](runtime-capability-check.json)
@@ -63,6 +65,8 @@ CANN 9.1 的 `log/log.h` 由 SDK 的 `include/op_common` 提供。首次主构�
 14 GiB 复验初始化目标 KV 池 `[290, 35354, 17677]` 后，在 Engram eager 门控的 FP32 乘积处无法分配 642 MiB。10 GiB 复验的目标池为 `[290, 23724, 11862]`，已完成 8,192-token 预填充预热及三档图预热。实际 HTTP 请求以 11 个 prompt token 返回 16 个 completion token，输出文本非空。四档成绩和最长档并发仍待核对。[16 rank 生成回执](xllm-pr2844-10g-generation.json)
 
 该 10 GiB 实例进入第一个 32K、C16、1024 输出的 AISBench 预热后，rank 12–15 都在 `dispatch_ffn_combine` 处无法分配 2.83 GiB，计分退出 1。下一轮使用 8 GiB 的 KV 上限，保留相同模型、四提案、预填充分块与测量并发。正式吞吐和最长档容量仍待验证。[诊断记录](xllm-pr2844-mc2-headroom.json)
+
+8 GiB 实例通过短请求验证。首次计分入口误读前一轮冒烟标记，在发现既有计分目录后退出。修正为检查活动容器身份后，仅恢复计分进程，保留原实例。该实例随后发起实际 32K C16 预热，在 Engram FP32 平方归约处无法分配 1.25 GiB。下一轮使用 6 GiB KV 上限，仍需验证最长档的实际接纳容量。[计分实例核对脚本](wait_xllm_benchmark_run.sh)
 
 整机启动前，[设备认领助手](acquire_910c_node.sh) 沿用已有 16 个逻辑设备锁和设备空闲检查。遇到锁竞争或设备仍有进程时释放本轮锁并限时复查。已单独验证成功持锁和两类竞争回退，真机启动由原队列接续。
 
