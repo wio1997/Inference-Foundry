@@ -10,7 +10,9 @@
 
 官方 A3 开发标签 `quay.io/xllm-ai/xllm:latest-a3-arm64` 在 2026-12-06 核对时指向新摘要 `sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22`。该镜像为 Linux ARM64、CANN 9.3.0，源码包含 V4.1 Flash 基础适配。W8A8/DSpark PR #2844 和 Ascend 算子打包 PR #2960 仍未合入，新摘要的 910C 整模运行待验证。下文进行中的 CANN 9.3 原生构建固定在 2026-12-04 镜像。已取得的正式数字对应上表 CANN 9.1.0 开发镜像、固定 PR #2844 源码和本项目适配。[新摘要回执](xllm-a3-official-image-tag-refresh-20261206.json) [原镜像回执](xllm-a3-official-image-registry.json)
 
-备用 910C 的 16 个逻辑设备已通过主备锁与空闲 HBM 检查，已导入固定镜像并复核同一引擎和模型索引引用的 142 个分片。首次启动保留四提案，16 个 rank 的 `Options::validate` 均在分组 KV 的推测解码检查退出。第二次仅在短生成入口关闭草稿，已进入分布式 worker 启动。正式压测沿用原四提案条件，生成与四档成绩待验证。 [真实启动回执](xllm-a3-current-real-launch-receipt.json) · [镜像与引擎中继](stage_xllm_a3_current_smoke_peer.sh) · [验证入口](run_xllm_cann93_bench.sh)
+备用 910C 的 16 个逻辑设备已通过主备锁与空闲 HBM 检查，已导入固定镜像并复核同一引擎和模型索引引用的 142 个分片。首次启动保留四提案，16 个 rank 的 `Options::validate` 均在分组 KV 的推测解码检查退出。第二次仅在短生成入口关闭草稿，16 个 rank 进入权重加载后因缺少 Engram tokenizer 哈希文件退出。正式压测沿用原四提案条件，生成与四档成绩待验证。 [首次启动回执](xllm-a3-current-real-launch-receipt.json) · [镜像与引擎中继](stage_xllm_a3_current_smoke_peer.sh) · [验证入口](run_xllm_cann93_bench.sh)
+
+Engram 哈希文件由当前引擎的 `build_engram_hash_state` 在 CPU 容器生成。串行 tokenizer 路径已输出 129280→99092 的 token 映射和 2×4 乘数，权重目录以只读方式挂载。诊断入口用 `TASK18_XLLM_ENGRAM_HASH_STATE` 指定任务目录内的文件，模型视图核对 config、tokenizer 和生成文件摘要再建立链接。更换 tokenizer 的 CPU 夹具已验证拒绝行为。已用该修复重新启动实机短生成，响应仍待核对。 [生成和诊断回执](xllm-a3-current-engram-hash-state-receipt.json) · [生成脚本](prepare_xllm_engram_hash_state.py) · [模型视图](prepare_xllm_context.py)
 
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 

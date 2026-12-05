@@ -13,6 +13,11 @@ local_smoke_stage=${TASK18_XLLM_LOCAL_SMOKE_STAGE:-}
 [[ -z "$local_smoke_stage" || "$runtime_profile" == current ]]
 smoke_no_draft=${TASK18_XLLM_SMOKE_NO_DRAFT:-0}
 [[ "$smoke_no_draft" == 0 || ( "$smoke_no_draft" == 1 && -n "$local_smoke_stage" ) ]]
+engram_hash_state=${TASK18_XLLM_ENGRAM_HASH_STATE:-}
+if [[ -n "$engram_hash_state" ]]; then
+  engram_hash_state=$(realpath -- "$engram_hash_state")
+  [[ "$runtime_profile" == current && "$engram_hash_state" == "$root/"* && -s "$engram_hash_state" ]]
+fi
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
   if [[ "$runtime_profile" == current ]]; then
@@ -143,6 +148,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -v "$root:$root:ro" -v "$run:$run" -v "$model:/model:ro" -w "$candidate" \
   -e "XLLM_PACKAGE_DIR=$package" -e "XLLM_TASK_ROOT=$root" -e "XLLM_RUN_DIR=$run" -e "XLLM_RUNTIME_PROFILE=$runtime_profile" \
   -e "XLLM_SMOKE_NO_DRAFT=$smoke_no_draft" \
+  -e "XLLM_ENGRAM_HASH_STATE=$engram_hash_state" \
   -e XLLM_MAX_CACHE_SIZE=6442450944 -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
   -e XLLM_API_ADMISSION_LIMIT=32 "${legacy_env[@]}" \
   -e PYTHONDONTWRITEBYTECODE=1 --entrypoint /bin/bash "$image" -lc '

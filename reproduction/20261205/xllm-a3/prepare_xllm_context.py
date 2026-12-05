@@ -1,5 +1,7 @@
 """Bind the Foundry context limit while preserving the shared model files."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -12,12 +14,24 @@ DSPARK_ROOT_FIELDS = ('dspark_noise_token_id', 'dspark_target_layer_ids')
 
 
 def prepare(checkpoint: Path, model_view: Path, expected_sha: str = ORIGINAL_CONFIG_SHA256,
-            runtime_profile: str = 'pr2844') -> None:
+            runtime_profile: str = 'pr2844', engram_hash_state: Path | None = None) -> None:
     checkpoint = checkpoint.resolve(strict=True)
     original = (checkpoint / 'config.json').read_bytes()
     original_sha = hashlib.sha256(original).hexdigest()
     if original_sha != expected_sha:
         raise ValueError('Unexpected checkpoint config.json SHA-256')
+    sidecar_name = 'engram_hash_state.bin'
+    sidecar_sha = None
+    if engram_hash_state is not None:
+        if runtime_profile != 'current' or engram_hash_state.name != sidecar_name:
+            raise ValueError('The generated Engram sidecar is for the current xLLM model view')
+        engram_hash_state = engram_hash_state.resolve(strict=True)
+        sidecar_receipt = json.loads(engram_hash_state.with_suffix('.json').read_bytes())
+        sidecar_sha = hashlib.sha256(engram_hash_state.read_bytes()).hexdigest()
+        tokenizer_sha = hashlib.sha256((checkpoint / 'tokenizer.json').read_bytes()).hexdigest()
+        if (sidecar_receipt['checkpoint_config_sha256'], sidecar_receipt['tokenizer_sha256'],
+                sidecar_receipt['sidecar_sha256']) != (original_sha, tokenizer_sha, sidecar_sha):
+            raise ValueError('Engram sidecar receipt differs from the sidecar or model inputs')
 
     config = json.loads(original)
     text_config = config['text_config']
@@ -33,8 +47,10 @@ def prepare(checkpoint: Path, model_view: Path, expected_sha: str = ORIGINAL_CON
 
     model_view.mkdir()
     for source in checkpoint.iterdir():
-        if source.name != 'config.json':
+        if source.name != 'config.json' and (engram_hash_state is None or source.name != sidecar_name):
             (model_view / source.name).symlink_to(source, target_is_directory=source.is_dir())
+    if engram_hash_state is not None:
+        (model_view / sidecar_name).symlink_to(engram_hash_state)
     (model_view / 'config.json').write_bytes(adjusted)
     receipt = {
         'field': 'text_config.max_position_embeddings',
@@ -45,6 +61,8 @@ def prepare(checkpoint: Path, model_view: Path, expected_sha: str = ORIGINAL_CON
     }
     if runtime_profile == 'current':
         receipt['dspark_root_fields'] = {field: config[field] for field in DSPARK_ROOT_FIELDS}
+    if sidecar_sha is not None:
+        receipt['engram_hash_state_sha256'] = sidecar_sha
     (model_view.parent / 'context-override.json').write_text(json.dumps(receipt, indent=2) + '\n')
 
 
@@ -53,5 +71,7 @@ if __name__ == '__main__':
     parser.add_argument('checkpoint', type=Path)
     parser.add_argument('model_view', type=Path)
     parser.add_argument('--runtime-profile', choices=('pr2844', 'current'), default='pr2844')
+    parser.add_argument('--engram-hash-state', type=Path)
     args = parser.parse_args()
-    prepare(args.checkpoint, args.model_view, runtime_profile=args.runtime_profile)
+    prepare(args.checkpoint, args.model_view, runtime_profile=args.runtime_profile,
+            engram_hash_state=args.engram_hash_state)

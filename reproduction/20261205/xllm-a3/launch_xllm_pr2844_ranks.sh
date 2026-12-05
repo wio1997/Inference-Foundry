@@ -45,7 +45,11 @@ export ASCEND_PROCESS_LOG_PATH="$XLLM_RUN_DIR/ascend-logs"
 mkdir -p "$TRITON_CACHE_DIR" "$ASCEND_PROCESS_LOG_PATH"
 
 model="$XLLM_RUN_DIR/model-context"
-python3 "$XLLM_TASK_ROOT/prepare_xllm_context.py" /model "$model" --runtime-profile "$profile"
+context_args=(--runtime-profile "$profile")
+if [[ -n "${XLLM_ENGRAM_HASH_STATE:-}" ]]; then
+  context_args+=(--engram-hash-state "$XLLM_ENGRAM_HASH_STATE")
+fi
+python3 "$XLLM_TASK_ROOT/prepare_xllm_context.py" /model "$model" "${context_args[@]}"
 model_id=Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8
 admission_limit=${XLLM_API_ADMISSION_LIMIT:-16}
 if [[ ! "$admission_limit" =~ ^[1-9][0-9]*$ ]]; then
