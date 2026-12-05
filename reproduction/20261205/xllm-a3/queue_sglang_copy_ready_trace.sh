@@ -29,6 +29,10 @@ case "$variant" in
     export TASK18_SGLANG_DP_SPEC_PREFILL_COORDINATION=1
     export TASK18_SGLANG_DP_ENGRAM_OVERLAY
     TASK18_SGLANG_DP_ENGRAM_OVERLAY=$(cat log/dp-verify-padding-engram.path)
+    if [[ -s log/dp-verify-padding-sparse.path ]]; then
+      export TASK18_SGLANG_DP_SPARSE_OVERLAY
+      TASK18_SGLANG_DP_SPARSE_OVERLAY=$(cat log/dp-verify-padding-sparse.path)
+    fi
     ;;
   *) exit 64 ;;
 esac

@@ -255,6 +255,8 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 新版完整引擎 04:42:33 构建退出 0，固定官方 A3 镜像与源修订的校验均通过。AArch64 引擎为 579937768 字节，包内含 45 个 Triton 二进制。主节点收包核对了传输清单和 1768 个实际文件，并读回一致的引擎摘要。构建节点的无设备断网检查验证了 ELF 动态链接和 `xllm --help`。主节点已完成固定镜像导入，1017 短生成与四档仍待整机。[完整引擎回执](xllm-a3-current-native-package.json)
 
+用正式节点已接收的引擎和固定 A3 镜像核对了实际 16 rank 启动入口的 35 项参数及其值。无设备场景的原生解析拒绝了非法参数，允许的参数已走到下一步 CPU affinity 的 NPU 设备枚举。整机短生成和性能待实测。[实际参数核对](xllm-a3-current-rank-flag-cpu-check.json) · [复核脚本](verify_xllm_current_rank_flags.py)
+
 主节点镜像导入因共享锁等待期满退出 73。持久入口沿用原设备池与 AISBench 锁，在锁冲突时接续，导入错误保留终态。[镜像导入队列](queue_xllm_a3_current_image_import.sh)。后续沿用备用构建节点验证过的物理卡对协调范围，保留两套设备锁与原计分锁。主节点 05:20:43 导入退出 0，Docker ID、ARM64、CANN 9.3.0 和 CPU 张量检查通过。[主节点导入回执](xllm-a3-current-primary-image-import.json)
 
 备用 910C 的 copy-ready 诊断已取得完整设备和双锁并开始加载模型。解析按各 TP rank 的 native step 关联下一批模式、全局 Extend 与上一结果拷贝就绪，分别统计回收等待和下一批的主机调用耗时。两段独立 Prefill 采样在该实际诊断的解析成功后接续。阶段回执只记录诊断运行和准备，正式性能仍用独立的无埋点压测。 [诊断接续回执](sglang-copy-ready-device-followup.json)
@@ -269,7 +271,11 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 同开关状态的两段诊断均完成 32/32，按输入摘要和序号配对后，仅 1 条渲染输出摘要一致。镜像中的文本完成接口逐帧返回增量。实际变动的环境项为采样步骤和追踪 ID，根因仍需核对。DP 候选已按单一开关启动，后续同样的诊断配方将无设备 profiler 地复跑关闭开关的控制组。[设备及输出对照](sglang-256k-prefill-window-pair.json) · [输出配对入口](compare_sglang_diagnostic_wave.py)
 
+关闭 DP 协调和设备 profiler 的控制已按同一 256K/1024 负载完成 32/32。复查实际服务全局 seed 与前两次相同。该控制与每次带采样的基准分别只有 1/32 条渲染字节摘要完全一致。诊断重跑仍沿这一配方单独核对输出和混合轮模式。 [无设备采样控制](sglang-256k-unprofiled-dp-control.json)
+
 DP 协调候选在服务就绪后触发 Engram 尺寸断言。三个五 token 的验证块在混合 DP 轮被填充至 16，旧哈希器把尾部也当作真实 token。修复只在协调标记和填充前计数同时成立时复用现有的尾部屏蔽。固定镜像内的 CPU 夹具通过三种 padding、真实行逐值一致与历史保持检查。关闭开关的未采样控制正在运行；补丁候选随后接续。 [候选失败与修复验证](sglang-dp-coordination-verify-padding.json)
+
+Engram 修复后，协调候选实际推进到低比率稀疏注意力的 token-to-request 映射，再因填充长度导致重复展开失败。现已让真实块维持原请求号、填充尾部沿用 ragged verify 的空槽 0，保留生产者非填充数检查。固定镜像 CPU 重现旧失败并验证三种填充和三种非法形状。两份补丁仅在当前重跑中挂载。 [稀疏注意力修复回执](sglang-dp-sparse-verify-padding.json)
 
 第 1 个 8192-token Prefill chunk 已实测，目标 TP4 在 native step 381。按成员、主机发射、设备 flow 和 CSV 身份核验到 5341 个设备活动，去除重叠后的总覆盖为 623.323 ms。精确同名活动以 DispatchFFNCombine 和 SparseFlashMla 的覆盖较大，分别为 98.497 ms 和 68.410 ms。该单 rank 的 profiler 停止本身耗时约 519 ms，不能直接用带 profiler 的请求衡量端到端收益。整个诊断通过原 32/32 条请求并验证了 32 份输出摘要。第 32 个 chunk 已接续。 [首段设备实测与原件摘要](sglang-256k-first-prefill-device-window.json) · [区间复算](summarize_sglang_prefill_device_coverage.py)
 
