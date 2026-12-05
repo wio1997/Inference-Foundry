@@ -18,13 +18,15 @@
 
 先对照 SGLang、xLLM 和 DeepInfer 的单机混部 TTFT、TPOT 和输出 TPS。每档冻结三框架同口径输出 TPS 的最大值，融合版 SGLang 的目标为该值的 1.5 倍。以请求时间线核对收益来自排队、Prefill、Decode 或多个阶段。保留 vLLM 单机与 1P1D 的原配方复跑。已独立核对的历史吞吐比例见 [Foundry 归档复算](reference-recheck.json)。
 
-DeepInfer 选择 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。该 PR 的硬件回执为 12 个逻辑设备、短上下文，采用原生 C++ 调度。CANN 9.2 容器中的 host extension 已编译并通过导入检查。[单机 HTTP 接入候选](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。其 [HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 来自同一项目历史公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 使用的生成长度参数。接入候选已检查语法和请求字段，16 逻辑设备上的整模运行待验证。该分支当前按 CP4 × DP4 设置单机注意力组，不能视为 TP4 的相同切分，MTP 与 ACLGraph 所需的路径仍待适配。
+DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
+
+DeepInfer 的 [PR #285](https://github.com/deepseek-ai/DeepInfer/pull/285) 已在 910C 报告主模型图、草稿图和推测解码验证，公开数据覆盖 W4A8、CP16、DP1 和两条长上下文请求。固定源码还有 ModelSlim W8A8 读取与 MoE 路径，任务权重的三个草稿层、置信度头和 Markov 权重均在索引中。本任务已经用 CANN 9.2.0 ARM64 镜像编译并导入该分支宿主扩展，三个关键依赖补丁通过固定版本的适用性检查。设备运行仍需与已记录环境配套的 CANN 9.2.1、MC2 Python 和 packed SMLA/QLI 扩展，以及 W8A8 整模校验。DP 分配、EOS 控制和流式计时需在计分前核对。[910C 图与 W8A8 适配回执](deepinfer-pr285-a3-compatibility.json)
 
 该 xLLM CANN 9.1 镜像内为 torch `2.10.0+cpu`、torch-npu `2.10.0.post4+git5dd8ef3`、triton-ascend `3.2.2`。[构建兼容补丁](cann91-megamoe-build.patch) 在 `XLLM_DISABLE_CANN93_MEGA_MOE=1` 时屏蔽当前 TorchNPU 缺失接口的 MegaMoE 选项。对照配置的 fused MC2 为独立选项，运行效果仍待验证。
 
 ## 本轮真机与构建边界
 
-DeepInfer 的 16 个逻辑设备读完 1017 W8A8 权重后，Engram 容量探测将列表传给要求 NumPy 数组的编码器。[类型修复](deepinfer-serving/engram-cache-profile.patch) 后，单设备探针在 270336 上下文长度构造了 4 条序列和含 padding 的 2161 个块。串行读取的一次尝试加载了 16 rank 权重并初始化 KV，首次生成在推理张量变更时失败。服务入口改用 `torch.inference_mode()` 后，重试在读权重时有一个 rank 收到 SIGSEGV。生成和性能待验证。
+DeepInfer PR #267 在 Engram 容量探测中需要 NumPy 数组。[类型修复](deepinfer-serving/engram-cache-profile.patch) 后，单设备探针在 270336 上下文长度构造了 4 条序列和含 padding 的 2161 个块。服务入口改用 `torch.inference_mode()`，并延后诊断堆栈抓取后，16 rank 整模生成完成。随后 32K 预热的一个 Prefill 批次中，单 EP rank 接收 66756 个路由项，超过默认 65536，服务退出。98304 容量的单变量复验已排队。
 
 xLLM 的 Triton 构建门槛使用 Ascend 容器运行时映射一张真实 A3 逻辑设备，209 个测试通过、3 个跳过。主 CMake 目标也编译了同一 `mega_moe.cpp`，因此将兼容开关应用到该文件的两个编译入口。整机加载和四档压测待验证。
 
