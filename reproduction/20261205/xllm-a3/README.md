@@ -36,6 +36,8 @@ xLLM 读取权重配置中的上下文上限。候选将原始配置的 `text_co
 
 固定源码归档需要补齐构建入口读取的 Git commit、tree 和子模块身份。[Git 元数据恢复脚本](restore_vendor_git.sh) 使用固定提交元数据，从已验证的归档恢复 Git blob 并复核提交。脚本引用同一任务目录内的 `source-tree`、`xllm-dsv41-pr2844/source`、`source-ready` 和 [子模块固定清单](submodules.tsv)，[Git blob 恢复工具](fill_archive_git_objects.py) 与脚本同目录。在 910C 主机上核对了根项目 4009、xLLM Ops 1709、FLA 1616 个 blob，复用原 Git 对象补齐其余必需子模块。实际构建对 [CATLASS 构建检查](catlass-optional-sources.patch) 做了窄范围适配，使两个使用相同固定提交的 include 副本共享测试和 DSL 子模块例外。
 
+TileLang 在 910C 上生成了 13 组 manifest，核对到 1347 个非空编译对象。两组推测解码验证相关 manifest 均包含宽度 5 的编译对象。该回执覆盖提前编译阶段，服务端实效由后续整机生成和压测验证。[TileLang 阶段回执](xllm-pr2844-tilelang-receipt.json)
+
 SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。
 
 ## SGLang 单机四档复跑
@@ -52,3 +54,5 @@ Ascend 910C 单机 16 个逻辑设备，Eco-Tech 1017 W8A8，C16，每档 16 条
 四档正式路由均为各 DP 首批 4 条、全程 8 条。轮内空位改派分别为 2、2、1、0 次。256K 的 322.85 秒墙时中，258.31 秒同时存在等待首 token 的请求和正在输出的请求，最后一个首 token 到批次结束为 29.78 秒。这些为客户端时间窗和路由回执。[正式路由审计](sglang-20261205-formal-routing.json)
 
 xLLM 压测入口取 `/vars` 的阶段前后计数差，检查实际接纳的 prompt token 合计和前缀缓存命中增量。草稿、验证和调度计数以 rank 0 进程为观测边界。该路径已验证解析、显示舍入和冷态判定，待 xLLM 真机服务使用。[压测入口](run_xllm_aisbench.py)
+
+原对照的 vLLM A3 镜像已核对 arm64 manifest 和 Foundry 记录的 Docker config ID。原配方复跑使用 [固定镜像回执](vllm032rc1-a3-oci-manifest.json) 中的 arm64 摘要，18 层的注册表压缩总量为 9.53 GB。镜像拉取排在同节点当前构建和计分之后。
