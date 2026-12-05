@@ -76,8 +76,15 @@ common=(
   --enable_schedule_overlap=true --enable_graph=true --enable_mix_batch=false
   --enable_prefill_piecewise_graph=false --enable_engram_host_offload=true
   --npu_kernel_backend=TORCH --enable_flashcomm1=true --enable_fused_mc2=1
-  --speculative_algorithm=dspark "--draft_model=$model" --num_speculative_tokens=4
 )
+case "${XLLM_SMOKE_NO_DRAFT:-0}" in
+  0) common+=(--speculative_algorithm=dspark "--draft_model=$model" --num_speculative_tokens=4) ;;
+  1)
+    [[ "$profile" == current ]]
+    common+=(--num_speculative_tokens=0)
+    ;;
+  *) exit 64 ;;
+esac
 if [[ "$profile" == current ]]; then
   current=()
   for flag in "${common[@]}"; do

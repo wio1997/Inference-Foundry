@@ -1,6 +1,6 @@
 # xLLM A3 DeepSeek-V4.1-Flash-1017 准备记录
 
-已核对 A3 镜像、源码版本和 Eco-Tech 1017 W8A8 权重控制文件。当前 xLLM 适配版已有 32K 和 64K 正式成绩，128K 仍在定位显存问题。
+已核对 A3 镜像、源码版本和 Eco-Tech 1017 W8A8 权重控制文件。新版 xLLM 已在 910C 上启动，16 个 rank 均因 V4.1 的分组 KV 限制拒绝四提案 DSpark。下文的计分记录注明实际使用的镜像和源码。
 
 | 项目 | 核对结果 |
 | --- | --- |
@@ -9,6 +9,8 @@
 | 权重 | `Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8`，六份控制文件符合 [单机指纹](../../20261128/model-control-hashes.json)，索引引用的 142 份分片在位。核对范围见 [准备快照](preflight.json)。 |
 
 官方 A3 开发标签 `quay.io/xllm-ai/xllm:latest-a3-arm64` 在 2026-12-06 核对时指向新摘要 `sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22`。该镜像为 Linux ARM64、CANN 9.3.0，源码包含 V4.1 Flash 基础适配。W8A8/DSpark PR #2844 和 Ascend 算子打包 PR #2960 仍未合入，新摘要的 910C 整模运行待验证。下文进行中的 CANN 9.3 原生构建固定在 2026-12-04 镜像。已取得的正式数字对应上表 CANN 9.1.0 开发镜像、固定 PR #2844 源码和本项目适配。[新摘要回执](xllm-a3-official-image-tag-refresh-20261206.json) [原镜像回执](xllm-a3-official-image-registry.json)
+
+备用 910C 的 16 个逻辑设备已通过主备锁与空闲 HBM 检查，已导入固定镜像并复核同一引擎和模型索引引用的 142 个分片。首次启动保留四提案，16 个 rank 的 `Options::validate` 均在分组 KV 的推测解码检查退出。第二次仅在短生成入口关闭草稿，已进入分布式 worker 启动。正式压测沿用原四提案条件，生成与四档成绩待验证。 [真实启动回执](xllm-a3-current-real-launch-receipt.json) · [镜像与引擎中继](stage_xllm_a3_current_smoke_peer.sh) · [验证入口](run_xllm_cann93_bench.sh)
 
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
@@ -274,6 +276,10 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 用已绑定原始 CSV 行的设备轨迹复算 256K/1024、C16 的首段与第 32 段 Prefill。首段和第 32 段各执行 3 次直接索引、1 次候选生成和 4 次候选复用，设备区间分别为 0.977 / 38.466 ms、0.628 / 30.450 ms 和 3.013 / 97.715 ms。第 32 段的复用占该段 QLI 区间 58.6%，占采样 rank 的设备活动并集 11.7%。[逐次计时与 CANN 指标](sglang-256k-qli-candidate-modes.json) · [复算脚本](summarize_sglang_qli_candidate_modes.py)
 
 第 32 段中，候选生成与单次复用的 CANN `aic_mac_time` 分别为 10.524 ms 和 10.542–10.544 ms。已核对的社区 arch22 实现先读取矩阵计算结果与 K scale，再在向量阶段施加候选掩码。下一步在相同输入和候选块下对照评分前筛块，观察矩阵计算与算子耗时能否下降。保持 2048 个本地 query row，逐值核对 TopK 索引及长度，并覆盖候选不足时的原有补位规则。实际读页、可跳过比例和端到端收益均待验证。
+
+用逻辑设备、stream、task ID、设备起点和时长把这 16 次调用关联到 CANN 原始任务表。两轮都命中同一个编译符号，启动记录优先挂载的算子文件 SHA-256 与已归档的直接生成候选掩码版本一致。该补丁已经覆盖这两段测量。新增的诊断入口在最后一段只采样每个 attention TP 组的首个 rank，统计候选覆盖的 key 和 4×2048 评分块，保留有效候选不足 512 的计数。CPU 夹具覆盖重复块、padding、因果尾块和跨组边界。真实模型的占用率仍待采集，采样会发生设备到主机拷贝。 [运行符号绑定](sglang-256k-qli-native-identity.json) · [复算入口](verify_sglang_qli_native_identity.py) · [采样代码](sglang_qli_candidate_work.py) · [可选挂载补丁](sglang-qli-candidate-work.patch)
+
+采样时将补丁应用到固定运行时的 `qli_local_preparation.py` 副本，将采样模块放入现有 `trace-tools`，用 `TASK18_SGLANG_QLI_WORK_OVERLAY` 传入该副本，运行 262144 输入的 `isolated` 诊断。采样入口单独产出 `events/qli-work`，本次 CPU 夹具已核对开关与挂载。 [诊断入口](run_sglang_mixed_trace.sh)
 
 同开关状态的两段诊断均完成 32/32，按输入摘要和序号配对后，仅 1 条渲染输出摘要一致。镜像中的文本完成接口逐帧返回增量。实际变动的环境项为采样步骤和追踪 ID，根因仍需核对。DP 候选已按单一开关启动，后续同样的诊断配方将无设备 profiler 地复跑关闭开关的控制组。[设备及输出对照](sglang-256k-prefill-window-pair.json) · [输出配对入口](compare_sglang_diagnostic_wave.py)
 

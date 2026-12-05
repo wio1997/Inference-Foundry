@@ -12,12 +12,14 @@ profile_step=${TASK18_SGLANG_PREFILL_PROFILE_STEP:-}
 dp_coordination=${TASK18_SGLANG_DP_SPEC_PREFILL_COORDINATION:-}
 dp_engram_overlay=${TASK18_SGLANG_DP_ENGRAM_OVERLAY:-}
 dp_sparse_overlay=${TASK18_SGLANG_DP_SPARSE_OVERLAY:-}
+qli_work_overlay=${TASK18_SGLANG_QLI_WORK_OVERLAY:-}
 device_wait=${TASK18_SGLANG_TRACE_DEVICE_WAIT_SECONDS:-2700}
 [[ "$input_tokens" == 131072 || "$input_tokens" == 262144 ]]
 [[ "$mode" == after-formal || "$mode" == isolated ]]
 [[ -z "$dp_coordination" || "$dp_coordination" == 0 || "$dp_coordination" == 1 ]]
 [[ -z "$dp_engram_overlay" || ( "$dp_coordination" == 1 && -s "$dp_engram_overlay" ) ]]
 [[ -z "$dp_sparse_overlay" || ( "$dp_coordination" == 1 && -s "$dp_sparse_overlay" ) ]]
+[[ -z "$qli_work_overlay" || ( "$mode" == isolated && "$input_tokens" == 262144 && -z "$profile_step" && -s "$qli_work_overlay" && -s "$tools/sglang_qli_candidate_work.py" ) ]]
 parent="$root/sglang-diagnostic-inputs"
 [[ "$runtime" == "$parent/two-donor-runtime."* ]]
 if [[ "$tools" == "$parent/prefill-device-tools."* ]]; then
@@ -57,7 +59,7 @@ source "$root/acquire_910c_node.sh"
 TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" "$device_wait"
 [[ -z $(ss -Hl 'sport = :18167') ]]
 
-python3 - "$runtime" "$tools" "$out" "$name" "$rid" "$image" "$profile_step" "$dp_coordination" "$dp_engram_overlay" "$dp_sparse_overlay" <<'PY'
+python3 - "$runtime" "$tools" "$out" "$name" "$rid" "$image" "$profile_step" "$dp_coordination" "$dp_engram_overlay" "$dp_sparse_overlay" "$qli_work_overlay" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -66,7 +68,7 @@ import shutil
 import sys
 
 runtime, tools, out = map(Path, sys.argv[1:4])
-name, rid, image, profile_step, dp_coordination, dp_engram_overlay, dp_sparse_overlay = sys.argv[4:]
+name, rid, image, profile_step, dp_coordination, dp_engram_overlay, dp_sparse_overlay, qli_work_overlay = sys.argv[4:]
 required = '1855767c1c11cf866a602a9241016f9952f059e1bada0f5f7d9de4d911018990'
 assert hashlib.sha256((runtime / 'completion_overlays/scheduler.py').read_bytes()).hexdigest() == required
 argv = json.loads((runtime / 'fusion-launch-argv.json').read_bytes())
@@ -143,6 +145,16 @@ if dp_sparse_overlay:
     else:
         argv[entry:entry] = ['-v', str(overlay) + destination]
     (out / 'dp-sparse-overlay.sha256').write_text(hashlib.sha256(overlay.read_bytes()).hexdigest() + '\n')
+if qli_work_overlay:
+    overlay = Path(qli_work_overlay).resolve(strict=True)
+    helper = tools / 'sglang_qli_candidate_work.py'
+    (out / 'events/qli-work').mkdir()
+    argv[entry:entry] = [
+        '-v', f'{overlay}:/task/combined_qli/qli_local_preparation.py:ro',
+        '-e', 'SGLANG_QLI_WORK_CAPTURE_DIR=/request-trace-events/qli-work',
+    ]
+    (out / 'qli-work-overlay.sha256').write_text(hashlib.sha256(overlay.read_bytes()).hexdigest() + '\n')
+    (out / 'qli-work-helper.sha256').write_text(hashlib.sha256(helper.read_bytes()).hexdigest() + '\n')
 argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']
 (out / 'launch.sh').write_text(shlex.join(argv) + '\n')
 PY

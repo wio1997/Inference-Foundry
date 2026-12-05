@@ -11,6 +11,8 @@ runtime_profile=${XLLM_RUNTIME_PROFILE:-pr2844}
 [[ "$runtime_profile" == pr2844 || "$runtime_profile" == current ]]
 local_smoke_stage=${TASK18_XLLM_LOCAL_SMOKE_STAGE:-}
 [[ -z "$local_smoke_stage" || "$runtime_profile" == current ]]
+smoke_no_draft=${TASK18_XLLM_SMOKE_NO_DRAFT:-0}
+[[ "$smoke_no_draft" == 0 || ( "$smoke_no_draft" == 1 && -n "$local_smoke_stage" ) ]]
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
   if [[ "$runtime_profile" == current ]]; then
@@ -45,13 +47,22 @@ legacy_env=()
 if [[ -n "$local_smoke_stage" ]]; then
   staged=$(realpath -- "$local_smoke_stage")
   [[ "$staged" == "$root" ]]
-  [[ $(cat "$staged/current-native-build.exit") == 0 && $(cat "$staged/current-runtime-cpu.exit") == 0 ]]
-  candidate="$staged/source-input/source"
-  [[ $(git -C "$candidate" rev-parse HEAD) == 2437a395e2840fe7bed127babf34f5817d3fe5d6 ]]
-  package=$(realpath -- "$(cat "$staged/source-input/package-ready.txt")")
-  [[ "$package" == "$candidate/build/lib.linux-aarch64-"* ]]
-  sha256sum -c "$staged/source-input/current-build.sha256"
   image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
+  if [[ -s "$staged/log/relay-verified.txt" ]]; then
+    received="$staged/runtime-pkg"
+    [[ $(cat "$staged/image/image-ready.txt") == "$image" && $(cat "$received/image-id.txt") == "$image" ]]
+    [[ $(cat "$received/source-head.txt") == 2437a395e2840fe7bed127babf34f5817d3fe5d6 ]]
+    package="$received/package"
+    (cd "$package" && sha256sum -c --quiet "$received/package-files.sha256")
+    candidate="$package"
+  else
+    [[ $(cat "$staged/current-native-build.exit") == 0 && $(cat "$staged/current-runtime-cpu.exit") == 0 ]]
+    candidate="$staged/source-input/source"
+    [[ $(git -C "$candidate" rev-parse HEAD) == 2437a395e2840fe7bed127babf34f5817d3fe5d6 ]]
+    package=$(realpath -- "$(cat "$staged/source-input/package-ready.txt")")
+    [[ "$package" == "$candidate/build/lib.linux-aarch64-"* ]]
+    sha256sum -c "$staged/source-input/current-build.sha256"
+  fi
 elif [[ "$runtime_profile" == current ]]; then
   registry="$root/reference-images/xllm-official-a3-current"
   image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
@@ -131,6 +142,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -v /usr/local/dcmi:/usr/local/dcmi:ro -v /etc/ascend_install.info:/etc/ascend_install.info:ro \
   -v "$root:$root:ro" -v "$run:$run" -v "$model:/model:ro" -w "$candidate" \
   -e "XLLM_PACKAGE_DIR=$package" -e "XLLM_TASK_ROOT=$root" -e "XLLM_RUN_DIR=$run" -e "XLLM_RUNTIME_PROFILE=$runtime_profile" \
+  -e "XLLM_SMOKE_NO_DRAFT=$smoke_no_draft" \
   -e XLLM_MAX_CACHE_SIZE=6442450944 -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
   -e XLLM_API_ADMISSION_LIMIT=32 "${legacy_env[@]}" \
   -e PYTHONDONTWRITEBYTECODE=1 --entrypoint /bin/bash "$image" -lc '
