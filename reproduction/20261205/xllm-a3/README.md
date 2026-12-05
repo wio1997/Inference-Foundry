@@ -138,3 +138,7 @@ xLLM 压测入口取 `/vars?console=1` 的阶段前后计数差，检查实际�
 512 行 MC2 复验通过了 128K/C16 预热。正式运行在 Engram `_apply_gate` 出现显存分配失败，rank 12 申请 322 MiB 时记录 229.66 MiB 可用，计分退出 1，服务回收退出 0。本轮 128K 无合格成绩，256K 尚未启动。[复验回执](xllm-pr2844-128k-mc2-512-trial.json)
 
 vLLM 参考镜像通过 Docker 导入并回读固定 ARM64 镜像 ID。原配方的控制文件核对因宿主 Python 3.9 缺少 `hashlib.file_digest` 提前退出。在启动包装器补上等价的分块 SHA-256 后，原配方已通过冻结文件和模型指纹检查并生成启动命令。设备复跑已排队。[vLLM 单机启动包装器](run_vllm_reference_single.sh)
+
+xLLM 的 128K 失败栈落在 Engram BF16 key 转 FP32。按实际四路、5120 宽计算，把 eager 分块从 4096 行降到 512 行，单次该张量理论大小从 320 MiB 降为 40 MiB。CPU 原方法和分块方法通过 66 个逐元素相等检查，其中实际宽度覆盖 512、513 和 1025 行及有无 mask。保持 MC2 512 行、6 GiB KV、C16 和 1024 输出的设备复验正在排队。[数值与配置回执](xllm-pr2844-engram-gate-512-receipt.json)
+
+DeepInfer 的宿主扩展和已应用 A3 延迟加载补丁的 FlashMLA 在 CANN 9.2.1 ARM64 镜像通过 CPU 导入。首个算子安装包已构建，完整 A3 算子包和对应 Python binding 正按前序计分退出条件排队。单机入口将核对配套产物哈希，并使用 CP4 × DP4、EP16、四提案、目标和草稿图继续验证。[宿主回执](deepinfer-pr285-cann921-host-import.json) [单机入口](run_deepinfer_pr285_single.sh)

@@ -89,7 +89,7 @@ def docker_inspect(container: str) -> dict:
 def verify_service(container_id: str, out: Path, tag: str) -> None:
     server = docker_inspect(container_id)
     if not server['State']['Running'] or server['Config']['Labels'].get('task') != 'TASK-18':
-        raise RuntimeError('The task-owned xLLM service has exited or been replaced')
+        raise RuntimeError('The task-owned inference service has exited or been replaced')
     sample = subprocess.check_output(['npu-smi', 'info'], text=True, timeout=25)
     own, foreign = set(), set()
     for row in sample.splitlines():
@@ -151,10 +151,13 @@ def main() -> None:
     parser.add_argument('--profiles', type=int, nargs='+', choices=PROFILES, default=PROFILES)
     parser.add_argument('--reference-tools', type=Path, required=True)
     parser.add_argument('--engine', choices=('xllm', 'deepinfer'), default='xllm')
+    parser.add_argument('--deepinfer-revision', choices=('pr267', 'pr285'))
     parser.add_argument('--campaign-seconds', type=int, default=3600)
     args = parser.parse_args()
     if args.campaign_seconds <= 0:
         parser.error('--campaign-seconds must be positive')
+    if args.deepinfer_revision is not None and args.engine != 'deepinfer':
+        parser.error('--deepinfer-revision requires --engine deepinfer')
     sys.path.insert(0, str(args.reference_tools.resolve()))
     from analyze_aisbench_results import analyze
     from steady_activity import COMPILE_LINE
@@ -170,7 +173,11 @@ def main() -> None:
     container_id = (run / 'container.id').read_text().strip()
     out = run / 'aisbench'
     out.mkdir(exist_ok=False)
-    if args.engine == 'deepinfer':
+    if args.deepinfer_revision == 'pr285':
+        (out / 'scope.txt').write_text('PR 285 native DeepInfer, W8A8, CP4×DP4, EP16. '
+                                      'Fixed four proposals and target and draft graphs requested. '
+                                      'See service startup and request receipts for actual dispatch.\n')
+    elif args.engine == 'deepinfer':
         (out / 'scope.txt').write_text('PR 267 native DeepInfer, CP4×DP4, EP16, with MTP and ACLGraph unavailable. '
                                       'Diagnostic data pending equivalent-option validation.\n')
     (out / 'client-tmp').mkdir()
@@ -216,9 +223,12 @@ def main() -> None:
                        '--work-dir', f'/task/out/{tag}']
                 (out / f'{tag}_command.json').write_text(json.dumps(cmd))
                 compiled_before = compile_files(run)
-                rank_logs = list(run.glob('rank-*.log')) if args.engine == 'xllm' else list(
-                    (run / 'torchrun').glob('*/*/*/stderr.log')
-                )
+                if args.deepinfer_revision == 'pr285':
+                    rank_logs = [run / 'engine.log']
+                elif args.engine == 'xllm':
+                    rank_logs = list(run.glob('rank-*.log'))
+                else:
+                    rank_logs = list((run / 'torchrun').glob('*/*/*/stderr.log'))
                 log_offsets = {path: path.stat().st_size for path in rank_logs}
                 counters_before = read_xllm_counters() if args.engine == 'xllm' else {}
                 boundary('before_CLI', phase, length)

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+cd -- "$root"
+model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
+pool=$(realpath -- "${2:?Shared device lock directory is required}")
+work="$root/deepinfer-pr285"
+image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
+[[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
+host_runtime=$(cat "$work/host-runtime-ready.txt")
+flashmla=$(cat "$work/flashmla-runtime-ready.txt")
+provider=$(cat log/active-deepinfer-pr285-provider-binding-build.txt)
+[[ "$host_runtime" == "$work/host-runtime."* && -s "$host_runtime/cpu-import.json" ]]
+[[ "$flashmla" == "$work/flashmla-runtime."* && -s "$flashmla/flash_mla/flash_mla_interface.py" ]]
+[[ "$provider" == "$work/operator-build."* && -s "$provider/provider-abi-registration.json" ]]
+sha256sum -c "$provider/operator-archives.sha256"
+
+out=$(mktemp -d "$work/single-run.XXXXXX")
+printf '%s\n' "$out" >log/active-deepinfer-pr285-single.txt
+source "$root/acquire_910c_node.sh"
+acquire_910c_node "$pool" "$out/npu-before.txt" 2700
+for port in 18538 18640 18641 18642 18643; do
+  [[ -z $(ss -Hl "sport = :$port") ]]
+done
+
+name="task18-deepinfer285-${out##*.}"
+cleanup() {
+  if [[ $(docker inspect --format '{{index .Config.Labels "task18.run"}} {{.Image}}' "$name" 2>/dev/null || true) == "$name $image" ]]; then
+    docker stop --time 45 "$name" >/dev/null 2>&1 || true
+    docker logs "$name" >"$out/docker-final.log" 2>&1 || true
+    docker rm "$name" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+
+docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
+  --runtime ascend --network host --ipc host --memory 1500g --ulimit memlock=-1 \
+  --cap-add IPC_LOCK --security-opt seccomp=unconfined \
+  -e ASCEND_VISIBLE_DEVICES=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 \
+  -e MASTER_ADDR=127.0.0.1 -e MASTER_PORT=18690 -e DEEPINFER_USE_NEXTN_DECODE=4 \
+  -e DEEPINFER_ENABLE_MTP_VARLEN=0 -e VLLM_BATCH_INVARIANT=0 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
+  -e OMP_NUM_THREADS=4 -e OPENBLAS_NUM_THREADS=1 -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
+  -e TRITON_CACHE_DIR=/run-task/triton -e ASCEND_PROCESS_LOG_PATH=/run-task/ascend \
+  -e PYTHONPATH=/provider:/deepinfer-source:/flashmla:/benchmark-adapter \
+  -v "$host_runtime/source:/deepinfer-source:ro" -v "$flashmla:/flashmla:ro" -v "$provider:/provider:ro" \
+  -v "$work/benchmark-adapter:/benchmark-adapter:ro" -v "$out:/run-task" -v "$model:/model:ro" \
+  -w /deepinfer-source --entrypoint /bin/bash "$image" -lc '
+    set -e
+    source /usr/local/Ascend/cann-9.2.1/set_env.sh
+    source /deepinfer-source/deploy/ascend_910c/performance.env
+    vendor=/provider/vllm_ascend/_cann_ops_custom/vendors/custom_transformer
+    torch_npu_lib=$(python3 -c "from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec(\"torch_npu\").origin).parent / \"lib\")")
+    test -r "$torch_npu_lib/libtorch_npu.so"
+    export ASCEND_CUSTOM_OPP_PATH="$vendor${ASCEND_CUSTOM_OPP_PATH:+:$ASCEND_CUSTOM_OPP_PATH}"
+    export LD_LIBRARY_PATH="$vendor/op_api/lib:$torch_npu_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    mkdir -p /run-task/triton /run-task/ascend
+    exec python3 -u /benchmark-adapter/task18_deepinfer_pr285.py --model /model \
+      --ep 16 --cp 4 --max-num-seqs 4 --max-num-batched-tokens 8192 --max-model-len 270336 \
+      --gpu-memory-utilization 0.93
+  ' >"$out/container.id"
+docker logs -f "$name" >"$out/engine.log" 2>&1 &
+
+deadline=$((SECONDS + 4500))
+until curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:18538/v1/models >"$out/models.json.next" 2>/dev/null; do
+  [[ $(docker inspect --format '{{.State.Running}}' "$name") == true && $SECONDS -lt $deadline ]] || exit 76
+  sleep 15
+done
+mv -- "$out/models.json.next" "$out/models.json"
+python3 "$work/benchmark-adapter/verify_dp_smoke.py" http://127.0.0.1:18538/v1/completions "$out/prefill-smoke.json"
+date -Iseconds >"$out/smoke-passed"
+python3 "$root/run_xllm_aisbench.py" --engine deepinfer --deepinfer-revision pr285 \
+  --run "$out" --model "$model" --reference-tools "$root/aisbench-tools" --campaign-seconds 10500
