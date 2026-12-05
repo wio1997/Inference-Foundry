@@ -6,6 +6,14 @@ cd -- "$root"
 model=${1:?Model directory is required}
 expected_run=${2:-}
 deadline=$((SECONDS + 9300))
+campaign_args=()
+if [[ -n "${XLLM_AISBENCH_PROFILES:-}" ]]; then
+  IFS=, read -r -a profiles <<< "$XLLM_AISBENCH_PROFILES"
+  campaign_args+=(--profiles "${profiles[@]}")
+fi
+if [[ -n "${XLLM_AISBENCH_CAMPAIGN_SECONDS:-}" ]]; then
+  campaign_args+=(--campaign-seconds "$XLLM_AISBENCH_CAMPAIGN_SECONDS")
+fi
 
 while (( SECONDS < deadline )); do
   if [[ -s log/xllm-smoke-pr2844.exit ]]; then
@@ -19,7 +27,7 @@ while (( SECONDS < deadline )); do
       status=$(docker inspect --format '{{.State.Running}} {{index .Config.Labels "task18.run"}}' \
         "$(cat "$run/container.id")" 2>/dev/null || true)
       if [[ "$status" == "true task18-xllm-${run##*/}" ]]; then
-        exec python3 run_xllm_aisbench.py --run "$run" --model "$model" --reference-tools "$root/aisbench-tools"
+        exec python3 run_xllm_aisbench.py --run "$run" --model "$model" --reference-tools "$root/aisbench-tools" "${campaign_args[@]}"
       fi
     fi
   fi

@@ -151,7 +151,10 @@ def main() -> None:
     parser.add_argument('--profiles', type=int, nargs='+', choices=PROFILES, default=PROFILES)
     parser.add_argument('--reference-tools', type=Path, required=True)
     parser.add_argument('--engine', choices=('xllm', 'deepinfer'), default='xllm')
+    parser.add_argument('--campaign-seconds', type=int, default=3600)
     args = parser.parse_args()
+    if args.campaign_seconds <= 0:
+        parser.error('--campaign-seconds must be positive')
     sys.path.insert(0, str(args.reference_tools.resolve()))
     from analyze_aisbench_results import analyze
     from steady_activity import COMPILE_LINE
@@ -198,13 +201,13 @@ def main() -> None:
     try:
         with (run / 'benchmark.pid').open('x') as stream:
             print(os.getpid(), file=stream)
-        deadline = time.monotonic() + 3600
+        deadline = time.monotonic() + args.campaign_seconds
         compile_affected = []
         cold_unverified = []
         for length in args.profiles:
             for phase, count in (('warmup', 16), ('formal', 32)):
                 if time.monotonic() >= deadline:
-                    raise TimeoutError('The Foundry-style one-hour campaign window has ended')
+                    raise TimeoutError('The configured campaign window has ended')
                 tag = f'{phase}_{length}'
                 verify_service(container_id, out, f'{tag}_before')
                 cmd = ['docker', 'exec', client, 'timeout', '--signal=TERM', '--kill-after=30', '1200',

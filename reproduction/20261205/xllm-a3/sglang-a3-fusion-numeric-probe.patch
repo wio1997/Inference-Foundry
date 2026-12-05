@@ -1,0 +1,54 @@
+--- a/reproduction/20261116/runtime/continuation_G95_replica_model_fix_20261115/candidate/deepseek_v4.py
++++ b/reproduction/20261116/runtime/continuation_G95_replica_model_fix_20261115/candidate/deepseek_v4.py
+@@ -4429,6 +4429,12 @@
+                     consumer.wait_event(ready)
+                     prefetched_rows.record_stream(consumer)
+                     prefetched_engram = None
++                    if os.environ.get("SGLANG_NPU_FUSION_PROBE_DIR"):
++                        from fusion_numeric_probe import verify_once
++
++                        verify_once("engram", (prefetched_rows,), lambda: (
++                            engram.embed_rows(hash_ids[:, engram.layer_hash_index], forward_batch, cp_extend),
++                        ))
+                 # No local name holds the pre-Engram residual: it would stay alive
+                 # until the next Engram layer.
+                 hidden_states = engram(
+--- a/reproduction/20261116/runtime/continuation_G95_replica_model_fix_20261115/candidate/fuseep_dsv41.py
++++ b/reproduction/20261116/runtime/continuation_G95_replica_model_fix_20261115/candidate/fuseep_dsv41.py
+@@ -146,6 +146,13 @@
+     return capacity
+ 
+ 
++def _prepare_routes(topk_output):
++    ids = topk_output.topk_ids.to(torch.int32)
++    probs = topk_output.topk_weights.to(torch.float32)
++    active = probs.ne(0).any(dim=-1)
++    return torch.where(active.unsqueeze(-1), ids, 0), probs, active
++
++
+ def forward_fuseep_dsv41(layer, hidden_states, topk_output):
+     """Return unscaled routed output at the existing FuseEP boundary.
+ 
+@@ -190,10 +197,7 @@
+     with scratch as reused:
+         # Standard NPU top-k represents padded rows by zero routing weights.
+         if reused is None:
+-            ids = topk_output.topk_ids.to(torch.int32)
+-            probs = topk_output.topk_weights.to(torch.float32)
+-            active = probs.ne(0).any(dim=-1)
+-            ids = torch.where(active.unsqueeze(-1), ids, 0)
++            ids, probs, active = _prepare_routes(topk_output)
+             counts = None
+         else:
+             ids, probs, nonzero, active, counts = reused
+@@ -202,6 +206,10 @@
+             torch.ne(probs, 0, out=nonzero)
+             torch.any(nonzero, dim=-1, out=active)
+             ids.masked_fill_(~active.unsqueeze(-1), 0)
++            if os.environ.get("SGLANG_NPU_FUSION_PROBE_DIR"):
++                from fusion_numeric_probe import verify_once
++
++                verify_once("fuseep", (ids, probs, active), lambda: _prepare_routes(topk_output))
+         if exact:
+             capacity = exact_received_capacity(ids, active, group, layer.num_experts, capacity,
+                                                layer_id=layer.layer_id, global_tokens=global_tokens)

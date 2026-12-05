@@ -1,0 +1,14 @@
+--- a/xllm/python/models/deepseek_v4.py
++++ b/xllm/python/models/deepseek_v4.py
+@@ -1258,7 +1258,10 @@
+     )
+     if limit <= 0:
+         raise ValueError("The HCCL window cannot fit one DispatchFFNCombine input row")
+-    return limit
++    requested = int(os.environ.get("XLLM_MC2_PREFILL_TILE_ROWS", str(limit)))
++    if requested <= 0:
++        raise ValueError("XLLM_MC2_PREFILL_TILE_ROWS must be a positive row count")
++    return min(limit, requested)
+ 
+ 
+ class DeepseekV4MoE(nn.Module):
