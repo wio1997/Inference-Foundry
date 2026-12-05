@@ -8,11 +8,76 @@ import re
 import subprocess
 import sys
 import time
+import urllib.request
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
 CLIENT = 'sha256:05358d58d23f2679c71e48d93797d5d2a28d72eedc7fb4900479c89955465d76'
 PROFILES = (32768, 65536, 131072, 262144)
+PROMPT_COUNTER = 'prefix_cache_prompt_tokens_total'
+HIT_COUNTER = 'prefix_cache_hit_tokens_total'
+XLLM_COUNTERS = (
+    PROMPT_COUNTER,
+    HIT_COUNTER,
+    'scheduling_latency_seconds',
+    'speculative_num_drafts_total',
+    'speculative_num_accepted_tokens_total',
+    'speculative_num_draft_tokens_total',
+    'speculative_execution_latency_seconds_draft',
+    'speculative_execution_latency_seconds_target',
+    'speculative_execution_latency_seconds_validation',
+)
+
+
+def read_xllm_counters() -> dict[str, str]:
+    # The API process admits requests for all DP groups. Worker timing is retained
+    # with the rank-0 process scope, where it may cover only a subset of ranks.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    url = 'http://127.0.0.1:18518/vars/' + ','.join(XLLM_COUNTERS)
+    try:
+        with opener.open(url, timeout=5) as response:
+            lines = response.read().decode().splitlines()
+    except (OSError, UnicodeError):
+        return {}
+
+    readings = {}
+    for line in lines:
+        name, _, raw = line.partition(':')
+        name, raw = name.strip(), raw.strip()
+        if name not in XLLM_COUNTERS:
+            continue
+        try:
+            number = Decimal(raw)
+        except InvalidOperation:
+            continue
+        if number.is_finite() and number >= 0:
+            readings[name] = raw
+    return readings
+
+
+def xllm_counter_evidence(before: dict[str, str], after: dict[str, str], expected_prompt_tokens: int) -> dict:
+    delta = {name: Decimal(after[name]) - Decimal(before[name]) for name in before.keys() & after.keys()}
+    verified_cold = False
+    rounding_allowance = Decimal(0)
+    if PROMPT_COUNTER in delta and HIT_COUNTER in delta:
+        # bRPC may print large double counters in rounded scientific notation.
+        for snapshot in (before, after):
+            exponent = Decimal(snapshot[PROMPT_COUNTER]).as_tuple().exponent
+            if exponent > 0:
+                rounding_allowance += Decimal(10) ** exponent / 2
+        verified_cold = delta[HIT_COUNTER] == 0 and (
+            abs(delta[PROMPT_COUNTER] - expected_prompt_tokens) <= rounding_allowance
+        )
+    return {
+        'scope': 'xLLM rank-0 process counters at the benchmark phase boundaries',
+        'before': before,
+        'after': after,
+        'delta': {name: str(value) for name, value in sorted(delta.items())},
+        'expected_prompt_tokens': expected_prompt_tokens,
+        'prompt_counter_rounding_allowance': str(rounding_allowance),
+        'zero_prefix_hits_with_expected_admissions': verified_cold,
+    }
 
 
 def docker_inspect(container: str) -> dict:
@@ -133,6 +198,7 @@ def main() -> None:
             print(os.getpid(), file=stream)
         deadline = time.monotonic() + 3600
         compile_affected = []
+        cold_unverified = []
         for length in args.profiles:
             for phase, count in (('warmup', 16), ('formal', 32)):
                 if time.monotonic() >= deadline:
@@ -149,11 +215,13 @@ def main() -> None:
                     (run / 'torchrun').glob('*/*/*/stderr.log')
                 )
                 log_offsets = {path: path.stat().st_size for path in rank_logs}
+                counters_before = read_xllm_counters() if args.engine == 'xllm' else {}
                 boundary('before_CLI', phase, length)
                 try:
                     run_phase(cmd, out / f'{tag}_cli.log', min(deadline, time.monotonic() + 1240), container_id, tag)
                 finally:
                     boundary('after_CLI', phase, length)
+                counters_after = read_xllm_counters() if args.engine == 'xllm' else {}
                 verify_service(container_id, out, f'{tag}_after')
                 compiled_after = compile_files(run)
                 detail, = (out / tag).rglob('*_details.jsonl')
@@ -175,13 +243,22 @@ def main() -> None:
                 validation['steady_activity_passed'] = not (markers or validation['changed_compile_artifacts'])
                 if not validation['steady_activity_passed']:
                     compile_affected.append(tag)
+                if args.engine == 'xllm':
+                    evidence = xllm_counter_evidence(counters_before, counters_after, length * count)
+                    validation['xllm_counters'] = evidence
+                    if not evidence['zero_prefix_hits_with_expected_admissions']:
+                        cold_unverified.append(tag)
                 if phase == 'formal':
                     validation['aisbench'] = analyze(out, length)
                 (out / f'{tag}_validated.json').write_text(json.dumps(validation, indent=2) + '\n')
                 status = 'steady activity passed' if validation['steady_activity_passed'] else 'compilation detected'
+                if args.engine == 'xllm':
+                    status += ', cold prefix verified' if tag not in cold_unverified else ', cold prefix unverified'
                 print(f'{tag}: request data and timing passed, {status}', flush=True)
         if compile_affected:
             raise RuntimeError('Phases with compilation excluded from steady-state scoring: ' + ', '.join(compile_affected))
+        if cold_unverified:
+            raise RuntimeError('Phases without verified cold-prefix admissions: ' + ', '.join(cold_unverified))
     finally:
         try:
             if docker_inspect(client)['Config']['Labels'].get('task') == 'TASK-18':

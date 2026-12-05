@@ -32,6 +32,7 @@ common=(
   "--model=$model" "--model_id=$model_id" --model_impl=python
   --host=127.0.0.1 --master_node_addr=127.0.0.1:18600
   --worker_memory_master_node_addr=127.0.0.1:18601
+  --random_seed=827671776
   --nnodes=16 --dp_size=4 --ep_size=16 --cp_size=1 --communication_backend=hccl
   --max_memory_utilization=0.93 --max_tokens_per_batch=32768
   --max_tokens_per_chunk_for_prefill=8192 --max_seqs_per_batch=16 --max_concurrent_requests=16
