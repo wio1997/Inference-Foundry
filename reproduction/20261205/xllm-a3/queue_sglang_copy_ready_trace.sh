@@ -23,6 +23,13 @@ case "$variant" in
     prior=log/single-trace-dp-coordination.exit
     export TASK18_SGLANG_DP_SPEC_PREFILL_COORDINATION=0
     ;;
+  dp-coordination-retry)
+    phase=log/single-trace-dp-coordination-retry
+    prior=log/single-trace-dp-control.exit
+    export TASK18_SGLANG_DP_SPEC_PREFILL_COORDINATION=1
+    export TASK18_SGLANG_DP_ENGRAM_OVERLAY
+    TASK18_SGLANG_DP_ENGRAM_OVERLAY=$(cat log/dp-verify-padding-engram.path)
+    ;;
   *) exit 64 ;;
 esac
 [[ "$runtime" == "$root/sglang-diagnostic-inputs/two-donor-runtime."* ]]
@@ -46,7 +53,7 @@ while [[ -n "$prior" && ! -s "$prior" ]]; do
   (( SECONDS < deadline )) || exit 75
   sleep 30
 done
-if [[ "$variant" == dp-coordination ]]; then
+if [[ "$variant" == dp-coordination || "$variant" == dp-coordination-retry ]]; then
   status=$(cat "$prior")
   [[ "$status" == 0 ]] || exit "$status"
 fi

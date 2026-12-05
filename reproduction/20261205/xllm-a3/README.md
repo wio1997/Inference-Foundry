@@ -265,7 +265,11 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 两段 Prefill 已完成同口径设备复算。第 32 个 chunk 在已调度 253952 个 prompt token 后执行，目标 TP8 与首段 TP4 分属同主机不同 DP 组。设备区间覆盖由 623.323 增至 832.493 ms。两段各有 8 次 VllmAscendQuantLightningIndexerV2，覆盖由 4.617 增至 166.631 ms。DispatchFFNCombine 由 98.497 增至 151.658 ms，SparseFlashMla 两段均约 68 ms。该组现象用于选择长上下文索引和调度的进一步对照。
 
+已核对实际 SGLang 绑定和 DeepInfer PR #285。两者都调用社区 QLI v3，SGLang 在当前配置按 query row 分片并走 mask mode 3，DeepInfer 把每个 query 作为单 token 序列并以压缩后前缀调用 mask mode 0。最新版 xLLM 整包中的 CSA2 源码沿用分块评分、候选掩码和稳定排序。下一步对照实际扫描前缀与 candidate mode 的成本，避免将接口版本名当作收益证据。
+
 同开关状态的两段诊断均完成 32/32，按输入摘要和序号配对后，仅 1 条渲染输出摘要一致。镜像中的文本完成接口逐帧返回增量。实际变动的环境项为采样步骤和追踪 ID，根因仍需核对。DP 候选已按单一开关启动，后续同样的诊断配方将无设备 profiler 地复跑关闭开关的控制组。[设备及输出对照](sglang-256k-prefill-window-pair.json) · [输出配对入口](compare_sglang_diagnostic_wave.py)
+
+DP 协调候选在服务就绪后触发 Engram 尺寸断言。三个五 token 的验证块在混合 DP 轮被填充至 16，旧哈希器把尾部也当作真实 token。修复只在协调标记和填充前计数同时成立时复用现有的尾部屏蔽。固定镜像内的 CPU 夹具通过三种 padding、真实行逐值一致与历史保持检查。关闭开关的未采样控制正在运行；补丁候选随后接续。 [候选失败与修复验证](sglang-dp-coordination-verify-padding.json)
 
 第 1 个 8192-token Prefill chunk 已实测，目标 TP4 在 native step 381。按成员、主机发射、设备 flow 和 CSV 身份核验到 5341 个设备活动，去除重叠后的总覆盖为 623.323 ms。精确同名活动以 DispatchFFNCombine 和 SparseFlashMla 的覆盖较大，分别为 98.497 ms 和 68.410 ms。该单 rank 的 profiler 停止本身耗时约 519 ms，不能直接用带 profiler 的请求衡量端到端收益。整个诊断通过原 32/32 条请求并验证了 32 份输出摘要。第 32 个 chunk 已接续。 [首段设备实测与原件摘要](sglang-256k-first-prefill-device-window.json) · [区间复算](summarize_sglang_prefill_device_coverage.py)
 

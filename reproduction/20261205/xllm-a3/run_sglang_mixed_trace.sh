@@ -10,10 +10,12 @@ input_tokens=${4:-262144}
 mode=${5:-after-formal}
 profile_step=${TASK18_SGLANG_PREFILL_PROFILE_STEP:-}
 dp_coordination=${TASK18_SGLANG_DP_SPEC_PREFILL_COORDINATION:-}
+dp_engram_overlay=${TASK18_SGLANG_DP_ENGRAM_OVERLAY:-}
 device_wait=${TASK18_SGLANG_TRACE_DEVICE_WAIT_SECONDS:-2700}
 [[ "$input_tokens" == 131072 || "$input_tokens" == 262144 ]]
 [[ "$mode" == after-formal || "$mode" == isolated ]]
 [[ -z "$dp_coordination" || "$dp_coordination" == 0 || "$dp_coordination" == 1 ]]
+[[ -z "$dp_engram_overlay" || ( "$dp_coordination" == 1 && -s "$dp_engram_overlay" ) ]]
 parent="$root/sglang-diagnostic-inputs"
 [[ "$runtime" == "$parent/two-donor-runtime."* ]]
 if [[ "$tools" == "$parent/prefill-device-tools."* ]]; then
@@ -53,7 +55,7 @@ source "$root/acquire_910c_node.sh"
 TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" "$device_wait"
 [[ -z $(ss -Hl 'sport = :18167') ]]
 
-python3 - "$runtime" "$tools" "$out" "$name" "$rid" "$image" "$profile_step" "$dp_coordination" <<'PY'
+python3 - "$runtime" "$tools" "$out" "$name" "$rid" "$image" "$profile_step" "$dp_coordination" "$dp_engram_overlay" <<'PY'
 import hashlib
 import json
 from pathlib import Path
@@ -62,7 +64,7 @@ import shutil
 import sys
 
 runtime, tools, out = map(Path, sys.argv[1:4])
-name, rid, image, profile_step, dp_coordination = sys.argv[4:]
+name, rid, image, profile_step, dp_coordination, dp_engram_overlay = sys.argv[4:]
 required = '1855767c1c11cf866a602a9241016f9952f059e1bada0f5f7d9de4d911018990'
 assert hashlib.sha256((runtime / 'completion_overlays/scheduler.py').read_bytes()).hexdigest() == required
 argv = json.loads((runtime / 'fusion-launch-argv.json').read_bytes())
@@ -123,6 +125,12 @@ if dp_coordination:
     else:
         argv[entry:entry] = ['-e', key + dp_coordination]
     (out / 'dp-spec-prefill-coordination.txt').write_text(dp_coordination + '\n')
+if dp_engram_overlay:
+    destination = ':/sgl-workspace/sglang/python/sglang/srt/layers/engram.py:ro'
+    index, = (i for i, part in enumerate(argv) if part.endswith(destination) and argv[i - 1] == '-v')
+    overlay = Path(dp_engram_overlay).resolve(strict=True)
+    argv[index] = str(overlay) + destination
+    (out / 'dp-engram-overlay.sha256').write_text(hashlib.sha256(overlay.read_bytes()).hexdigest() + '\n')
 argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']
 (out / 'launch.sh').write_text(shlex.join(argv) + '\n')
 PY
