@@ -158,3 +158,7 @@ xLLM 的 256K 预热完成 16/16 条和冷前缀核对，正式批次在 Decoder
 DeepInfer PR285 的完整算子包及 Python 扩展已完成编译。CPU 隔离检查中，Torch、TorchNPU 和算子共享库可独立加载，两个 packed MLA API 符号均存在。Python 扩展的生成库初始化调用 `aclrtGetSocName`，并在构造字符串时退出。已按先设置实际 910C 设备再导入扩展的顺序排队验证，复用同一构建产物。[构建指纹与异常回执](deepinfer-pr285-provider-binding-device-precondition.json) [真机 ABI 检查入口](validate_deepinfer_pr285_provider.sh)
 
 vLLM 0.32.0rc1 的 32K 原配方复跑通过。C16 下 32/32 条请求各输出 1024 token，输出吞吐 369.0704 token/s，平均 TTFT 8.673 秒，平均 TPOT 30.3 ms/token。重新读取 16 条预热和 32 条正式的 SQLite 时钟，逐条输入身份与稳态检查通过。首遍预热及计分分别生成 114 和 16 个编译工件，按原配方排除并重跑。本轮 vLLM 吞吐较历史单机 32K 高 0.46%，同机 SGLang 原版为 346.5489 token/s，客户端仅有流式输出活动的时间分别为 27.13 和 38.03 秒。[vLLM 32K 正式与逐条时钟](vllm032rc1-single-32k-qualified.json)
+
+vLLM 原配方的 64K 正式批次完成 32/32 条，输出吞吐 215.9573 token/s，平均 TTFT 18.024 秒，平均 TPOT 50.2 ms/token。结果和时钟从原件重算，符合 C16、1024 输出与稳态要求。同档历史基准为 237.7842 token/s，本轮下降 9.18%。同机 SGLang 原版为 257.3568 token/s。[64K 正式与逐条时钟](vllm032rc1-single-64k-qualified.json)
+
+按本轮 SGLang 四档复跑的客户端时钟计算，单以 SGLang 自身的成绩作分母，要提高 50% 吞吐须分别缩短 31.52、42.44、66.35、107.62 秒。在其余区间保持原样的假设下，64K 及以上即使去掉全部纯流式输出区间，也达不到相应的墙时上限。下一轮逐批采样优先覆盖仍有请求等待首 token 且其他请求正输出的区间，记录 DP 逐轮组批、实际 Prefill token、每轮输出 token 和等待时长。三框架正式成绩齐全后冻结实际分母。[墙时预算与分段](sglang-fusion-50pct-wall-budget.json)

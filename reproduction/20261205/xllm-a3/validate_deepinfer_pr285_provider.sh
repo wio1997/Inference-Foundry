@@ -4,6 +4,8 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
 pool=$(realpath -- "${1:?Shared device lock directory is required}")
+logical_device=${2:-0}
+[[ "$logical_device" =~ ^([0-9]|1[0-5])$ ]]
 provider=$(cat log/active-deepinfer-pr285-provider-binding-build.txt)
 [[ "$provider" == "$root/deepinfer-pr285/operator-build."* ]]
 image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
@@ -17,10 +19,25 @@ native="$provider/vllm_ascend/_cann_ops_custom/vendors/custom_transformer/op_api
 out=$(mktemp -d "$root/deepinfer-pr285/provider-device-check.XXXXXX")
 printf '%s\n' "$out" >log/active-deepinfer-pr285-provider-device-check.txt
 source "$root/acquire_910c_node.sh"
-acquire_910c_node "$pool" "$out/npu-before.txt" 2700
+if (($# == 1)); then
+  acquire_910c_node "$pool" "$out/npu-before.txt" 2700
+else
+  npu-smi info -m >"$out/device-map.txt"
+  physical=$(awk -v logical="$logical_device" '$3 == logical && $5 == "Ascend910" {print $1}' "$out/device-map.txt")
+  [[ "$physical" =~ ^[0-7]$ ]]
+  mapfile -t siblings < <(awk -v physical="$physical" '$1 == physical && $5 == "Ascend910" {print $3}' "$out/device-map.txt")
+  [[ ${#siblings[@]} == 2 ]]
+  for sibling in "${siblings[@]}"; do
+    [[ -f "$pool/$sibling" ]]
+    exec {fd}<>"$pool/$sibling"
+    flock -n "$fd"
+  done
+  npu-smi info >"$out/npu-before.txt"
+  grep -Eq "No running processes found in NPU $physical[[:space:]]*\\|" "$out/npu-before.txt"
+fi
 
 docker run -i --rm --runtime ascend --network none --cpus 1 --memory 4g --label task=TASK-18 \
-  --security-opt seccomp=unconfined -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e ASCEND_VISIBLE_DEVICES=0 \
+  --security-opt seccomp=unconfined -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e "ASCEND_VISIBLE_DEVICES=$logical_device" \
   -e VLLM_BATCH_INVARIANT=0 -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 -e PYTHONDONTWRITEBYTECODE=1 \
   -v "$provider:/provider:ro" -v "$out:/out" -w /provider --entrypoint /bin/bash "$image" -s <<'CHECK'
 set -e
@@ -41,6 +58,7 @@ from pathlib import Path
 import torch
 import torch_npu
 
+assert torch.npu.device_count() == 1, 'Provider probe requires exactly one mapped NPU'
 torch.npu.set_device(0)
 soc_name = ctypes.CDLL('libascendcl.so').aclrtGetSocName
 soc_name.restype = ctypes.c_char_p
