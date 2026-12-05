@@ -24,11 +24,44 @@ until [[ -s "$prior" && -s "$capacity_exit" ]]; do
   ((SECONDS < deadline)) || exit 75
   sleep 45
 done
-[[ $(cat "$prior") == 0 ]]
+
+source "$root/acquire_910c_node.sh"
+snapshot=log/prefill-device-windows.npu.txt
+run_trace_when_idle() {
+  local trace_tools=$1 step=$2 status
+  while ((SECONDS < deadline)); do
+    if timeout --kill-after=3 15 npu-smi info >"$snapshot.next" 2>/dev/null; then
+      mv -f -- "$snapshot.next" "$snapshot"
+      if task18_910c_node_idle "$snapshot" "${TASK18_MAX_IDLE_HBM_MIB:-16384}"; then
+        status=0
+        TASK18_SGLANG_PREFILL_PROFILE_STEP="$step" TASK18_SGLANG_TRACE_DEVICE_WAIT_SECONDS=180 \
+          timeout --kill-after=45 7800 bash run_sglang_mixed_trace.sh \
+          "$runtime" "$pool" "$trace_tools" 262144 isolated || status=$?
+        run=$(cat log/active-sglang-mixed-trace.txt)
+        [[ "$status" == 73 && "$run" == "$runtime/mixed-trace."* && ! -e "$run/server.log" ]] ||
+          return "$status"
+      fi
+    fi
+    sleep 60
+  done
+  return 75
+}
+
+prior_status=$(cat "$prior")
+case "$prior_status" in
+  0) ;;
+  73)
+    run=$(cat log/active-sglang-mixed-trace.txt)
+    [[ "$run" == "$runtime/mixed-trace."* && ! -e "$run/server.log" ]]
+    following_tools=$(cat log/following-mode-tools.txt)
+    run_trace_when_idle "$following_tools" ""
+    printf '%s\n' "$run" >log/single-trace-following-mode-recovery.txt
+    ;;
+  *) exit "$prior_status" ;;
+esac
 
 for step in 1 32; do
-  TASK18_SGLANG_PREFILL_PROFILE_STEP="$step" timeout --kill-after=45 7800 \
-    bash run_sglang_mixed_trace.sh "$runtime" "$pool" "$tools" 262144 isolated
+  run_trace_when_idle "$tools" "$step"
   run=$(cat log/active-sglang-mixed-trace.txt)
   [[ "$run" == "$runtime/mixed-trace."* && $(cat "$run/requested-prefill-profile-step.txt") == "$step" ]]
   grep -q 'profile_member.py/marker-recorded' "$run"/events/scheduler-*.jsonl

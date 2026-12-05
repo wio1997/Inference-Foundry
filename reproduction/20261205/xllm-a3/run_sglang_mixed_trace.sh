@@ -9,6 +9,7 @@ tools=$(realpath -- "${3:?Staged request-trace support directory is required}")
 input_tokens=${4:-262144}
 mode=${5:-after-formal}
 profile_step=${TASK18_SGLANG_PREFILL_PROFILE_STEP:-}
+device_wait=${TASK18_SGLANG_TRACE_DEVICE_WAIT_SECONDS:-2700}
 [[ "$input_tokens" == 131072 || "$input_tokens" == 262144 ]]
 [[ "$mode" == after-formal || "$mode" == isolated ]]
 parent="$root/sglang-diagnostic-inputs"
@@ -47,7 +48,7 @@ printf '%s\n' "$out" >log/active-sglang-mixed-trace.txt
 rid="task18-mixed-${out##*.}"
 name="task18-sglang-trace-${out##*.}"
 source "$root/acquire_910c_node.sh"
-TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" 2700
+TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" "$device_wait"
 [[ -z $(ss -Hl 'sport = :18167') ]]
 
 python3 - "$runtime" "$tools" "$out" "$name" "$rid" "$image" "$profile_step" <<'PY'

@@ -227,10 +227,10 @@ CANN 9.3 原生构建的四个 KDA Prepare 目标已完成。首个失败来自 
 
 刷新后的官方源码已移除旧 `third_party/xllm_ops` 注册来源，保留命名不同的 `XllmKernelCausalConv1d`。A3 FLA 26.10.0 wheel 的 OPP 元数据仍包含 12 输入 `CausalConv1d`，摘要与旧构建的冲突元数据一致。新版主线将先使用完整注册表验证编译。新版镜像分层下载可复用旧目录中经 SHA-256 验证的层。[新版源码和 wheel 核对](xllm-a3-refresh-causal-conv-preflight.json) [镜像下载入口](stage_official_xllm_a3_blobs.py)
 
+固定新版源码仍要求 Engram 以 FP32 scale 加载，1017 W8A8 权重使用 F8_E8M0。共享的 UVA 和 E8M0 补丁可直接应用。其上新增 512 行可配置的 Engram gate eager 分块，ARM64 Torch CPU 对照的 24 个 BF16 用例逐值一致，覆盖尾块、掩码、QuaRot 和图模式旁路。旧 MC2 行限制和 SWA 回放分块需按新版调用路径重新定位。[新版分块补丁](xllm-a3-current-engram-gate-chunking.patch) [源码和数值回执](xllm-a3-current-engram-preflight.json)
+
 DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一条固定 256K/1024 请求，核对真实输入、输出和长度终止。该单请求用于定位长上下文容量，四档计分继续使用整机同机配方。[冒烟入口](deepinfer-serving/verify_dp_smoke.py)
 
-已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和实际部署命令的采样参数均已复核，设备数据等待整机。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
-
-已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则及原 P/D marker 路径已通过 CPU 夹具，尚无新设备时延。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
+已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
 
 主节点 SGLang 正式队列若因未取得整机资源到期，观测队列只读检查设备进程和 16 路 HBM，不在等待时持锁。确认整机恢复后再走原发布、整机锁与四档校验入口。真实服务或测试失败仍保留结果供诊断。[资源恢复接续](queue_sglang_formal_on_resource_recovery.sh)

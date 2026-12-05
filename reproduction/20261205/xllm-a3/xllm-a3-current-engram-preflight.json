@@ -1,0 +1,70 @@
+{
+  "scope": "Pinned latest official A3 source, compatibility patch application, and real ARM64 CPU comparison of eager Engram gate chunking. No latest-image 910C serving validation.",
+  "manifest_digest": "sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22",
+  "verified_upstream_git_blobs": {
+    "revision": "2437a395e2840fe7bed127babf34f5817d3fe5d6",
+    "blobs": {
+      "xllm/core/common/options.cpp": "04090e201d87e8d890b54e612a2dd00d8c0d9f6a",
+      "xllm/core/distributed_runtime/speculative_engine.cpp": "838c9548f64e6ece3a2211e14c9efea0f583d91c",
+      "xllm/core/framework/config/parallel_config_validation.cpp": "5f6f6e2282140d777c39be42f21469624a57462f",
+      "xllm/core/framework/speculative/draft_config.cpp": "a8863b3e28e27d226ae638e6e0df7b5f46b56016",
+      "xllm/core/runtime/dspark_worker_impl.cpp": "4662dba0ed3faa568950ffd054536734a79da9b8",
+      "xllm/python/models/deepseek_v41.py": "5285eb6af2986da407b5847048e34ebb956c0785",
+      "xllm/python/models/deepseek_v41_engram.py": "0076e4cfbc8ebd4d079b7b9d0c1c44d79ed9f7cd",
+      "xllm/python/models/deepseek_v4_dspark.py": "8b31be596ed9eb28f787399ffc693c3d9ac09122",
+      "tests/python/test_deepseek_v41_model.py": "22fc38bcade345232c3a134a6acbd535bb3dd83c",
+      "docs/src/content/docs/zh/cookbook/autoregressive_models/deepseek/deepseek_v4.md": "e805a0a96e5faadd2f20778bc70d36c34a8db56b",
+      "xllm/python/models/deepseek_v4.py": "3a825d9a2ea4426273173db19b10be9e54d84c90"
+    }
+  },
+  "model": "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8",
+  "model_preflight": "preflight.json",
+  "model_engram_scale_type": "F8_E8M0",
+  "latest_unmodified_ascend_loader_required_scale_dtype": "torch.float32",
+  "first_patch": {
+    "path": "deepseek-v41-a3-engram-uva.patch",
+    "sha256": "fca75072a23c6004ccb9316cfec6f088d01323ebbd80c2d2410c169cef0b5844",
+    "applies_to_latest_source": true
+  },
+  "second_patch": {
+    "path": "xllm-a3-current-engram-gate-chunking.patch",
+    "sha256": "44adb440609fcfd8f42e61fc88f558a7b31cbcd6a27984d40ae273c77dd05b51",
+    "applied_after_uva_patch_and_reverse_checked": true,
+    "device_control": "XLLM_ENGRAM_EAGER_GATE_ROWS",
+    "graph_control": "in_acl_graph"
+  },
+  "legacy_shape_controls": {
+    "xllm-prefill-mc2-tile-limit.patch": "Legacy DispatchFFNCombine limit hunk does not apply; the fixed latest DeepseekV4MoE implements W8A8 via moe_init_routing_v2, grouped_matmul and moe_token_unpermute.",
+    "xllm-v41-replay-hc-row-limit.patch": "Legacy prepare_decoder_replay_kv hunk does not apply; this method is absent in the fixed latest deepseek_v41.py."
+  },
+  "arm64_cpu_fixture": {
+    "runtime_image_id": "sha256:034b1c5d5469c89677ab8540134ba3a101fca05f2839e27748e57ee6bddcd4aa",
+    "torch": "2.10.0+cpu",
+    "fixture_sha256": "dbe5e937f77735dfb0c5346601a7d1a1075338b053fbe7a0bec04ed31a97ca00",
+    "original_and_patched_functions": "Extracted from the same pinned source after applying the shared UVA patch; projection and all reductions execute using real Torch tensors.",
+    "case_count": 24,
+    "tested_rows": [
+      513,
+      1091
+    ],
+    "mask_cases": [
+      "none",
+      "per_token",
+      "scalar_false"
+    ],
+    "quarot_unrotation_cases": [
+      false,
+      true
+    ],
+    "all_values_bitwise_equal": true,
+    "eager_gate_max_rows": 512,
+    "final_eager_chunk_sizes": [
+      512,
+      512,
+      67
+    ],
+    "graph_flag_uses_full_rows": true,
+    "first_attempt": "CPU Torch auto-loaded torch_npu, which could not find libascend_hal.so in the device-free container.",
+    "device_backend_autoload_disabled": true
+  }
+}
