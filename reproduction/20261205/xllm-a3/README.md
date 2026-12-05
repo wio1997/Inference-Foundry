@@ -13,3 +13,11 @@
 [适配补丁](deepseek-v41-a3-engram-uva.patch) 保留 xLLM 原有 TP 行归属及 TP all-gather。候选把每层每个 TP rank 的切片放入容器私有 tmpfs，由同机 DP replicas 共用。UVA 查表沿用 [Foundry A3 INT8/E8M0 实现](../../../compat/runtime/g30/engram_npu_uva.py)，以原始 code 和 scale 字节查表。启用方式为给 `XLLM_V41_ENGRAM_SHM_DIR` 指定本次服务独占的私有 tmpfs 目录。[A3 数值与图重放探针](check_engram_uva.py) 用 17 行 × 256 的确定性数据在单个逻辑设备上验证了 eager、越界行和改写静态输入后的 ACLGraph replay。完整 Engram 表、多 rank 共享加载和整模生成-推理路径仍待验证。[探针与输入核对回执](verified-inputs-and-probe.json)
 
 计分复用四档原始输入与端到端时钟定义，32K、64K、128K、256K 输入，1024 输出，C16。单机每档预热 16 条，计分 32 条。八份文件的 SHA-256 均与参考清单一致，其中 128K 和 256K 正式输入用原始生成规则重建。PD 32K 参考结论合并两批。TP4×DP4、EP16、KV 页与类型、prefill 预算、Engram 和投机配置需要在服务启动后逐项核实。参考版本和配置见 [单机四提案](../../20261128/width4-steady/README.md) 和 [1P1D](../../20261129/1p1d/README.md)。
+
+## 单机三框架目标
+
+先对照 SGLang、xLLM 和 DeepInfer 的单机混部 TTFT、TPOT 和输出 TPS。每档冻结三框架同口径输出 TPS 的最大值，融合版 SGLang 的目标为该值的 1.5 倍。以请求时间线核对收益来自排队、Prefill、Decode 或多个阶段。保留 vLLM 单机与 1P1D 的原配方复跑。已独立核对的历史吞吐比例见 [Foundry 归档复算](reference-recheck.json)。
+
+DeepInfer 选择 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。该 PR 的硬件回执为 12 个逻辑设备、短上下文，采用原生 C++ 调度。CANN 9.2 容器中的 host extension 已编译并通过导入检查。[单机 HTTP 接入候选](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。其 [HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 来自同一项目历史公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 使用的生成长度参数。接入候选已检查语法和请求字段，16 逻辑设备上的整模运行待验证。该分支当前按 CP4 × DP4 设置单机注意力组，不能视为 TP4 的相同切分，MTP 与 ACLGraph 所需的路径仍待适配。
+
+该 xLLM CANN 9.1 镜像内为 torch `2.10.0+cpu`、torch-npu `2.10.0.post4+git5dd8ef3`、triton-ascend `3.2.2`。[构建兼容补丁](cann91-megamoe-build.patch) 在 `XLLM_DISABLE_CANN93_MEGA_MOE=1` 时屏蔽当前 TorchNPU 缺失接口的 MegaMoE 选项。对照配置的 fused MC2 为独立选项，运行效果仍待验证。

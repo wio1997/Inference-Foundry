@@ -1,0 +1,40 @@
+--- a/xllm-kernel/csrc/npu/mega_moe.cpp
++++ b/xllm-kernel/csrc/npu/mega_moe.cpp
+@@ -123,8 +123,12 @@
+ }  // namespace
+
+ bool has_mega_moe() {
++#if defined(XLLM_DISABLE_CANN93_MEGA_MOE)
++  return false;
++#else
+   const auto& api = mega_moe_api();
+   return api.launch && api.workspace;
++#endif
+ }
+
+ // CANN 9.3's MegaMoe API includes shared-expert inputs and float-array
+@@ -336,10 +340,12 @@
+   auto* acl_bias2 = bias2 ? ConvertType(*bias2) : nullptr;
+   InitExecCommonCtx();
+   const auto stream = GetAclStream();
++#if !defined(XLLM_DISABLE_CANN93_MEGA_MOE)
+   at_npu::native::ApplyDeterministicLevel(
+       static_cast<int64_t>(c10_npu::GetDeterministicLevel()),
+       torch::globalContext().deterministicAlgorithms(),
+       /*isOpapi=*/true);
++#endif
+   uint64_t workspace_size = 0;
+   auto* workspace_size_ptr = &workspace_size;
+   aclOpExecutor* executor = nullptr;
+--- a/xllm-kernel/setup.py
++++ b/xllm-kernel/setup.py
+@@ -165,6 +165,9 @@
+             ],
+             library_dirs=[str(npu_root / "lib"), str(ascend_root / "lib64"), str(atb_root / "lib")],
+             libraries=["torch_npu", "atb", "hccl", "hcomm", "opapi_nn", "dl"],
++            define_macros=[("XLLM_DISABLE_CANN93_MEGA_MOE", "1")]
++            if os.environ.get("XLLM_DISABLE_CANN93_MEGA_MOE") == "1"
++            else [],
+             extra_compile_args=["-O2", "-fvisibility=hidden", "-fvisibility-inlines-hidden"],
+         )
+     )

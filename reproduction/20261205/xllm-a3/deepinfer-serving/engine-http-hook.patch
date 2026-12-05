@@ -1,0 +1,31 @@
+--- a/examples/ascend_910c_engine.py
++++ b/examples/ascend_910c_engine.py
+@@ -17,6 +17,7 @@
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument("--model", type=Path, required=True)
+     inputs = parser.add_mutually_exclusive_group(required=True)
++    inputs.add_argument("--task18-http-port", type=int, help="Serve the native scheduler over loopback HTTP")
+     inputs.add_argument("--prompt", action="append", help="Repeat for a batch; apply any chat template before passing text")
+     inputs.add_argument("--input-file", type=Path, help="JSON file containing a list of token-ID lists")
+     inputs.add_argument("--multimodal-input-file", type=Path, help="JSON request objects with prompt or prompt_token_ids and local images")
+@@ -98,7 +99,7 @@
+             prompts, image_data = load_multimodal_inputs(args.multimodal_input_file, tokenizer, config.get("image_token_id"))
+         else:
+             prompts = (
+-                json.loads(args.input_file.read_text()) if args.input_file else [tokenizer.encode(prompt).ids for prompt in args.prompt]
++                json.loads(args.input_file.read_text()) if args.input_file else [tokenizer.encode(prompt).ids for prompt in (args.prompt or [])]
+             )
+         if not isinstance(prompts, list) or any(
+             not isinstance(prompt, list) or any(type(token) is not int for token in prompt) for prompt in prompts
+@@ -153,6 +154,11 @@
+                 ),
+                 flush=True,
+             )
++        if args.task18_http_port:
++            from task18_deepinfer_service import serve
++
++            serve(engine, tokenizer, args.task18_http_port, "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8")
++            return
+         indices = list(range(PG.data_parallel_group().rank(), len(prompts), PG.data_parallel_group().size()))
+         parameters = [
+             SamplingParams(
