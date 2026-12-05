@@ -5,6 +5,13 @@ umask 077
 stage=$(realpath -- "${1:?Verified image staging directory is required}")
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
 benchmark_lock=$(realpath -- "${3:?Shared benchmark lock is required}")
+scope=()
+if [[ -n "${4:-}" ]]; then
+  [[ "$4" =~ ^[0-7]$ ]]
+  legacy=$(realpath -- "${5:?Shared legacy device lock directory is required with a physical card}")
+  [[ -d "$legacy" ]]
+  scope=("$4" "$legacy")
+fi
 [[ -s "$stage/image-verified.json" && -f "$stage/stage_xllm_a3_current_image.sh" ]]
 cd -- "$stage"
 exec {queue_fd}>image-importer.lock
@@ -21,7 +28,7 @@ trap 'exit 143' TERM
 deadline=$((SECONDS + 43200))
 while ((SECONDS < deadline)); do
   status=0
-  bash stage_xllm_a3_current_image.sh "$stage" import "$pool" "$benchmark_lock" || status=$?
+  bash stage_xllm_a3_current_image.sh "$stage" import "$pool" "$benchmark_lock" "${scope[@]}" || status=$?
   if ((status != 73)); then
     exit "$status"
   fi

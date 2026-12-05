@@ -253,11 +253,13 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 新版本的计划部署入口也曾跳过镜像初始化。用固定 ARM64 镜像和实际驱动挂载做断网对照，原入口按名字加载 `libtorch_npu.so` 失败，执行官方入口后成功。新版正式入口采用官方初始化，并显式选整包自带的 Triton 二进制。已在构建节点部署整包完成后的 CPU 检查，读取链接器输出和 `xllm --help`。整模和正式负载仍需实际 910C。[加载对照回执](xllm-a3-current-runtime-entrypoint.json) · [四档启动](run_xllm_cann93_bench.sh) · [整包检查](verify_xllm_a3_current_runtime.sh)
 
-新版完整引擎 04:42:33 构建退出 0，固定官方 A3 镜像与源修订的校验均通过。AArch64 引擎为 579937768 字节，包内含 45 个 Triton 二进制。主节点收包核对了传输清单和 1768 个实际文件，并读回一致的引擎摘要。构建节点的无设备断网检查验证了 ELF 动态链接和 `xllm --help`。主节点还在等待固定镜像完成导入，1017 短生成与四档待验证。[完整引擎回执](xllm-a3-current-native-package.json)
+新版完整引擎 04:42:33 构建退出 0，固定官方 A3 镜像与源修订的校验均通过。AArch64 引擎为 579937768 字节，包内含 45 个 Triton 二进制。主节点收包核对了传输清单和 1768 个实际文件，并读回一致的引擎摘要。构建节点的无设备断网检查验证了 ELF 动态链接和 `xllm --help`。主节点已完成固定镜像导入，1017 短生成与四档仍待整机。[完整引擎回执](xllm-a3-current-native-package.json)
 
-主节点镜像导入因共享锁等待期满退出 73。持久入口沿用原设备池与 AISBench 锁，在锁冲突时接续，导入错误保留终态。[镜像导入队列](queue_xllm_a3_current_image_import.sh)
+主节点镜像导入因共享锁等待期满退出 73。持久入口沿用原设备池与 AISBench 锁，在锁冲突时接续，导入错误保留终态。[镜像导入队列](queue_xllm_a3_current_image_import.sh)。后续沿用备用构建节点验证过的物理卡对协调范围，保留两套设备锁与原计分锁。主节点 05:20:43 导入退出 0，Docker ID、ARM64、CANN 9.3.0 和 CPU 张量检查通过。[主节点导入回执](xllm-a3-current-primary-image-import.json)
 
 备用 910C 的 copy-ready 诊断已取得完整设备和双锁并开始加载模型。解析按各 TP rank 的 native step 关联下一批模式、全局 Extend 与上一结果拷贝就绪，分别统计回收等待和下一批的主机调用耗时。两段独立 Prefill 采样在该实际诊断的解析成功后接续。阶段回执只记录诊断运行和准备，正式性能仍用独立的无埋点压测。 [诊断接续回执](sglang-copy-ready-device-followup.json)
+
+首段设备采样曾在模型就绪后因旧 G48 rank 回执冲突退出。已将输出移入每次诊断的独立目录，保留原回执及显式 arming 标记。重跑通过模型启动并写出新 G48 回执，随后另一处硬编码的 vendor-hit 文件遇到旧回执。为其单独挂载每轮输出目录，并在固定镜像中验证新挂载和两个旧回执的摘要。固定镜像内的 DSpark 支持异构 DP 轮，原计划会禁用两类图执行。CPU 测试核对四路假定 token 计数及本地视图。后续诊断队列等待两段原配方设备采样，随后验证单一协调开关。当前尚无该候选的设备结果。 [采样恢复与候选回执](sglang-g48-isolation-and-dp-coordination.json)
 
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
 

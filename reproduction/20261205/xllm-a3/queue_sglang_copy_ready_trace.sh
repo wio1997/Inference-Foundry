@@ -9,7 +9,15 @@ export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -- "${2:?Legacy device lock directory is required}")
 runtime=$(cat log/trace-runtime.txt)
 tools=$(cat log/copy-ready-tools-current.txt)
-phase=log/single-trace-copy-ready
+variant=${3:-copy-ready}
+case "$variant" in
+  copy-ready) phase=log/single-trace-copy-ready ;;
+  dp-coordination)
+    phase=log/single-trace-dp-coordination
+    export TASK18_SGLANG_DP_SPEC_PREFILL_COORDINATION=1
+    ;;
+  *) exit 64 ;;
+esac
 [[ "$runtime" == "$root/sglang-diagnostic-inputs/two-donor-runtime."* ]]
 [[ "$tools" == "$root/sglang-diagnostic-inputs/following-batch-tools."* ]]
 [[ $(sha256sum "$tools/sglang_scheduler_trace.py" | cut -d ' ' -f 1) == a58e774144e837fcf93a10b12b6578c10c41696c23cf0964b937e2487e7b0d18 ]]
@@ -27,6 +35,14 @@ source "$root/acquire_910c_node.sh"
 declare -F task18_910c_node_idle >/dev/null || exit 66
 
 deadline=$((SECONDS + 43200))
+if [[ "$variant" == dp-coordination ]]; then
+  while [[ ! -s log/prefill-device-windows.exit ]]; do
+    (( SECONDS < deadline )) || exit 75
+    sleep 30
+  done
+  status=$(cat log/prefill-device-windows.exit)
+  [[ "$status" == 0 ]] || exit "$status"
+fi
 snapshot="$phase.npu.txt"
 while (( SECONDS < deadline )); do
   if timeout --kill-after=3 15 npu-smi info >"$snapshot.next" 2>/dev/null; then

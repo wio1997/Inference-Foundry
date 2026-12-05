@@ -9,9 +9,11 @@ tools=$(realpath -- "${3:?Staged request-trace support directory is required}")
 input_tokens=${4:-262144}
 mode=${5:-after-formal}
 profile_step=${TASK18_SGLANG_PREFILL_PROFILE_STEP:-}
+dp_coordination=${TASK18_SGLANG_DP_SPEC_PREFILL_COORDINATION:-}
 device_wait=${TASK18_SGLANG_TRACE_DEVICE_WAIT_SECONDS:-2700}
 [[ "$input_tokens" == 131072 || "$input_tokens" == 262144 ]]
 [[ "$mode" == after-formal || "$mode" == isolated ]]
+[[ -z "$dp_coordination" || "$dp_coordination" == 0 || "$dp_coordination" == 1 ]]
 parent="$root/sglang-diagnostic-inputs"
 [[ "$runtime" == "$parent/two-donor-runtime."* ]]
 if [[ "$tools" == "$parent/prefill-device-tools."* ]]; then
@@ -51,15 +53,16 @@ source "$root/acquire_910c_node.sh"
 TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" "$device_wait"
 [[ -z $(ss -Hl 'sport = :18167') ]]
 
-python3 - "$runtime" "$tools" "$out" "$name" "$rid" "$image" "$profile_step" <<'PY'
+python3 - "$runtime" "$tools" "$out" "$name" "$rid" "$image" "$profile_step" "$dp_coordination" <<'PY'
 import hashlib
 import json
 from pathlib import Path
 import shlex
+import shutil
 import sys
 
 runtime, tools, out = map(Path, sys.argv[1:4])
-name, rid, image, profile_step = sys.argv[4:]
+name, rid, image, profile_step, dp_coordination = sys.argv[4:]
 required = '1855767c1c11cf866a602a9241016f9952f059e1bada0f5f7d9de4d911018990'
 assert hashlib.sha256((runtime / 'completion_overlays/scheduler.py').read_bytes()).hexdigest() == required
 argv = json.loads((runtime / 'fusion-launch-argv.json').read_bytes())
@@ -89,12 +92,37 @@ audit_outputs = {
 for key, filename in audit_outputs.items():
     index, = (i for i, part in enumerate(argv) if part.startswith(key + '=') and argv[i - 1] == '-e')
     argv[index] = f'{key}=/request-trace-events/{filename}'
+shadow_key = 'SGLANG_G48_VALIDATE_DIR='
+shadow = [i for i, part in enumerate(argv)
+          if part.startswith(shadow_key) and part != shadow_key and argv[i - 1] == '-e']
+if shadow:
+    index, = shadow
+    previous = runtime / Path(argv[index].removeprefix(shadow_key)).relative_to('/task')
+    output = out / 'events/g48-smla'
+    output.mkdir()
+    if (previous / 'ARMED').is_file():
+        shutil.copyfile(previous / 'ARMED', output / 'ARMED')
+    argv[index] = shadow_key + '/request-trace-events/g48-smla'
 argv[argv.index('--name') + 1] = name
 argv[entry:entry] = ['-v', f'{tools}:/request-trace:ro', '-v', f'{out / "events"}:/request-trace-events',
                      '-e', f'SGLANG_REQUEST_TRACE_RID={rid}', '-e', 'SGLANG_REQUEST_TRACE_DIR=/request-trace-events']
+if (runtime / 'sglang_penalty133').is_dir():
+    # The G112 vendor check writes once per rank to a fixed container path.
+    vendor_hits = out / 'events/g112-vendor-hits'
+    vendor_hits.mkdir()
+    argv[entry:entry] = ['-v', f'{vendor_hits}:/task/sglang_penalty133/vendor_hits']
 if profile_step:
     argv[entry:entry] = ['-e', f'SGLANG_PREFILL_PROFILE_STEP={profile_step}']
     (out / 'requested-prefill-profile-step.txt').write_text(profile_step + '\n')
+if dp_coordination:
+    key = 'SGLANG_ENABLE_DP_SPEC_PREFILL_COORDINATION='
+    existing = [i for i, part in enumerate(argv) if part.startswith(key) and argv[i - 1] == '-e']
+    if existing:
+        index, = existing
+        argv[index] = key + dp_coordination
+    else:
+        argv[entry:entry] = ['-e', key + dp_coordination]
+    (out / 'dp-spec-prefill-coordination.txt').write_text(dp_coordination + '\n')
 argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']
 (out / 'launch.sh').write_text(shlex.join(argv) + '\n')
 PY
