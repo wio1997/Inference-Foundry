@@ -150,3 +150,7 @@ xLLM 的最新 CANN 9.3 A3 镜像有 9 个层与官方华为 SWR 底座的摘要
 xLLM 128K 在 C16 下完成 32/32 条正式请求，每条生成 1024 token，实际输入、冷前缀、SQLite 时钟和稳态检查通过。输出吞吐 103.8273 token/s，平均及 P99 TTFT 为 43.305 和 113.114 秒，平均及 P99 TPOT 为 107.3 和 233.6 ms/token。使用 CANN 9.1.0、PR #2844、512 行 Engram 和 MC2。256K 预热已接续。[128K 正式与时钟回执](xllm-pr2844-formal-128k-qualified.json)
 
 同档 SGLang 原版为 164.6111 token/s，约为 xLLM 的 1.585 倍。本轮 116.54 秒墙时差中有 115.70 秒来自客户端同时存在等待首 token 和流式输出请求的区间差。逐轮 engine trace 仍需区分组批、队列和设备执行各自贡献。[SGLang 四档实测](sglang-single-4tier-audited-receipt.json)
+
+xLLM 的 256K 预热完成 16/16 条和冷前缀核对，正式批次在 Decoder SWA 重放的 `hc_pre` 申请 1.88 GiB 时退出。2048 行候选仅分块混合多路 residual，仍一次按原顺序交给 KV 写入器。六个 CPU 数值对照逐元素一致，256K 真机仍待复验。[256K 回执](xllm-pr2844-256k-replay-hc-receipt.json)
+
+官方 CANN 9.3 A3 的 27 个镜像层均已在 BAAI 校验，Docker 已回读精确 ARM64 image ID。CPU 前置验证核对 CANN 9.3.0、TorchNPU 2.10.0.post7 和 `cann_ops_transformer`。源码已应用 Decoder SWA 分块候选，原生构建在既有计分队列退出后接续。[镜像导入回执](xllm-official-a3-baai-image-import.json) [构建入口](run_xllm_cann93_build.sh)

@@ -19,8 +19,11 @@ MANIFEST_SHA256 = 'dbc4813050f105eff91922f956f3618ccad2fef3b15a5e0d0bdec7dc12c2a
 
 
 def file_sha256(path):
+    digest = hashlib.sha256()
     with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def swr_credentials():

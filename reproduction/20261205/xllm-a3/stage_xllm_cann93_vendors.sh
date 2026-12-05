@@ -20,7 +20,10 @@ materialize_vendors() {
     target_module="$checkout/$path"
     full_path="$prefix$path"
     if [[ ! -e "$cached_module/.git" ]]; then
-      [[ "$full_path" == */catlass/* ]] || return 65
+      if [[ "$full_path" != */catlass/* ]]; then
+        printf 'Missing pinned vendor %s at %s\n' "$full_path" "$pin" >&2
+        return 65
+      fi
       printf 'optional CATLASS source omitted %s %s\n' "$full_path" "$pin"
       continue
     fi
@@ -31,6 +34,7 @@ materialize_vendors() {
       git clone --quiet --shared --no-checkout -- "$cached_module" "$target_module"
       git -C "$target_module" checkout --quiet --detach "$pin"
     fi
+    git -C "$target_module" config --local submodule.active .
     printf '%s %s\n' "$pin" "$full_path"
     materialize_vendors "$cached_module" "$target_module" "$full_path/"
   done < <(git -C "$checkout" ls-tree -r -z HEAD)
