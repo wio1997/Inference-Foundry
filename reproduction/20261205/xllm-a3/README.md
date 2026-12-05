@@ -231,7 +231,7 @@ CANN 9.3 原生构建的四个 KDA Prepare 目标已完成。首个失败来自 
 
 BAAI 的 Git 拉取和 HTTPS 归档下载超时后，官方 Codeload 归档与 16 个固定 serving 构建依赖的 Git 对象包经堡垒机送达。目标机对照 Git tree、commit 与父仓库的 gitlink 完成检查，源码准备退出 0，两份 1017 补丁已应用。旧启动脚本用到的 37 个参数中，新版声明 35 个。新版 1017 补丁通过 `XLLM_V41_ENGRAM_SHM_DIR` 配置 Engram 主存卸载，旧 SWA bounded replay 开关的等效执行路径待真机核对。[源码准备入口](stage_xllm_a3_current_source.sh) [生成依赖包](prepare_xllm_a3_serving_packs.py) [恢复依赖](restore_xllm_a3_serving_packs.py) [源码和参数核对](xllm-a3-current-source-transport.json)
 
-新版 A3 镜像的最后一层已通过本地摘要检查并经堡垒机送达，主节点与备用编译节点均已验证固定 Quay 清单的 29 个条目。主节点导入等待既有共享锁。备用编译节点已核对物理卡与逻辑卡映射，在现有两组设备锁的保护下接续镜像导入和原生编译。入口核对 Docker config ID、ARM64、CANN 版本与 CPU Torch 环境，编译前通过 ACL 再确认仅有一个可见 A3 设备。[分层核对](xllm-a3-official-image-tag-refresh-20261206.json) [镜像核验与导入](stage_xllm_a3_current_image.sh) [备用节点准备](stage_xllm_a3_current_build_peer.sh) [原生编译](run_xllm_a3_current_build.sh)
+新版 A3 镜像的最后一层已通过本地摘要检查并经堡垒机送达，主节点与首个备用节点均验证固定 Quay 清单的 29 个条目。主节点导入等待既有共享锁。首个备用节点使用 Docker 原生归档导入，Docker config ID、ARM64、CANN 9.3.0 与 CPU Torch 检查通过。单卡容器可见逻辑设备 14 的设备文件，ACL 初始化返回 500000，设备计数返回 507899，原生构建在设备检查阶段中止。另一个已用于原生编译的备用节点有符合锁约定的可用物理卡，已开始复制固定镜像与源码。[分层和 ACL 回执](xllm-a3-official-image-tag-refresh-20261206.json) [镜像核验与导入](stage_xllm_a3_current_image.sh) [备用节点准备](stage_xllm_a3_current_build_peer.sh) [原生编译](run_xllm_a3_current_build.sh)
 
 DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一条固定 256K/1024 请求，核对真实输入、输出和长度终止。该单请求用于定位长上下文容量，四档计分继续使用整机同机配方。[冒烟入口](deepinfer-serving/verify_dp_smoke.py)
 
