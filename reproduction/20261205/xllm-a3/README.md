@@ -36,6 +36,8 @@ DeepInfer PR #267 在 Engram 容量探测中需要 NumPy 数组。[类型修复]
 
 修正后的单算子对照退出 0。65536 与 98304 两档各有 16 个 rank 通过设备同步，并且每个 rank 的输出均为有限非零值，跨容量精确一致。该对照使用均衡合成路由，仍需定位原生服务在实际首请求中的阻塞。服务入口可通过 `DEEPINFER_910C_TRACE_FIRST_REQUEST=1` 记录首请求前 32 轮的全局状态检查、执行和输出汇聚，计分保持关闭该开关。[MoE 容量实测回执](deepinfer-pr267-moe-capacity-receipt.json)
 
+DeepInfer 在 98304 下的首请求追踪返回了 16 个 token。从第一轮 rank 0 调度记录到响应写盘约 106.25 秒。前 32 轮全部完成，具体预填充接纳轮次和首 token 时间仍未定位。下一次正式启动前用四条 16-token 冒烟请求覆盖四个 DP，随后运行原 C16 负载，正式计时关闭追踪。[首请求回执](deepinfer-pr267-first-request-trace.json) [四 DP 冒烟入口](deepinfer-serving/verify_dp_smoke.py)
+
 xLLM 的 Triton 构建门槛使用 Ascend 容器运行时映射一张真实 A3 逻辑设备，209 个测试通过、3 个跳过。主 CMake 目标也编译了同一 `mega_moe.cpp`，因此将兼容开关应用到该文件的两个编译入口。整机加载和四档压测待验证。
 
 xLLM 完成主工程构建后，按 DSpark 四提案启动，16 个 rank 均在加载权重前触发分组 KV 保护条件。固定提交的 V4.1 推测解码路径尚未接入 C1/C2。[运行能力回执](runtime-capability-check.json)
