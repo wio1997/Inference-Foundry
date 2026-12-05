@@ -18,6 +18,10 @@ Engram 哈希文件由当前引擎的 `build_engram_hash_state` 在 CPU 容器�
 
 旧 PR #2844 的 V4.1 DSpark 草稿模型已移植到独立候选，包含 Python 注册、C++ 草稿参数和只使用滑窗的草稿模型构造。固定 A3 镜像内的 CPU/meta 探针用真实 1017 描述核对主模型首尾与索引投影、草稿 3 层及每 token 从 128 个专家选 3 个。探针模拟平台选择，四提案服务仍需原生窗口所有权、验证步和提交回退逻辑。原生投机校验保留。 [草稿构造补丁](xllm-v41-dspark-draft-construction.patch) · [CPU 验证回执](xllm-a3-v41-projection-and-draft-cpu.json) · [CPU 探针](probe_xllm_v41_projection_and_draft.py)
 
+挂载混合投影补丁后，16 个 rank 越过原权重 scale 失败点，随后在 MoE INT8 权重布局转换报 `cce.product_init` 缺失。单卡对照中，仅用 CANN 时转换逐值一致。先导入 TileLang 会复现 CANN 错误，先执行 CANN 转换则在导入 TileLang 时缺失 TVM 类型符号。固定镜像内两套 TVM 使用相同 SONAME，文件摘要不同。 [三组设备对照](xllm-a3-cann-tilelang-linkage.json) · [顺序探针](probe_xllm_cann_tilelang_order.py)
+
+CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN TVM 的条件下，使用局部符号绑定已经能加载 TileLang 动态库。带 `RTLD_DEEPBIND` 的对照在分配器处退出。Python TVM 模块隔离、同进程设备算子和整模生成仍待验证。 [ELF 复现脚本](probe_xllm_tilelang_tvm_linkage.py)
+
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
 [适配补丁](deepseek-v41-a3-engram-uva.patch) 保留 xLLM 原有 TP 行归属及 TP all-gather。候选把每层每个 TP rank 的切片放入容器私有 tmpfs，由同机 DP replicas 共用。UVA 查表沿用 [Foundry A3 INT8/E8M0 实现](../../../compat/runtime/g30/engram_npu_uva.py)，以原始 code 和 scale 字节查表。启用方式为给 `XLLM_V41_ENGRAM_SHM_DIR` 指定本次服务独占的私有 tmpfs 目录。[A3 数值与图重放探针](check_engram_uva.py) 用 17 行 × 256 的确定性数据在单个逻辑设备上验证了 eager、越界行和改写静态输入后的 ACLGraph replay。完整 Engram 表、多 rank 共享加载和整模生成-推理路径仍待验证。[探针与输入核对回执](verified-inputs-and-probe.json)
