@@ -216,3 +216,5 @@ DeepInfer 主节点 97% 实际分配 11028 个 KV 块，MHC pre 图捕获申请 
 已完成的 256K 诊断日志可核对四个 DP 各 256 个 8192-token Prefill 块，共 8388608 个新 token。按 4 条运行中的请求分组，最后一轮已记录的 Prefill 前后，日志中的草稿接受长度中位数为 4.19 与 4.575，吞吐中位数为 179.05 与 289.44 token/s。这些周期样本用于选取后续观测点，正式吞吐和设备归因仍由同机数据验证。[日志回执](sglang-a3-fusion-256k-prefill-pressure.json) [复算入口](analyze_sglang_prefill_pressure.py)
 
 DeepInfer 96.4% 接续队列以主节点 SGLang 正式尝试的终态为前置。备用节点编译 xLLM 时，主节点如果已有整机空闲窗口，可以先启动 DeepInfer 图捕获及四档验证。正式执行通过已有整机互斥锁调度。[接续入口](queue_deepinfer_graph_headroom.sh)
+
+CANN 9.3 的 xLLM 正式仍优先跑 256K。若同一构建通过短生成、实际进入 256K 后发生 NPU 显存分配失败，接续队列会重启同构型服务，保留原失败证据并继续取得 32K、64K 和 128K 数据。256K 单独继续验证。[接续入口](queue_xllm_cann93_short_after_long_oom.sh)

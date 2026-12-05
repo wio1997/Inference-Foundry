@@ -6,6 +6,14 @@ cd -- "$root"
 model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
 pool=$(realpath -- "${2:?Fleet device lock directory is required}")
 benchmark_lock=${3:?Shared AISBench lock is required}
+shift 3
+profiles=("$@")
+if ((${#profiles[@]} == 0)); then
+  profiles=(262144 32768 65536 131072)
+fi
+for profile in "${profiles[@]}"; do
+  [[ "$profile" =~ ^(32768|65536|131072|262144)$ ]] || exit 64
+done
 build_phase=${TASK18_XLLM_BUILD_PHASE:-xllm-cann93-device-build}
 [[ "$build_phase" == xllm-cann93-device-build || "$build_phase" == xllm-cann93-device-resume ]]
 
@@ -96,4 +104,4 @@ assert response['choices'][0]['text'].strip()
 PY
 date -Iseconds >"$run/smoke-passed"
 python3 "$root/run_xllm_aisbench.py" --engine xllm --run "$run" --model "$model" \
-  --reference-tools "$root/aisbench-tools" --campaign-seconds 10800 --profiles 262144 32768 65536 131072
+  --reference-tools "$root/aisbench-tools" --campaign-seconds 10800 --profiles "${profiles[@]}"
