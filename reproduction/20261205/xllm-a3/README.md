@@ -38,6 +38,10 @@ xLLM 读取权重配置中的上下文上限。候选将原始配置的 `text_co
 
 TileLang 在 910C 上生成了 13 组 manifest，核对到 1347 个非空编译对象。两组推测解码验证相关 manifest 均包含宽度 5 的编译对象。该回执覆盖提前编译阶段，服务端实效由后续整机生成和压测验证。[TileLang 阶段回执](xllm-pr2844-tilelang-receipt.json)
 
+CANN 9.1 的 `log/log.h` 由 SDK 的 `include/op_common` 提供。首次主构建中，QLI V2 metadata 与 Sparse Flash MLA metadata 的 ACLNN 宿主包装层缺少该包含目录。[构建补丁](cann91-cust-opapi-include.patch) 将同一 SDK 路径添加到 `cust_opapi`。用原镜像和已配置的构建目录重测 `cust_opapi`，三个此前中止的编译单元均生成对象，定向构建退出 0。[定向编译回执](xllm-pr2844-cust-opapi-receipt.json)
+
+整机启动前，[设备认领助手](acquire_910c_node.sh) 沿用已有 16 个逻辑设备锁和设备空闲检查。遇到锁竞争或设备仍有进程时释放本轮锁并限时复查。已单独验证成功持锁和两类竞争回退，真机启动由原队列接续。
+
 SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。
 
 ## SGLang 单机四档复跑
