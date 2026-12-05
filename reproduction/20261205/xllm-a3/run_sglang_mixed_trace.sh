@@ -13,6 +13,8 @@ mode=${5:-after-formal}
 [[ "$runtime" == "$root/sglang-diagnostic-inputs/two-donor-runtime."* && "$tools" == "$root/sglang-diagnostic-inputs/trace-tools" ]]
 [[ -s "$runtime/fusion-launch-argv.json" && ! -e "$runtime/baseline/sglang/server.log" ]]
 [[ -s "$tools/scheduler.py" && -s "$tools/probe.py" && -s "$tools/sglang_scheduler_trace.py" ]]
+ready="$root/foundry-reference-verified/reproduction/20261128/width4-steady/check_ready.py"
+[[ -s "$ready" && -s "${ready%/*}/deployment/sglang-docker.json" ]]
 
 if [[ "$mode" == after-formal ]]; then
   deadline=$((SECONDS + 144000))
@@ -84,8 +86,7 @@ until curl -fsS --noproxy '*' --max-time 8 http://127.0.0.1:18167/health >"$out/
   kill -0 "$launch" && ((SECONDS < deadline)) || exit 76
   sleep 15
 done
-python3 "$root/foundry-reference-verified/reproduction/20261128/width4-steady/check_ready.py" \
-  --engine sglang --container "$name" >"$out/ready.json"
+python3 "$ready" --engine sglang --container "$name" >"$out/ready.json"
 python3 "$root/run_sglang_mixed_trace_load.py" --runtime "$runtime" --trace-tools "$tools" \
   --input-tokens "$input_tokens" --rid "$rid" --out "$out/client"
 

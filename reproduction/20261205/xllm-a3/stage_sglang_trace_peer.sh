@@ -14,6 +14,7 @@ runtime=$(cat "$parent/active-runtime.txt")
 [[ "$runtime" == "$root/$parent/two-donor-runtime."* && ! -e "$runtime/baseline/sglang/server.log" ]]
 relative=${runtime#"$root"/}
 ready=foundry-reference-verified/reproduction/20261128/width4-steady/check_ready.py
+ready_config="${ready%/*}/deployment/sglang-docker.json"
 image=sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
 bundle_dir=$(mktemp -d -- "$parent/peer-trace-bundle.XXXXXX")
 bundle="$bundle_dir/runtime.tar.zst"
@@ -33,7 +34,7 @@ for name in ('config.json', 'configuration.json', 'quant_model_weights.safetenso
             digest.update(chunk)
     print(f'{digest.hexdigest()}  {name}')
 PY
-files=("$relative" "$parent/trace-tools" "$ready" "$bundle_dir/model.sha256"
+files=("$relative" "$parent/trace-tools" "$ready" "$ready_config" "$bundle_dir/model.sha256"
        acquire_910c_node.sh run_sglang_mixed_trace.sh run_sglang_mixed_trace_load.py)
 ionice -c 3 nice -n 15 tar -cf - --exclude='__pycache__' "${files[@]}" |
   nice -n 15 zstd -q -1 -T1 >"$bundle"
