@@ -1,0 +1,110 @@
+--- a/reproduction/20261116/runtime/continuation_G95_replica_model_fix_20261115/candidate/deepseek_v4.py
++++ b/reproduction/20261116/runtime/continuation_G95_replica_model_fix_20261115/candidate/deepseek_v4.py
+@@ -3986,6 +3986,13 @@
+             else None
+         )
+         self.engram_layout = EngramLayout.from_config(config)
++        self.engram_lookup_stream = (
++            device_module.Stream()
++            if _is_npu
++            and self.engram_layout is not None
++            and os.environ.get("SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH") == "1"
++            else None
++        )
+         self.layers, self.start_layer, self.end_layer = make_pp_layers(
+             config.num_hidden_layers,
+             lambda idx, prefix: DeepseekV4DecoderLayer(
+@@ -4146,6 +4153,42 @@
+                 "decoder SWA bounded replay tail misses prompt-logprob rows"
+             )
+ 
++    def _prefetch_engram_rows(
++        self,
++        hash_ids: Optional[torch.Tensor],
++        forward_batch: ForwardBatch,
++        cp_extend: bool,
++    ):
++        stream = self.engram_lookup_stream
++        if (
++            stream is None
++            or hash_ids is None
++            or hash_ids.size(0) == 0
++            or not forward_batch.forward_mode.is_extend_without_speculative()
++            or get_is_capture_mode()
++            or is_in_breakable_cuda_graph()
++            or forward_batch.engram_staged_rows is not None
++        ):
++            return None
++
++        stop = self.end_layer if self.late_layer_start is None else self.late_layer_start
++        for layer_id in reversed(self.engram_layout.layer_ids):
++            if not self.start_layer <= layer_id < stop:
++                continue
++            engram = self.layers[layer_id].engram
++            # The full-table UVA implementation reads local rows without a
++            # collective. Move one lookup so the extra buffering stays bounded.
++            if engram is None or getattr(engram.embed, "_npu_ptrs", None) is None:
++                continue
++            layer_hashes = hash_ids[:, engram.layer_hash_index]
++            stream.wait_stream(torch.npu.current_stream())
++            with torch.npu.stream(stream):
++                layer_hashes.record_stream(stream)
++                rows = engram.embed_rows(layer_hashes, forward_batch, cp_extend)
++                ready = stream.record_event()
++            return layer_id, rows, ready
++        return None
++
+     def _forward_layers_hc_pre_from_prev(
+         self,
+         positions: torch.Tensor,
+@@ -4239,6 +4282,7 @@
+         if _is_cuda:
+             residual_batch.start(forward_batch)
+             hidden_states = residual_batch.set_written(state, forward_batch)
++        prefetched_engram = self._prefetch_engram_rows(hash_ids, forward_batch, cp_extend)
+         for i in range(self.start_layer, self.end_layer):
+             if _is_cuda:
+                 layer = self.layers[i]
+@@ -4372,6 +4416,13 @@
+                     )
+             engram = self.layers[i].engram
+             if engram is not None:
++                prefetched_rows = None
++                if prefetched_engram is not None and prefetched_engram[0] == i:
++                    _, prefetched_rows, ready = prefetched_engram
++                    consumer = torch.npu.current_stream()
++                    consumer.wait_event(ready)
++                    prefetched_rows.record_stream(consumer)
++                    prefetched_engram = None
+                 # No local name holds the pre-Engram residual: it would stay alive
+                 # until the next Engram layer.
+                 hidden_states = engram(
+@@ -4380,7 +4431,9 @@
+                     forward_batch,
+                     input_ids=input_ids,
+                     cp_all_tokens=cp_extend,
++                    prefetched_rows=prefetched_rows,
+                 )
++                del prefetched_rows
+                 state = state.with_residual(
+                     hidden_states if hc_rows is None else hc_rows.shard(hidden_states))
+                 if hc_rows is not None:
+--- a/reproduction/20261116/runtime/compat/runtime/g31/engram.py
++++ b/reproduction/20261116/runtime/compat/runtime/g31/engram.py
+@@ -1568,12 +1568,15 @@
+         *,
+         input_ids: torch.Tensor,
+         cp_all_tokens: bool = False,
++        prefetched_rows: Optional[torch.Tensor] = None,
+     ) -> torch.Tensor:
+         """x [T, hc_mult, dim]; hash_ids [T, n_hash_cols] and input_ids [T] for this
+         layer."""
+         # The lookup runs first even for an idle DP-attention batch: under DP
+         # attention it is a collective every rank has to join.
+-        if (
++        if prefetched_rows is not None:
++            emb = prefetched_rows
++        elif (
+             self.embed.staged_by_scheduler
+             and forward_batch is not None
+             and forward_batch.forward_mode.is_extend_without_speculative()

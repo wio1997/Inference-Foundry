@@ -1,0 +1,55 @@
+--- a/xllm/python/models/deepseek_v41_engram.py
++++ b/xllm/python/models/deepseek_v41_engram.py
+@@ -734,6 +734,9 @@
+         # QuaRot gates need the original basis; unrotated checkpoints leave this unset.
+         self.register_buffer("gate_unrotate", gate_unrotate, persistent=False)
+         self._staged_rows: torch.Tensor | None = None
++        self.eager_gate_rows = int(os.environ.get("XLLM_ENGRAM_EAGER_GATE_ROWS", "0"))
++        if self.eager_gate_rows < 0:
++            raise ValueError("XLLM_ENGRAM_EAGER_GATE_ROWS must be nonnegative")
+ 
+     def prepare_embeddings(self, hash_ids: torch.Tensor, dp_scatter: DpScatterState | None = None) -> None:
+         self._staged_rows = self.embed_tokens.lookup(hash_ids, dp_scatter)
+@@ -754,6 +757,33 @@
+         rows = self.embed(hash_ids) if prefetched is None else prefetched
+         rows = rows.to(self.wkv.weight.dtype)
+         kv = self.wkv(rows.flatten(-2))
++        graph = in_acl_graph()
++        if (
++            not graph
++            and self.eager_gate_rows
++            and hidden_states.size(0) > self.eager_gate_rows
++        ):
++            # Gate reductions only combine channels within one token and head.
++            # Keep the original projection and bound eager FP32 temporaries.
++            output = torch.empty_like(hidden_states)
++            mask = None if token_mask is None else token_mask.reshape(hidden_states.size(0))
++            for start in range(0, hidden_states.size(0), self.eager_gate_rows):
++                stop = start + self.eager_gate_rows
++                chunk_mask = None if mask is None else mask[start:stop]
++                output[start:stop].copy_(
++                    self._apply_gate(hidden_states[start:stop], kv[start:stop], chunk_mask, graph=False)
++                )
++            return output
++        return self._apply_gate(hidden_states, kv, token_mask, graph=graph)
++
++    def _apply_gate(
++        self,
++        hidden_states: torch.Tensor,
++        kv: torch.Tensor,
++        token_mask: torch.Tensor | None,
++        *,
++        graph: bool,
++    ) -> torch.Tensor:
+         num_tokens, hc_mult, dim = hidden_states.shape
+         hidden = hidden_states.float()
+         # The gate needs the original basis; wkv already produces rotated values.
+@@ -762,7 +792,7 @@
+             width = self.gate_unrotate.size(0)
+             gate_hidden = (hidden.reshape(-1, width) @ self.gate_unrotate).reshape_as(hidden)
+         if (
+-            in_acl_graph()
++            graph
+             and hidden_states.device.type in ("npu", "privateuseone")
+             and hidden_states.dtype == torch.bfloat16
+             and hidden_states.is_contiguous()
