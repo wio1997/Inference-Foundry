@@ -35,5 +35,21 @@ until [[ -s "$prior" ]]; do
   sleep 30
 done
 
-DEEPINFER_910C_CPU_WV_LAYOUT=1 TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION=0.964 \
-  timeout --kill-after=45 16500 bash run_deepinfer_pr285_single.sh "$model" "$pool"
+source "$root/acquire_910c_node.sh"
+snapshot=log/deepinfer-graph-headroom.npu.txt
+while ((SECONDS < deadline)); do
+  if timeout --kill-after=3 15 npu-smi info >"$snapshot.next" 2>/dev/null; then
+    mv -f -- "$snapshot.next" "$snapshot"
+    if task18_910c_node_idle "$snapshot" "${TASK18_MAX_IDLE_HBM_MIB:-16384}"; then
+      status=0
+      DEEPINFER_910C_CPU_WV_LAYOUT=1 TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION=0.964 \
+        TASK18_DEEPINFER_DEVICE_WAIT_SECONDS=180 timeout --kill-after=45 16500 \
+        bash run_deepinfer_pr285_single.sh "$model" "$pool" || status=$?
+      active=$(cat log/active-deepinfer-pr285-single.txt)
+      [[ "$status" == 73 && "$active" == "$root/deepinfer-pr285/single-run."* &&
+         ! -e "$active/engine.log" ]] || exit "$status"
+    fi
+  fi
+  sleep 60
+done
+exit 75
