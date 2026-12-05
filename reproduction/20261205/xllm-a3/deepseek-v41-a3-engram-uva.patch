@@ -1,0 +1,299 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -1214,13 +1214,13 @@
+         if table.dtype != torch.int8:
+             raise NotImplementedError(
+                 f"engram table {ck} has dtype {table.dtype}; the "
+-                "ascend loader implements the int8_sym export only (fp32 group "
+-                "scales, see quant_model_description.json optional.embedding_storage)"
++                "ascend loader implements the int8_sym export only "
++                "(see quant_model_description.json optional.embedding_storage)"
+             )
+         scale = loader.get_tensor(ck + "engram.embed.scale")
+-        if scale.dtype != torch.float32:
++        if scale.dtype not in (torch.float32, torch.uint8):
+             raise NotImplementedError(
+-                f"engram table scale {ck} has dtype {scale.dtype}; expected float32 group scales of the int8_sym export"
++                f"engram table scale {ck} has dtype {scale.dtype}; expected FP32 scales or raw E8M0 scale bytes"
+             )
+         start = eng.embed_tokens.vocab_start
+         rows = eng.embed_tokens.part_num_embeddings
+@@ -1229,10 +1229,23 @@
+                 f"engram table {ck} has {table.size(0)} rows, config declares {eng.embed_tokens.num_embeddings}"
+             )
+         if rows > 0:
+-            # Direct H2D copy_ from the mmap view; a prior .to(device) would
+-            # materialize a 12+GB device temporary on top of the parameter.
+-            eng.embed_tokens.weight.data.copy_(table.narrow(0, start, rows))
+-            eng.embed_tokens.weight_scale.data.copy_(scale.narrow(0, start, rows))
++            embedding = eng.embed_tokens
++            weights = table.narrow(0, start, rows)
++            scales = scale.narrow(0, start, rows)
++            if embedding.host_shard is not None:
++                embedding.host_shard.load(weights, scales, embedding.target_device)
++            else:
++                # Copy mmap views directly to the device. Decode raw scales in
++                # bounded chunks so the host never expands the full shard.
++                embedding.weight.data.copy_(weights)
++                if scales.dtype == torch.float32:
++                    embedding.weight_scale.data.copy_(scales)
++                else:
++                    first_row = 0
++                    for chunk in scales.split(1 << 20):
++                        decoded = ue8m0_to_scale(chunk)
++                        embedding.weight_scale.data.narrow(0, first_row, chunk.size(0)).copy_(decoded)
++                        first_row += chunk.size(0)
+         loader.copy_in(pm + "engram.wkv.weight", loader.get_tensor(ck + "engram.wkv.weight"))
+         loader.copy_in(pm + "engram.q_weight", loader.get_tensor(ck + "engram.q_weight"))
+         loader.copy_in(pm + "engram.k_weight", loader.get_tensor(ck + "engram.k_weight"))
+--- a/xllm/python/models/deepseek_v41_engram.py
++++ b/xllm/python/models/deepseek_v41_engram.py
+@@ -20,6 +20,7 @@
+ import re
+ import unicodedata
+ import weakref
++from pathlib import Path
+ from typing import Callable, Sequence
+
+ import torch
+@@ -522,6 +523,7 @@
+         quant_block: int = 32,
+         storage: str = ENGRAM_STORAGE_FP8,
+         device: torch.device | None = None,
++        layer_hash_index: int | None = None,
+     ) -> None:
+         super().__init__()
+         if not head_sizes or any(size <= 0 for size in head_sizes):
+@@ -542,6 +544,20 @@
+         self.vocab_end = sum(head_sizes[:head_end])
+         self.part_num_embeddings = self.vocab_end - self.vocab_start
+         self.tp_size = int(tp_size)
++        self.host_shard = None
++        host_dir = os.environ.get("XLLM_V41_ENGRAM_SHM_DIR")
++        if host_dir and self.part_num_embeddings:
++            if storage != ENGRAM_STORAGE_INT8 or device is None or torch.device(device).type != "npu":
++                raise ValueError("XLLM_V41_ENGRAM_SHM_DIR requires NPU INT8 Engram")
++            if layer_hash_index is None or not Path(host_dir).is_dir():
++                raise ValueError("Ascend UVA Engram requires an existing run-private shared-memory directory")
++            from .deepseek_v41_engram_uva import SharedEngramShard
++
++            self.host_shard = SharedEngramShard(
++                Path(host_dir), layer_hash_index, tp_size, tp_rank, self.part_num_embeddings, dim
++            )
++            self.target_device = device
++            return
+         if storage == ENGRAM_STORAGE_INT8:
+             self.weight = nn.Parameter(
+                 torch.empty(self.part_num_embeddings, self.dim, dtype=torch.int8, device=device),
+@@ -593,6 +609,9 @@
+             # gathered blocks shape-uniform.
+             local_cols = F.pad(local_cols, (0, self.part_n_hash_cols - local_cols.size(1)))
+         owned = (local_cols >= self.vocab_start) & (local_cols < self.vocab_end)
++        if self.host_shard is not None:
++            local = (local_cols - self.vocab_start).masked_fill(~owned, -1).contiguous()
++            return self.host_shard.lookup(local)
+         local = (local_cols - self.vocab_start).clamp(0, self.part_num_embeddings - 1)
+         flat = local.reshape(-1).to(torch.int64)
+         payload = self.weight.index_select(0, flat)
+@@ -647,6 +666,7 @@
+             tp_rank,
+             storage=storage,
+             device=device,
++            layer_hash_index=layer_hash_index,
+         )
+         n_hash_cols = layout.n_hash_cols
+         self.wkv = nn.Linear(
+--- /dev/null
++++ b/xllm/python/models/deepseek_v41_engram_uva.py
+@@ -0,0 +1,150 @@
++# SPDX-License-Identifier: Apache-2.0
++# Adapted from vllm-project/vllm-ascend commit
++# 77cf58266b084b517a658c19ba2d3c97fec27df9, engram/npu.py and
++# ops/triton/engram_lookup.py. Copyright contributors to the vLLM project.
++"""Ascend A3 host-backed Engram table access for INT8/E8M0 checkpoints.
++
++Derived from Inference-Foundry compat/runtime/g30 at 73a504699c90.
++"""
++import ctypes
++import fcntl
++import math
++import mmap
++import os
++from functools import cache
++from pathlib import Path
++
++import torch
++
++CHUNK_ROWS = 1 << 22
++ALIGNMENT = 1 << 16
++
++
++@cache
++def _acl():
++    lib = ctypes.CDLL("libascendcl.so")
++    lib.aclrtHostRegisterV2.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint32]
++    lib.aclrtHostRegisterV2.restype = ctypes.c_int
++    lib.aclrtHostGetDevicePointer.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint32]
++    lib.aclrtHostGetDevicePointer.restype = ctypes.c_int
++    lib.aclrtHostUnregister.argtypes = [ctypes.c_void_p]
++    lib.aclrtHostUnregister.restype = ctypes.c_int
++    return lib
++
++
++class AlignedSharedMapping:
++    """Reserve our own address range, then map the memfd at 64 KiB alignment.
++
++    MAP_FIXED replaces only the reservation owned here. Every rank maps offset
++    zero, so differing virtual addresses never shift the shared physical data.
++    Ownership lasts for the worker lifetime, as with native _HostTable.
++    """
++    def __init__(self, fd, nbytes):
++        self.size = math.ceil(nbytes / ALIGNMENT) * ALIGNMENT
++        libc = ctypes.CDLL(None, use_errno=True)
++        libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int,
++                              ctypes.c_int, ctypes.c_int, ctypes.c_int64]
++        libc.mmap.restype = ctypes.c_void_p
++        libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
++        libc.munmap.restype = ctypes.c_int
++        self.libc = libc
++        total = self.size + ALIGNMENT
++        base = libc.mmap(None, total, 0, mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0)
++        failed = ctypes.c_void_p(-1).value
++        if base == failed:
++            raise OSError(ctypes.get_errno(), "reserve aligned mapping")
++        self.base, self.total = base, total
++        self.address = math.ceil(base / ALIGNMENT) * ALIGNMENT
++        actual = libc.mmap(self.address, self.size, mmap.PROT_READ | mmap.PROT_WRITE,
++                           mmap.MAP_SHARED | 0x10, fd, 0)  # MAP_FIXED within reservation
++        if actual == failed:
++            libc.munmap(base, total)
++            raise OSError(ctypes.get_errno(), "map aligned shared memfd")
++        libc.madvise.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
++        libc.madvise(self.address, self.size, mmap.MADV_HUGEPAGE)
++        self.buffer = (ctypes.c_uint8 * nbytes).from_address(self.address)
++        # frombuffer is intrinsically host-backed and has no device argument.
++        # Pin its construction context explicitly; never migrate the shared
++        # mapping because the outer model loader defaults factories to NPU.
++        with torch.device("cpu"):
++            self.bytes = torch.frombuffer(self.buffer, dtype=torch.uint8)
++        if self.bytes.device.type != "cpu":
++            raise RuntimeError("Engram shared mapping must remain a CPU tensor")
++
++
++def register_host(bytes_tensor):
++    """A3 standard CANN ABI: MAPPED | PINNED, not A5's MAPPED-only flags."""
++    pointer = bytes_tensor.data_ptr()
++    rc = _acl().aclrtHostRegisterV2(pointer, bytes_tensor.numel(), 0x10000002)
++    if rc:
++        raise RuntimeError(f"aclrtHostRegisterV2 rc={rc}, bytes={bytes_tensor.numel()}")
++    address = ctypes.c_void_p()
++    rc = _acl().aclrtHostGetDevicePointer(pointer, ctypes.byref(address), 0)
++    if rc or not address.value:
++        _acl().aclrtHostUnregister(pointer)
++        raise RuntimeError(f"aclrtHostGetDevicePointer rc={rc}, address={address.value}")
++    return address.value
++
++
++def make_pointer_tables(address, rows, dim, device):
++    starts = range(0, rows, CHUNK_ROWS)
++    weight = torch.tensor([address + r * dim for r in starts], dtype=torch.int64, device=device)
++    scale_base = address + rows * dim
++    scales = torch.tensor([scale_base + r * (dim // 32) for r in starts], dtype=torch.int64, device=device)
++    return weight, scales
++
++
++def gather(weight_ptrs, scale_ptrs, indices, dim=256, *, total_rows):
++    # Import lazily; importing this helper alone must not initialize Triton.
++    from .deepseek_v41_engram_uva_kernel import _gather_int8_e8m0
++    ids = indices.reshape(-1)
++    output = torch.empty((*indices.shape, dim), dtype=torch.bfloat16, device=indices.device)
++    if ids.numel():
++        _gather_int8_e8m0[(ids.numel(),)](weight_ptrs, scale_ptrs, ids, output, total_rows,
++                                        WIDTH=dim, GROUP=32, CHUNK=CHUNK_ROWS,
++                                        num_warps=4)
++    return output
++
++
++class SharedEngramShard:
++    """One DRAM shard per node and TP rank, shared across DP replicas."""
++
++    def __init__(self, directory: Path, layer: int, tp_size: int, tp_rank: int, rows: int, dim: int):
++        if rows <= 0 or dim != 256:
++            raise ValueError("Ascend UVA Engram requires nonempty shards of width 256")
++        self.path = directory / f"layer{layer}-tp{tp_size}-rank{tp_rank}.bin"
++        self.ready = self.path.with_suffix(".ready")
++        self.rows = rows
++        self.dim = dim
++        self.mapping = None
++        self.pointers = None
++
++    def load(self, weight: torch.Tensor, scale: torch.Tensor, device: torch.device) -> None:
++        if weight.shape != (self.rows, self.dim) or weight.dtype != torch.int8:
++            raise ValueError("Invalid INT8 payload shape or type for Ascend UVA Engram")
++        if scale.shape != (self.rows, self.dim // 32) or scale.dtype != torch.uint8:
++            raise ValueError("Ascend UVA Engram requires raw E8M0 group32 scale bytes")
++        boundary = self.rows * self.dim
++        nbytes = boundary + scale.numel()
++        size = ((nbytes + ALIGNMENT - 1) // ALIGNMENT) * ALIGNMENT
++        with open(self.path, "a+b") as file:
++            fcntl.flock(file, fcntl.LOCK_EX)
++            actual_size = os.fstat(file.fileno()).st_size
++            if actual_size == 0 and not self.ready.exists():
++                os.ftruncate(file.fileno(), size)
++            elif actual_size != size:
++                raise ValueError(f"Engram shard has size {actual_size}, expected {size}")
++            self.mapping = AlignedSharedMapping(file.fileno(), nbytes)
++            if not self.ready.exists():
++                self.mapping.bytes[:boundary].view(torch.int8).view_as(weight).copy_(weight)
++                self.mapping.bytes[boundary:].view_as(scale).copy_(scale)
++                self.ready.touch(exist_ok=False)
++        # Keep the registration and mapping alive for all captured graphs in
++        # this worker. The container's private shared-memory mount owns cleanup.
++        address = register_host(self.mapping.bytes)
++        self.pointers = make_pointer_tables(address, self.rows, self.dim, device)
++
++    def lookup(self, indices: torch.Tensor) -> torch.Tensor:
++        if self.pointers is None:
++            raise RuntimeError("Ascend UVA Engram shard was not initialized")
++        return gather(*self.pointers, indices, self.dim, total_rows=self.rows)
+--- /dev/null
++++ b/xllm/python/models/deepseek_v41_engram_uva_kernel.py
+@@ -0,0 +1,38 @@
++# SPDX-License-Identifier: Apache-2.0
++# Adapted from vllm-project/vllm-ascend commit
++# 77cf58266b084b517a658c19ba2d3c97fec27df9,
++# vllm_ascend/ops/triton/engram_lookup.py.
++# Copyright contributors to the vLLM project.
++import triton
++import triton.language as tl
++
++
++@triton.jit
++def _decode_e8m0(scale):
++    exponent = scale.to(tl.int32) & 0xFF
++    bits = exponent << 23
++    bits = tl.where(exponent == 0, 0x00400000, bits)
++    bits = tl.where(exponent == 255, 0x7FC00000, bits)
++    return bits.to(tl.float32, bitcast=True)
++
++
++@triton.jit
++def _gather_int8_e8m0(codes_ptrs, scales_ptrs, ids, output, total_rows,
++                      WIDTH: tl.constexpr, GROUP: tl.constexpr, CHUNK: tl.constexpr):
++    row = tl.program_id(0)
++    index = tl.load(ids + row).to(tl.int64)
++    # Match the reference's last line of defence: do not dereference a
++    # pointer-table entry selected by an invalid/dummy hash id.
++    owned = (index >= 0) & (index < total_rows)
++    safe_index = tl.where(owned, index, 0)
++    chunk = safe_index // CHUNK
++    local = safe_index % CHUNK
++    codes = tl.load(codes_ptrs + chunk).to(tl.pointer_type(tl.int8))
++    scales = tl.load(scales_ptrs + chunk).to(tl.pointer_type(tl.uint8))
++    col = tl.arange(0, WIDTH)
++    values = tl.load(codes + local * WIDTH + col).to(tl.float32)
++    groups = tl.arange(0, WIDTH // GROUP)
++    scale = _decode_e8m0(tl.load(scales + local * (WIDTH // GROUP) + groups))
++    values = tl.reshape(values, (WIDTH // GROUP, GROUP)) * scale[:, None]
++    result = tl.reshape(values, (WIDTH,)).to(tl.bfloat16)
++    tl.store(output + row * WIDTH + col, tl.where(owned, result, tl.zeros_like(result)))

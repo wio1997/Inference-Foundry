@@ -1,5 +1,9 @@
 # SGLang / DeepSeek-V4.1-Flash-1017 W8A8 / 910C 双机 1P1D
 
+## 010 · xLLM A3 对照准备
+
+已核对 V4.1-1017 权重和 A3 镜像，新增 DRAM Engram 与 E8M0 scale 适配候选。正式压测待验证。见[准备记录与补丁](reproduction/20261205/xllm-a3/README.md)。
+
 ## 009 · 2026-11-29 双机对照
 
 Prefill 和 Decode 各用一台 Ascend 910C，每角色 16 个逻辑设备。SGLang 使用四提案和 Prefill 轮询，对照 vLLM 0.32.0（vLLM-Ascend 0.32.0rc1 A3）。两臂均为每角色 attention TP4×DP4、C16、1024 输出 token。

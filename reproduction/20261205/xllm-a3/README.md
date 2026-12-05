@@ -1,0 +1,15 @@
+# xLLM A3 DeepSeek-V4.1-Flash-1017 准备记录
+
+这份记录用于接续构建和验证。已核对 A3 镜像、源码版本和 Eco-Tech 1017 W8A8 权重控制文件。xLLM 权重加载、四档正式压测及 Foundry 原对照的真机复跑仍待完成。
+
+| 项目 | 核对结果 |
+| --- | --- |
+| xLLM 源码 | `fab460acf3da28b552b17f31a5f52cb088c4e8c6`。3911 个非子模块文件与 Git tree 的 blob 一致。V4.1 NPU 基础适配来自上游 [PR #2734](https://github.com/xLLM-AI/xllm/pull/2734)。 |
+| 昇腾开发镜像 | `quay.io/jd_xllm/xllm-ai@sha256:e6acda96cbd9db9e7d7100223686513435f175af3f737ab30a9894f84e46641b`，arm64。 |
+| 权重 | `Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8`，六份控制文件符合 [单机指纹](../../20261128/model-control-hashes.json)，索引引用的 142 份分片在位。核对范围见 [准备快照](preflight.json)。 |
+
+1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
+
+[适配补丁](deepseek-v41-a3-engram-uva.patch) 保留 xLLM 原有 TP 行归属及 TP all-gather。候选把每层每个 TP rank 的切片放入容器私有 tmpfs，由同机 DP replicas 共用。UVA 查表沿用 [Foundry A3 INT8/E8M0 实现](../../../compat/runtime/g30/engram_npu_uva.py)，以原始 code 和 scale 字节查表。候选已经过 Python 静态语法和补丁应用检查，启用方式为给 `XLLM_V41_ENGRAM_SHM_DIR` 指定本次服务独占的私有 tmpfs 目录。实际运行前需用 [A3 数值与图重放探针](check_engram_uva.py) 检查 eager、越界行和修改静态输入后的 ACLGraph replay。探针使用小型确定性样本。
+
+计分复用四档原始输入与端到端时钟定义，32K、64K、128K、256K 输入，1024 输出，C16。单机每档预热 16 条，计分 32 条。PD 32K 参考结论合并两批。TP4×DP4、EP16、KV 页与类型、prefill 预算、Engram 和投机配置需要在服务启动后逐项核实。参考版本和配置见 [单机四提案](../../20261128/width4-steady/README.md) 和 [1P1D](../../20261129/1p1d/README.md)。
