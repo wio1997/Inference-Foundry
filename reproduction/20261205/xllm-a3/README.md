@@ -222,3 +222,7 @@ CANN 9.3 的 xLLM 正式仍优先跑 256K。若同一构建通过短生成、实
 32K 历史最佳与同配方复跑的 32 条请求按 ID 和输入哈希完全对齐。平均首帧时间约为 6.99 与 6.95 秒，平均流式阶段约为 28.80 与 34.14 秒。超过 250 ms 的帧间隔每条平均累计从 13.57 增至 17.85 秒。来自 AISBench 客户端的帧数只表明传输粒度，接受率与设备执行仍需引擎证据。[配对复算](sglang-32k-matched-stream-reproduction.json) [复算脚本](compare_sglang_32k_reproduction.py)
 
 同一 256K 目标请求的 32 个 8192-token chunk 每八个成组，四组 worker 前向主机调用中位数分别为 717.449、746.748、787.561、844.042 ms。Prefill 选批、派发间隙和结果处理的区间并集为 232.678 ms。后续设备追踪可对照相同 chunk 的早期与末期上下文，并核对同轮的 DP 工作量。[按上下文分组的回执](sglang-a3-fusion-256k-context-timing.json)
+
+CANN 9.3 原生构建的四个 KDA Prepare 目标已完成。首个失败来自 `CausalConv1d` BF16 变体，OPC 采用了 `fla_npu` 同名 12 输入定义，而生成的 xLLM 算子有 8 个输入。在一次性构建容器里仅移除 FLA 的同名条目，保留其他 33 条定义，原 OPC 参数成功生成 JSON 和目标文件。独立的整包接续仍待验证。[定点复编回执](xllm-cann93-causal-conv-registry-repair.json) [构建时处理](isolate_xllm_cann93_op_registry.py)
+
+DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一条固定 256K/1024 请求，核对真实输入、输出和长度终止。该单请求用于定位长上下文容量，四档计分继续使用整机同机配方。[冒烟入口](deepinfer-serving/verify_dp_smoke.py)

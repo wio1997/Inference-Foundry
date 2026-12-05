@@ -4,7 +4,9 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
 node=${1:?Peer build host is required}
+phase=${2:-peer-cann93-device-build-single}
 [[ "$node" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && "$root" =~ ^/data/[[:alnum:]_./-]+$ ]]
+[[ "$phase" == peer-cann93-device-build-single || "$phase" == peer-cann93-device-build-registry ]]
 registry=reference-images/xllm-official-a3-cann9.3
 candidate=$(cat "$registry/source-staged.txt")
 source_head=$(git -C "$candidate" rev-parse HEAD)
@@ -12,7 +14,7 @@ peer=(ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=5 "roo
 image=sha256:034b1c5d5469c89677ab8540134ba3a101fca05f2839e27748e57ee6bddcd4aa
 
 deadline=$((SECONDS + 18500))
-until status=$("${peer[@]}" -n "cd '$root' && cat log/peer-cann93-device-build-single.exit" 2>/dev/null) && [[ "$status" =~ ^[0-9]+$ ]]; do
+until status=$("${peer[@]}" -n "cd '$root' && cat 'log/$phase.exit'" 2>/dev/null) && [[ "$status" =~ ^[0-9]+$ ]]; do
   ((SECONDS < deadline)) || exit 75
   sleep 30
 done

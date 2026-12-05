@@ -70,16 +70,20 @@ fi
 
 source "$root/acquire_910c_node.sh"
 device_scope=full
-device_options=(--privileged)
+physical=0
+device_options=(--runtime runc --privileged -e ASCEND_RT_VISIBLE_DEVICES=0)
 if [[ "$mode" == peer ]]; then
-  device_scope=first-physical-device
-  device_options=(--security-opt seccomp=unconfined --device /dev/davinci0 --device /dev/davinci_manager
-                  --device /dev/devmm_svm --device /dev/hisi_hdc)
+  device_scope=physical-device
+  physical=${TASK18_XLLM_BUILD_PHYSICAL_DEVICE:-0}
+  [[ "$physical" =~ ^[0-7]$ ]]
+  logical=$((2 * physical))
+  device_options=(--runtime ascend --security-opt seccomp=unconfined -e "ASCEND_VISIBLE_DEVICES=$logical")
 fi
-acquire_910c_node "$pool" "$candidate/npu-before-build.txt" 2700 "$device_scope"
-docker run --rm --runtime runc --network host --ipc private --shm-size 8g "${device_options[@]}" --cap-add IPC_LOCK \
-  --cpus 12 --memory 72g --label task=TASK-18 -e ASCEND_RT_VISIBLE_DEVICES=0 \
+acquire_910c_node "$pool" "$candidate/npu-before-build.txt" 2700 "$device_scope" "$physical"
+docker run --rm --network host --ipc private --shm-size 8g "${device_options[@]}" --cap-add IPC_LOCK \
+  --cpus 12 --memory 72g --label task=TASK-18 \
   -e "TASK18_XLLM_BUILD_MODE=$mode" \
+  -e "TASK18_XLLM_BUILD_ROOT=$root" \
   -e MAX_JOBS=8 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
   -e http_proxy -e https_proxy -e no_proxy -e NO_PROXY \
   -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e VCPKG_MAX_CONCURRENCY=8 \
@@ -91,6 +95,7 @@ docker run --rm --runtime runc --network host --ipc private --shm-size 8g "${dev
     source /usr/local/Ascend/cann/set_env.sh
     test "$CANN_VERSION" = 9.3.0
     test -r /usr/local/Ascend/ascend-toolkit/latest/include/op_common/log/log.h
+    python3 -B "$TASK18_XLLM_BUILD_ROOT/isolate_xllm_cann93_op_registry.py" "$PWD/cann93-op-registry-repair.json"
     export LD_LIBRARY_PATH="/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     if [[ "$TASK18_XLLM_BUILD_MODE" == peer ]]; then
       python3 -c "import acl, torch, torch_npu; soc = acl.get_soc_name(); print(soc, torch.npu.device_count()); assert soc and soc.startswith(\"Ascend910_93\") and torch.npu.device_count() == 1"

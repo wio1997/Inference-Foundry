@@ -5,10 +5,11 @@
 acquire_910c_node() {
   local pool=$1 snapshot=$2 timeout=${3:-300}
   local scope=${4:-full}
+  local physical=${5:-0}
   local legacy=${TASK18_LEGACY_NPU_LOCK_DIR:-}
   local secondary_legacy=${TASK18_SECONDARY_LEGACY_NPU_LOCK_DIR:-}
   local max_idle_hbm=${TASK18_MAX_IDLE_HBM_MIB:-}
-  local device fd path all_locked previous_umask deadline=$((SECONDS + timeout)) last_device=15
+  local device fd path all_locked previous_umask mapping deadline=$((SECONDS + timeout)) first_device=0 last_device=15
   local -a opened lock_paths=()
   for path in "$pool" "$legacy" "$secondary_legacy"; do
     if [[ -n "$path" && ! -d "$path" ]]; then
@@ -16,15 +17,19 @@ acquire_910c_node() {
       return 73
     fi
   done
-  if [[ "$scope" == first-physical-device ]]; then
+  if [[ "$scope" == first-physical-device || "$scope" == physical-device ]]; then
     [[ -n "$legacy" ]] || return 73
-    [[ $(npu-smi info -m | awk '$1 == 0 && $3 ~ /^[0-9]+$/ {print $3}') == $'0\n1' ]] || return 73
-    last_device=1
+    [[ "$physical" =~ ^[0-7]$ ]] || return 73
+    [[ "$scope" != first-physical-device || "$physical" == 0 ]] || return 73
+    first_device=$((2 * physical))
+    last_device=$((first_device + 1))
+    mapping=$(npu-smi info -m | awk -v physical="$physical" '$1 == physical && $3 ~ /^[0-9]+$/ {print $3}') || return 73
+    [[ "$mapping" == "$(printf '%s\n%s' "$first_device" "$last_device")" ]] || return 73
   elif [[ "$scope" != full ]]; then
     return 73
   fi
   [[ -z "$max_idle_hbm" || "$max_idle_hbm" =~ ^[0-9]+$ ]] || return 73
-  for ((device = 0; device <= last_device; device++)); do
+  for ((device = first_device; device <= last_device; device++)); do
     lock_paths+=("$pool/$device")
     [[ -z "$legacy" ]] || lock_paths+=("$legacy/device-$device.lock")
     if [[ -n "$secondary_legacy" && "$secondary_legacy" != "$legacy" ]]; then
@@ -52,8 +57,8 @@ acquire_910c_node() {
       fi
     done
     if [[ $all_locked == true ]] && npu-smi info > "$snapshot"; then
-      if [[ "$scope" == first-physical-device ]]; then
-        grep -Eq 'No running processes found in NPU 0[[:space:]]*\|' "$snapshot" && return 0
+      if [[ "$scope" != full ]]; then
+        grep -Eq "No running processes found in NPU $physical[[:space:]]*\|" "$snapshot" && return 0
       elif [[ "$(grep -c 'No running processes found in NPU' "$snapshot" || true)" == 8 ]]; then
         if [[ -z "$max_idle_hbm" ]] || awk -F'|' -v limit="$max_idle_hbm" '
           $2 ~ /^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]*$/ &&

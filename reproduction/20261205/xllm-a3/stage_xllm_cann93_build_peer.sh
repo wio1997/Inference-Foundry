@@ -29,7 +29,8 @@ archive="$bundle/source.tar.zst"
 ionice -c 3 nice -n 15 tar -cf - -- \
   "${candidate#"$root"/}" "${common_git#"$root"/}" "${object_dirs[@]}" "$registry/source-staged.txt" \
   log/xllm-official-a3-image-preflight.json cann91-cust-opapi-include.patch \
-  xllm-cann93-explicit-build-platform.patch acquire_910c_node.sh run_xllm_cann93_build.sh |
+  xllm-cann93-explicit-build-platform.patch acquire_910c_node.sh run_xllm_cann93_build.sh \
+  isolate_xllm_cann93_op_registry.py |
   nice -n 15 zstd -q -1 -T1 >"$archive"
 exec {snapshot_fd}>&-
 digest=$(sha256sum "$archive" | cut -d ' ' -f 1)

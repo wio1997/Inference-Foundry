@@ -7,6 +7,12 @@ model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
 mode=${3:-formal}
 [[ "$mode" == formal || "$mode" == smoke ]]
+capacity_input=${TASK18_DEEPINFER_CAPACITY_INPUT:-}
+probe_args=()
+if [[ -n "$capacity_input" ]]; then
+  [[ "$mode" == smoke && -s "$capacity_input" ]]
+  probe_args=(--capacity-input "$capacity_input")
+fi
 work="$root/deepinfer-pr285"
 image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
@@ -105,7 +111,7 @@ until curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:18538/v1/models >"$o
   sleep 15
 done
 mv -- "$out/models.json.next" "$out/models.json"
-python3 "$work/benchmark-adapter/verify_dp_smoke.py" http://127.0.0.1:18538/v1/completions "$out/prefill-smoke.json"
+python3 "$work/benchmark-adapter/verify_dp_smoke.py" http://127.0.0.1:18538/v1/completions "$out/prefill-smoke.json" "${probe_args[@]}"
 date -Iseconds >"$out/smoke-passed"
 [[ "$mode" != smoke ]] || exit 0
 python3 "$root/run_xllm_aisbench.py" --engine deepinfer --deepinfer-revision pr285 \
