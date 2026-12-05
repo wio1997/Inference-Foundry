@@ -263,6 +263,10 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 首段设备采样曾在模型就绪后因旧 G48 rank 回执冲突退出。已将输出移入每次诊断的独立目录，保留原回执及显式 arming 标记。重跑通过模型启动并写出新 G48 回执，随后另一处硬编码的 vendor-hit 文件遇到旧回执。为其单独挂载每轮输出目录，并在固定镜像中验证新挂载和两个旧回执的摘要。固定镜像内的 DSpark 支持异构 DP 轮，原计划会禁用两类图执行。CPU 测试核对四路假定 token 计数及本地视图。后续诊断队列等待两段原配方设备采样，随后验证单一协调开关。当前尚无该候选的设备结果。 [采样恢复与候选回执](sglang-g48-isolation-and-dp-coordination.json)
 
+两段 Prefill 已完成同口径设备复算。第 32 个 chunk 在已调度 253952 个 prompt token 后执行，目标 TP8 与首段 TP4 分属同主机不同 DP 组。设备区间覆盖由 623.323 增至 832.493 ms。两段各有 8 次 VllmAscendQuantLightningIndexerV2，覆盖由 4.617 增至 166.631 ms。DispatchFFNCombine 由 98.497 增至 151.658 ms，SparseFlashMla 两段均约 68 ms。该组现象用于选择长上下文索引和调度的进一步对照。
+
+同开关状态的两段诊断均完成 32/32，按输入摘要和序号配对后，仅 1 条渲染输出摘要一致。镜像中的文本完成接口逐帧返回增量。实际变动的环境项为采样步骤和追踪 ID，根因仍需核对。DP 候选已按单一开关启动，后续同样的诊断配方将无设备 profiler 地复跑关闭开关的控制组。[设备及输出对照](sglang-256k-prefill-window-pair.json) · [输出配对入口](compare_sglang_diagnostic_wave.py)
+
 第 1 个 8192-token Prefill chunk 已实测，目标 TP4 在 native step 381。按成员、主机发射、设备 flow 和 CSV 身份核验到 5341 个设备活动，去除重叠后的总覆盖为 623.323 ms。精确同名活动以 DispatchFFNCombine 和 SparseFlashMla 的覆盖较大，分别为 98.497 ms 和 68.410 ms。该单 rank 的 profiler 停止本身耗时约 519 ms，不能直接用带 profiler 的请求衡量端到端收益。整个诊断通过原 32/32 条请求并验证了 32 份输出摘要。第 32 个 chunk 已接续。 [首段设备实测与原件摘要](sglang-256k-first-prefill-device-window.json) · [区间复算](summarize_sglang_prefill_device_coverage.py)
 
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)

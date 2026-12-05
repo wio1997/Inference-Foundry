@@ -10,11 +10,18 @@ TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -- "${2:?Legacy device lock directory is r
 runtime=$(cat log/trace-runtime.txt)
 tools=$(cat log/copy-ready-tools-current.txt)
 variant=${3:-copy-ready}
+prior=
 case "$variant" in
   copy-ready) phase=log/single-trace-copy-ready ;;
   dp-coordination)
     phase=log/single-trace-dp-coordination
+    prior=log/prefill-device-windows.exit
     export TASK18_SGLANG_DP_SPEC_PREFILL_COORDINATION=1
+    ;;
+  dp-control)
+    phase=log/single-trace-dp-control
+    prior=log/single-trace-dp-coordination.exit
+    export TASK18_SGLANG_DP_SPEC_PREFILL_COORDINATION=0
     ;;
   *) exit 64 ;;
 esac
@@ -35,12 +42,12 @@ source "$root/acquire_910c_node.sh"
 declare -F task18_910c_node_idle >/dev/null || exit 66
 
 deadline=$((SECONDS + 43200))
+while [[ -n "$prior" && ! -s "$prior" ]]; do
+  (( SECONDS < deadline )) || exit 75
+  sleep 30
+done
 if [[ "$variant" == dp-coordination ]]; then
-  while [[ ! -s log/prefill-device-windows.exit ]]; do
-    (( SECONDS < deadline )) || exit 75
-    sleep 30
-  done
-  status=$(cat log/prefill-device-windows.exit)
+  status=$(cat "$prior")
   [[ "$status" == 0 ]] || exit "$status"
 fi
 snapshot="$phase.npu.txt"
