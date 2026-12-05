@@ -248,3 +248,5 @@ DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一�
 主节点的 DeepInfer 96.4% 正式尝试也因整机申请超时在启动前退出。接续入口沿用相同内存预算、权重、运行包和四档负载，先只读核对整机空闲和 HBM，再走原共享锁。CPU 夹具核对了启动前锁竞争的重试，以及服务启动后保留失败终态的行为。[DeepInfer 整机接续](queue_deepinfer_graph_headroom.sh)
 
 已有 256K 目标请求的输出 ID 变化窗口为 143.619 秒，其中 152 轮的下一批提交超出目标请求的追踪范围，等待区间并集为 127.739 秒。这组轮次进入结果处理后的主机耗时中位数为 0.365 ms。下一轮诊断在提交下一批前，按同一结果对象查询已记录的 NPU 拷贝事件，并保存查询耗时。CPU 夹具已验证结果对象关联及有记录、未记录和错误事件的处理。实测就绪比例仍待设备资源。[原件复算](sglang-256k-decode-publication-wait.json) [复算入口](analyze_sglang_decode_publication_wait.py) [设备就绪观测](sglang-following-copy-ready-trace.patch)
+
+另一台 910C 已经由受信的节点间 SSH 传输完成诊断预置。原镜像、六份模型控制文件、128K 与 256K 输入、两套 trace collector 摘要均通过核对。首个只读快照显示七张物理卡空闲，观察入口持续检查整机卡位和 HBM。保留现有诊断的执行归属，待确认设备条件后决定接续节点。[备用节点回执](sglang-diagnostic-standby-receipt.json) · [预置入口](prepare_sglang_diagnostic_standby.sh) · [只读观察](watch_sglang_diagnostic_standby.sh)
