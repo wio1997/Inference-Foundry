@@ -18,6 +18,11 @@ if [[ -n "$engram_hash_state" ]]; then
   engram_hash_state=$(realpath -- "$engram_hash_state")
   [[ "$runtime_profile" == current && "$engram_hash_state" == "$root/"* && -s "$engram_hash_state" ]]
 fi
+projection_overlay=${TASK18_XLLM_PROJECTION_OVERLAY:-}
+if [[ -n "$projection_overlay" ]]; then
+  projection_overlay=$(realpath -- "$projection_overlay")
+  [[ -n "$local_smoke_stage" && "$projection_overlay" == "$root/"* && -s "$projection_overlay" ]]
+fi
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
   if [[ "$runtime_profile" == current ]]; then
@@ -98,6 +103,13 @@ else
 fi
 [[ -x "$package/xllm/xllm" && -s "$package/xllm/python/models/deepseek_v41.py" ]]
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
+projection_mount=()
+if [[ -n "$projection_overlay" ]]; then
+  projection_model="$package/xllm/python/models/deepseek_v41.py"
+  baseline=$(sha256sum "$projection_model" | cut -d ' ' -f 1)
+  [[ "$baseline" == 747bedd1bd9eacebd1cf3c2c51e96552b1b374d08e32c3c4cd1f2bc4988eec5e ]]
+  projection_mount=(-v "$projection_overlay:$projection_model:ro")
+fi
 
 if [[ -n "$local_smoke_stage" ]]; then
   run=$(mktemp -d -- "$root/xllm-a3-current-peer-smoke.XXXXXX")
@@ -111,6 +123,9 @@ else
 fi
 printf '%s\n' "$run" >"$pointer.next"
 mv -f -- "$pointer.next" "$pointer"
+if [[ -n "$projection_overlay" ]]; then
+  sha256sum "$projection_overlay" >"$run/projection-overlay.sha256"
+fi
 source "$root/acquire_910c_node.sh"
 device_wait=${TASK18_XLLM_DEVICE_WAIT_SECONDS:-2700}
 TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$run/npu-before.txt" "$device_wait"
@@ -145,7 +160,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   --device /dev/davinci_manager --device /dev/devmm_svm --device /dev/hisi_hdc \
   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro \
   -v /usr/local/dcmi:/usr/local/dcmi:ro -v /etc/ascend_install.info:/etc/ascend_install.info:ro \
-  -v "$root:$root:ro" -v "$run:$run" -v "$model:/model:ro" -w "$candidate" \
+  -v "$root:$root:ro" -v "$run:$run" -v "$model:/model:ro" "${projection_mount[@]}" -w "$candidate" \
   -e "XLLM_PACKAGE_DIR=$package" -e "XLLM_TASK_ROOT=$root" -e "XLLM_RUN_DIR=$run" -e "XLLM_RUNTIME_PROFILE=$runtime_profile" \
   -e "XLLM_SMOKE_NO_DRAFT=$smoke_no_draft" \
   -e "XLLM_ENGRAM_HASH_STATE=$engram_hash_state" \

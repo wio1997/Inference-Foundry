@@ -14,6 +14,10 @@
 
 Engram 哈希文件由当前引擎的 `build_engram_hash_state` 在 CPU 容器生成。串行 tokenizer 路径已输出 129280→99092 的 token 映射和 2×4 乘数，权重目录以只读方式挂载。诊断入口用 `TASK18_XLLM_ENGRAM_HASH_STATE` 指定任务目录内的文件，模型视图核对 config、tokenizer 和生成文件摘要再建立链接。更换 tokenizer 的 CPU 夹具已验证拒绝行为。首次挂载该修复的尝试未获得整机设备锁，已交由资源队列在设备可用时重试。 [生成和诊断回执](xllm-a3-current-engram-hash-state-receipt.json) · [生成脚本](prepare_xllm_engram_hash_state.py) · [模型视图](prepare_xllm_context.py) · [资源队列](queue_xllm_a3_engram_smoke.sh)
 
+后续带 Engram 文件的 910C 启动进入投影权重加载。16 个 rank 均在主模型首层请求缺失的 `wq_a.weight_scale`。1017 的描述文件声明 40 层主模型和 3 层草稿的 `wq_a`、`wkv` 为浮点，`wq_b` 为动态 INT8。代表层的 safetensors header 显示 BF16、BF16、I8。补丁按每个投影的描述选择权重类型，零提案诊断可以用 `TASK18_XLLM_PROJECTION_OVERLAY` 单独挂载这份模型代码。 [权重描述和头部核对](xllm-a3-v41-projection-contract.json) · [混合精度投影补丁](xllm-v41-mixed-projections.patch)
+
+旧 PR #2844 的 V4.1 DSpark 草稿模型已移植到独立候选，包含 Python 注册、C++ 草稿参数和只使用滑窗的草稿模型构造。固定 A3 镜像内的 CPU/meta 探针用真实 1017 描述核对主模型首尾与索引投影、草稿 3 层及每 token 从 128 个专家选 3 个。探针模拟平台选择，四提案服务仍需原生窗口所有权、验证步和提交回退逻辑。原生投机校验保留。 [草稿构造补丁](xllm-v41-dspark-draft-construction.patch) · [CPU 验证回执](xllm-a3-v41-projection-and-draft-cpu.json) · [CPU 探针](probe_xllm_v41_projection_and_draft.py)
+
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
 [适配补丁](deepseek-v41-a3-engram-uva.patch) 保留 xLLM 原有 TP 行归属及 TP all-gather。候选把每层每个 TP rank 的切片放入容器私有 tmpfs，由同机 DP replicas 共用。UVA 查表沿用 [Foundry A3 INT8/E8M0 实现](../../../compat/runtime/g30/engram_npu_uva.py)，以原始 code 和 scale 字节查表。启用方式为给 `XLLM_V41_ENGRAM_SHM_DIR` 指定本次服务独占的私有 tmpfs 目录。[A3 数值与图重放探针](check_engram_uva.py) 用 17 行 × 256 的确定性数据在单个逻辑设备上验证了 eager、越界行和改写静态输入后的 ACLGraph replay。完整 Engram 表、多 rank 共享加载和整模生成-推理路径仍待验证。[探针与输入核对回执](verified-inputs-and-probe.json)
