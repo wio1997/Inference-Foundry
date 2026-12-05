@@ -267,6 +267,8 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 已有 256K 目标请求的输出 ID 变化窗口为 143.619 秒，其中 152 轮的下一批提交超出目标请求的追踪范围，等待区间并集为 127.739 秒。这组轮次进入结果处理后的主机耗时中位数为 0.365 ms。下一轮诊断在提交下一批前，按同一结果对象查询已记录的 NPU 拷贝事件，并保存查询耗时。CPU 夹具已验证结果对象关联及有记录、未记录和错误事件的处理。实测就绪比例仍待设备资源。[原件复算](sglang-256k-decode-publication-wait.json) [复算入口](analyze_sglang_decode_publication_wait.py) [设备就绪观测](sglang-following-copy-ready-trace.patch)
 
+新版 copy-ready 诊断已完成原 256K/1024 C16 的全部 32 条请求。目标四个 TP rank 的 217 轮 Decode 都在下一批提交前读到上一结果拷贝仍未完成。以 rank 4 为例，174 个目标间隔对应全局 Extend，下一批本地为 Idle 的 78 次回收等待中位 793.7 ms，本地 Prefill 的 96 次为 859.6 ms，下一批的主机调用分别占其中约 786.1 ms 和 848.6 ms。已核对当前镜像的 DP 投票与协调分支，下一轮设备采样验证全局与本地负载的关系。等待区间内具体设备归因及协调开关成效仍待验证。 [完整诊断原件索引](sglang-256k-copy-ready-measured.json) · [分组与后续验证](sglang-256k-copy-ready-findings.json)
+
 只用已有 256K 轨迹的四个 TP rank 复核 native step。目标仍有下一轮的 279 次 Decode 中，128 次下一轮紧邻提交，151 次中间恰有一轮其他提交。四张卡各自的中位回收等待分别约为 62 ms 和 856 ms。对 rank 4，后一组的目标下一次提交在旧结果回收入场之后，中位相差 16.6 ms。后续按同一个 native step 先读上一结果的就绪状态，再核对中间批的本地模式、全局 Extend 与主机耗时，决定是否验证提前发布。现有数据只覆盖单请求和一个 DP，实测端到端收益待取得。[四 rank 复算](sglang-256k-decode-following-submissions.json) · [审计脚本](audit_sglang_decode_following_submissions.py)
 
 另一台 910C 已经由受信的节点间 SSH 传输完成诊断预置。原镜像、六份模型控制文件、128K 与 256K 输入、两套 trace collector 摘要均通过核对。首个只读快照显示七张物理卡空闲，观察入口持续检查整机卡位和 HBM。保留现有诊断的执行归属，待确认设备条件后决定接续节点。[备用节点回执](sglang-diagnostic-standby-receipt.json) · [预置入口](prepare_sglang_diagnostic_standby.sh) · [只读观察](watch_sglang_diagnostic_standby.sh)

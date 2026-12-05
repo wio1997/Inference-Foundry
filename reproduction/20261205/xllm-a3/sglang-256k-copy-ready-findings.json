@@ -1,0 +1,39 @@
+{
+  "scope": "One request coordinated across its four tensor-parallel ranks during a successfully completed 32-request diagnostic. Host-clock intervals and NPU event query state are reported separately from production scoring.",
+  "measured_report": {
+    "path": "sglang-256k-copy-ready-measured.json",
+    "sha256": "f647094feb6924e0a2ae03d85b21bb81bc627a0c92a22001156dbd4e88830380",
+    "diagnostic_exit": 0,
+    "diagnostic_completed_at": "2026-12-06T05:09:16+08:00",
+    "analysis_exit": 0,
+    "analysis_completed_at": "2026-12-06T05:09:26+08:00"
+  },
+  "whole_step_observation": {
+    "concurrency": 16,
+    "successful_requests": 32,
+    "input_tokens": 262144,
+    "output_tokens_per_request": 1024,
+    "same_target_tp_ranks": [4, 5, 6, 7],
+    "target_decode_rounds_per_rank": 217,
+    "target_copy_pending_at_following_submission_per_rank": 217,
+    "nonfinal_next_step_with_global_extend_and_target_absent": 174,
+    "rank_4_nonfinal_cohorts": [
+      {"next_mode": "decode", "global_extend": false, "rounds": 42, "wait_ms_median": 62.5037725, "following_batch_host_ms_median": 58.128492},
+      {"next_mode": "idle", "global_extend": true, "rounds": 78, "wait_ms_median": 793.7334185, "following_batch_host_ms_median": 786.072022},
+      {"next_mode": "prefill", "global_extend": true, "rounds": 96, "wait_ms_median": 859.600308, "following_batch_host_ms_median": 848.59109}
+    ]
+  },
+  "next_discriminating_measurement": {
+    "scope": "Measure device phases and whether the framework keeps an eligible local decode batch when another attention-DP group performs prefill.",
+    "source_image_id": "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+    "actual_scheduler_adapter_module_sha256": "608047707bd0f8f73d7b3e46358aa77520da201e684eecc59f7a7b3891b44d54",
+    "native_switch": "SGLANG_ENABLE_DP_SPEC_PREFILL_COORDINATION",
+    "actual_image_default_value": false,
+    "switch_override_observed_in_launch_environment": false,
+    "candidate_hypothesis": "The separate speculative prefill group vote suppresses otherwise eligible local decode on a global extend round. The existing coordination branch skips that vote and can keep native verify rows in a heterogeneous round.",
+    "refutation": "The matched replay still shows the same eligible local idles, any rank executes different required collectives, or the output or request accounting changes.",
+    "actual_switch_ab_completed": false,
+    "prefill_first_chunk_profile_started": true,
+    "device_attribution_available": false
+  }
+}
