@@ -1,20 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${PYTHONPATH:?Directory containing the packaged xLLM build}"
 : "${XLLM_RUN_DIR:?Writable, private run directory}"
 : "${XLLM_TASK_ROOT:?Directory containing the deployment helper}"
-package_root=${PYTHONPATH%%:*}
+# CANN's login shell can prepend its Python directories before this entrypoint.
+python_path=${PYTHONPATH:-}
+package_root=${XLLM_PACKAGE_DIR:-${python_path%%:*}}
+: "${package_root:?Directory containing the packaged xLLM build}"
 XLLM_BIN="$package_root/xllm/xllm"
 vendor="$package_root/xllm/opp/vendors/custom_xllm_math"
 vendor_marker="$vendor/.xllm_ops_git_head"
 vendor_library="$vendor/op_api/lib/libcust_opapi.so"
 ops_revision=8bd2b014c38fec33ecf14dd33e05e8ad792ec5c8
-[[ -x "$XLLM_BIN" && -d "$XLLM_RUN_DIR" ]]
-[[ -s "$vendor_library" && -s "$vendor_marker" && "$(cat "$vendor_marker")" == "$ops_revision" ]]
+if [[ ! -x "$XLLM_BIN" || ! -d "$XLLM_RUN_DIR" ]]; then
+  printf 'Missing packaged executable or run directory: %s\n' "$XLLM_BIN" >&2
+  exit 1
+fi
+if [[ ! -s "$vendor_library" || ! -s "$vendor_marker" || "$(cat "$vendor_marker")" != "$ops_revision" ]]; then
+  printf 'Missing or mismatched xLLM vendor package: %s\n' "$vendor" >&2
+  exit 1
+fi
 cd -- "$XLLM_RUN_DIR"
 sha256sum "$XLLM_BIN" "$vendor_library" "$vendor_marker" "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh" > build.sha256
 
+export PYTHONPATH="$package_root${PYTHONPATH:+:$PYTHONPATH}"
 export HCCL_OP_EXPANSION_MODE=AIV HCCL_BUFFSIZE=512 HCCL_CONNECT_TIMEOUT=600
 export OMP_NUM_THREADS=1 PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 export GLOG_logtostderr=1

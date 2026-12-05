@@ -24,6 +24,8 @@ DeepInfer 的 [PR #285](https://github.com/deepseek-ai/DeepInfer/pull/285) 已�
 
 [PR #285 计分服务入口](deepinfer-serving/task18_deepinfer_pr285.py) 复用原 SSE 响应层，按轮询向 DP 驱动进程交付已分词的请求，转交 `max_tokens`、`min_tokens` 和 `ignore_eos`，保留原生引擎的 CP 控制和输出步边界。[CPU 回归](deepinfer-serving/pr285-transport-smoke.py) 在两个实际 Gloo 进程下验证三个流式请求、三个普通请求和一条预期的接纳失败。两个 DP 各完成三条请求。设备端计分还需验证实际接纳的 token、图路径和通信耗时。[传输验证回执](deepinfer-pr285-transport-receipt.json)
 
+在 PR #285 指定的 vLLM-Ascend 固定版本上，已逐一应用并反向核对社区 MC2、QLI 两项、packed SMLA 及 W4 combine 补丁。原文件中 27 个补丁目标和三份构建入口均先通过 Git blob 校验。官方 CANN 9.2.1 A3 ARM64 开发镜像可以按摘要固定，另核对了 Foundry vLLM 参考镜像的构建历史标记。完整工具链和设备调用仍待验证。[依赖准备回执](deepinfer-pr285-provider-preparation.json)
+
 该 xLLM CANN 9.1 镜像内为 torch `2.10.0+cpu`、torch-npu `2.10.0.post4+git5dd8ef3`、triton-ascend `3.2.2`。[构建兼容补丁](cann91-megamoe-build.patch) 在 `XLLM_DISABLE_CANN93_MEGA_MOE=1` 时屏蔽当前 TorchNPU 缺失接口的 MegaMoE 选项。对照配置的 fused MC2 为独立选项，运行效果仍待验证。
 
 ## 本轮真机与构建边界
@@ -48,7 +50,7 @@ xLLM 固定依赖中的 A3 Flash Linear Attention wheel 已生成，校验了完
 
 CANN 9.1 的 `log/log.h` 由 SDK 的 `include/op_common` 提供。首次主构建中，QLI V2 metadata 与 Sparse Flash MLA metadata 的 ACLNN 宿主包装层缺少该包含目录。[构建补丁](cann91-cust-opapi-include.patch) 将同一 SDK 路径添加到 `cust_opapi`。用原镜像和已配置的构建目录重测 `cust_opapi`，三个此前中止的编译单元均生成对象，定向构建退出 0。按生成的生产链接参数另行生成 `libcust_opapi.so`，在同一 SDK 镜像执行 `ldd -r`，全部动态依赖解析成功。[定向编译和动态链接回执](xllm-pr2844-cust-opapi-receipt.json)
 
-[整机启动脚本](launch_xllm_pr2844_ranks.sh) 从 `PYTHONPATH` 的构建包位置选择 `xllm/xllm`，核对相邻算子包的 `.xllm_ops_git_head` 为固定 xLLM Ops 提交后记录二进制和 vendor 库摘要。启动逻辑沿用 xLLM 内置的包内 OPP 注册和 RPATH 搜索策略。脚本已验证会选到包内二进制，版本标记不匹配时提前退出，真机部署仍按队列接续。
+[整机启动脚本](launch_xllm_pr2844_ranks.sh) 接收部署容器的 `XLLM_PACKAGE_DIR`，将相同目录置于 CANN 初始化后的 `PYTHONPATH` 首位。初次设备启动时，CANN 登录 shell 前置了自身的 Python 目录，路径检查在派生 rank 前退出。修订后用同镜像 CPU 容器核对了实际 Python 包来源和 16 个模拟 rank 的路径传递。脚本继续核对邻接算子版本并记录摘要。NPU 生成由整机队列接续。[启动检查回执](xllm-pr2844-launch-package-probe.json)
 
 整机启动前，[设备认领助手](acquire_910c_node.sh) 沿用已有 16 个逻辑设备锁和设备空闲检查。遇到锁竞争或设备仍有进程时释放本轮锁并限时复查。已单独验证成功持锁和两类竞争回退，真机启动由原队列接续。
 
