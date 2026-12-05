@@ -251,6 +251,8 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 整包在链接 Triton 与 TileLang 静态库后，遇到 Mooncake etcd 的 Go 模块代理解析失败。按实际固定 `go.sum` 下载 143 份代理记录并校验传输。在同一正式 A3 镜像断网运行原 `build_etcd_wrapper` 后，Go 模块核验通过，`go.mod` 与 `go.sum` 摘要一致，产出 AArch64 `libetcd_wrapper.so`。整包沿原 CMake 路径接续。[离线组件回执](xllm-a3-current-mooncake-go-offline.json) · [固定代理准备](prepare_mooncake_etcd_file_proxy.py) · [原生目标验证](build_xllm_a3_mooncake_go_offline.sh)
 
+新版本的计划部署入口也曾跳过镜像初始化。用固定 ARM64 镜像和实际驱动挂载做断网对照，原入口按名字加载 `libtorch_npu.so` 失败，执行官方入口后成功。新版正式入口采用官方初始化，并显式选整包自带的 Triton 二进制。已在构建节点部署整包完成后的 CPU 检查，读取链接器输出和 `xllm --help`。整模和正式负载仍需实际 910C。[加载对照回执](xllm-a3-current-runtime-entrypoint.json) · [四档启动](run_xllm_cann93_bench.sh) · [整包检查](verify_xllm_a3_current_runtime.sh)
+
 主节点镜像导入因共享锁等待期满退出 73。持久入口沿用原设备池与 AISBench 锁，在锁冲突时接续，导入错误保留终态。[镜像导入队列](queue_xllm_a3_current_image_import.sh)
 
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)

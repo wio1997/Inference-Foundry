@@ -117,6 +117,10 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
     source /usr/local/Ascend/cann/set_env.sh
     test "$CANN_VERSION" = 9.3.0
     export LD_LIBRARY_PATH="/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    if [[ "$XLLM_RUNTIME_PROFILE" == current ]]; then
+      export TRITON_BINARY_PATH="$XLLM_PACKAGE_DIR/xllm/triton_npu/binary"
+      exec bash /opt/xllm/docker/entrypoint.sh bash "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh"
+    fi
     exec bash "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh"
   ' >"$run/container.id"
 
