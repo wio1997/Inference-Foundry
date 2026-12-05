@@ -37,6 +37,17 @@ fi
 git -C "$candidate" diff --check
 
 registry=reference-images/xllm-official-a3-cann9.3
+if [[ "$mode" == primary && -s log/xllm-cann93-peer-package.pid ]]; then
+  fetch_pid=$(cat log/xllm-cann93-peer-package.pid)
+  if [[ "$fetch_pid" =~ ^[0-9]+$ && -r /proc/$fetch_pid/cmdline ]] &&
+     tr '\0' '\n' <"/proc/$fetch_pid/cmdline" | grep -Fq 'fetch_xllm_cann93_peer_package.sh'; then
+    while [[ ! -s log/xllm-cann93-peer-package.exit && -r /proc/$fetch_pid/cmdline ]]; do
+      cmdline=$(tr '\0' '\n' <"/proc/$fetch_pid/cmdline" 2>/dev/null) || break
+      [[ "$cmdline" == *fetch_xllm_cann93_peer_package.sh* ]] || break
+      sleep 20
+    done
+  fi
+fi
 if [[ "$mode" == primary && -s "$registry/peer-package-ready.txt" ]]; then
   staged=$(cat "$registry/peer-package-ready.txt")
   [[ "$staged" == "$root/$registry/peer-package."* && -x "$staged/package/xllm/xllm" ]]

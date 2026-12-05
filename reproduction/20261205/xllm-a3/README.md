@@ -210,3 +210,5 @@ DeepInfer 主节点 97% 实际分配 11028 个 KV 块，MHC pre 图捕获申请 
 后续 SGLang 诊断补记进入目标回收等待窗口的下一批本地模式、DP 同步后的 Extend 标记与主机提交耗时。CPU 夹具通过已提交其他请求 Prefill 和直接回收两种路径，已对实装 scheduler 再次生成埋点文件。[后续观测补丁](sglang-following-batch-trace.patch) [验证回执](sglang-following-batch-trace-preflight.json)
 
 另一台 910C 已核验同样的 SGLang 运行时、六份模型控制文件和两套长输入。两处旧锁目录都缺少部分逻辑设备条目，已保留运行资产等待整机资源，未在该节点发起压测。[备用节点准备回执](sglang-second-peer-staging.json)
+
+按原 Foundry 角色的追加开锁方式复测后，第二备机无进程快照仍有多个逻辑设备占用大量 HBM。SGLang 在模型创建阶段申请 564 MiB 退出，DeepInfer 以 `aclInit` 507899 退出，均未到正式负载。长模型整机入口增加 16 路 HBM 快照检查。主节点资源等待到期时可接续同机正式队列。[显存与失败回执](sglang-deepinfer-peer-hbm-preflight.json) [队列接续](queue_sglang_formal_after_resource_wait.sh)

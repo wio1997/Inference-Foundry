@@ -49,7 +49,7 @@ out=$(mktemp -d "$work/single-run.XXXXXX")
 printf '%s\n' "$gpu_memory_utilization" >"$out/gpu-memory-utilization.txt"
 printf '%s\n' "$out" >log/active-deepinfer-pr285-single.txt
 source "$root/acquire_910c_node.sh"
-acquire_910c_node "$pool" "$out/npu-before.txt" 2700
+TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" 2700
 for port in 18538 18640 18641 18642 18643; do
   [[ -z $(ss -Hl "sport = :$port") ]]
 done

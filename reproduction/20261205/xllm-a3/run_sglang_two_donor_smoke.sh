@@ -44,7 +44,9 @@ out=$(mktemp -d -- "$runtime/$phase.XXXXXX")
 printf '%s\n' "$out" > "log/active-sglang-two-donor-$phase.txt"
 name="task18-sglang-fusion-${out##*.}"
 source "$root/acquire_910c_node.sh"
-acquire_910c_node "$pool" "$out/npu-before.txt" 2700
+device_wait=${TASK18_SGLANG_DEVICE_WAIT_SECONDS:-2700}
+[[ "$device_wait" =~ ^[0-9]+$ ]]
+TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" "$device_wait"
 [[ -z $(ss -Hl 'sport = :18167') ]]
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
 python3 - "$runtime/fusion-launch-argv.json" "$out/launch.sh" "$name" "$image" <<'PY'

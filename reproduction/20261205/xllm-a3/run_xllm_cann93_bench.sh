@@ -34,7 +34,7 @@ run=$(mktemp -d -- "$root/xllm-cann93-run.XXXXXX")
 printf '%s\n' "$run" >log/active-xllm-cann93-run.txt.next
 mv -f -- log/active-xllm-cann93-run.txt.next log/active-xllm-cann93-run.txt
 source "$root/acquire_910c_node.sh"
-acquire_910c_node "$pool" "$run/npu-before.txt" 2700
+TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$run/npu-before.txt" 2700
 exec {bench_fd}<>"$benchmark_lock"
 flock -n "$bench_fd"
 for port in {18518..18533} 18600 18601; do

@@ -6,8 +6,16 @@ acquire_910c_node() {
   local pool=$1 snapshot=$2 timeout=${3:-300}
   local scope=${4:-full}
   local legacy=${TASK18_LEGACY_NPU_LOCK_DIR:-}
-  local device fd path all_locked deadline=$((SECONDS + timeout)) last_device=15
+  local secondary_legacy=${TASK18_SECONDARY_LEGACY_NPU_LOCK_DIR:-}
+  local max_idle_hbm=${TASK18_MAX_IDLE_HBM_MIB:-}
+  local device fd path all_locked previous_umask deadline=$((SECONDS + timeout)) last_device=15
   local -a opened lock_paths=()
+  for path in "$pool" "$legacy" "$secondary_legacy"; do
+    if [[ -n "$path" && ! -d "$path" ]]; then
+      printf 'Missing shared NPU lock directory: %s\n' "$path" >&2
+      return 73
+    fi
+  done
   if [[ "$scope" == first-physical-device ]]; then
     [[ -n "$legacy" ]] || return 73
     [[ $(npu-smi info -m | awk '$1 == 0 && $3 ~ /^[0-9]+$/ {print $3}') == $'0\n1' ]] || return 73
@@ -15,22 +23,28 @@ acquire_910c_node() {
   elif [[ "$scope" != full ]]; then
     return 73
   fi
+  [[ -z "$max_idle_hbm" || "$max_idle_hbm" =~ ^[0-9]+$ ]] || return 73
   for ((device = 0; device <= last_device; device++)); do
     lock_paths+=("$pool/$device")
     [[ -z "$legacy" ]] || lock_paths+=("$legacy/device-$device.lock")
-  done
-  for path in "${lock_paths[@]}"; do
-    if [[ ! -f "$path" ]]; then
-      printf 'Missing shared NPU lock: %s\n' "$path" >&2
-      return 73
+    if [[ -n "$secondary_legacy" && "$secondary_legacy" != "$legacy" ]]; then
+      lock_paths+=("$secondary_legacy/device-$device.lock")
     fi
   done
 
+  previous_umask=$(umask)
   while :; do
     opened=()
     all_locked=true
     for path in "${lock_paths[@]}"; do
-      exec {fd}<>"$path"
+      umask 022
+      if exec {fd}>>"$path"; then
+        umask "$previous_umask"
+      else
+        umask "$previous_umask"
+        all_locked=false
+        break
+      fi
       opened+=("$fd")
       if ! flock -n "$fd"; then
         all_locked=false
@@ -41,7 +55,21 @@ acquire_910c_node() {
       if [[ "$scope" == first-physical-device ]]; then
         grep -Eq 'No running processes found in NPU 0[[:space:]]*\|' "$snapshot" && return 0
       elif [[ "$(grep -c 'No running processes found in NPU' "$snapshot" || true)" == 8 ]]; then
-        return 0
+        if [[ -z "$max_idle_hbm" ]] || awk -F'|' -v limit="$max_idle_hbm" '
+          $2 ~ /^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]*$/ &&
+          $3 ~ /^[[:space:]]*[0-9a-fA-F:.]+[[:space:]]*$/ {
+            n = split($4, parts, "/")
+            if (n < 2) {bad = 1; next}
+            used = parts[n-1]
+            sub(/[[:space:]]+$/, "", used)
+            sub(/^.*[[:space:]]/, "", used)
+            if (used !~ /^[0-9]+$/ || parts[n]+0 != 65536 || used+0 > limit) bad = 1
+            seen++
+          }
+          END {exit (seen != 16 || bad)}
+        ' "$snapshot"; then
+          return 0
+        fi
       fi
     fi
     for fd in "${opened[@]}"; do
