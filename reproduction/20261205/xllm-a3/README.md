@@ -20,6 +20,8 @@
 
 先对照 SGLang、xLLM 和 DeepInfer 的单机混部 TTFT、TPOT 和输出 TPS。每档冻结三框架同口径输出 TPS 的最大值，融合版 SGLang 的目标为该值的 1.5 倍。以请求时间线核对收益来自排队、Prefill、Decode 或多个阶段。保留 vLLM 单机与 1P1D 的原配方复跑。已独立核对的历史吞吐比例见 [Foundry 归档复算](reference-recheck.json)。
 
+[四档归并脚本](compare_task18_four_tiers.py) 读取 SGLang 审核回执和两个引擎的实际 AISBench 输出。每个纳入档位需通过预热、正式请求、长度、时间及镜像核对。SGLang 回执应先与当前同一主机、模型和冻结输入的原件交叉核对，再在归并时传入 `--same-host-reviewed`。三套成绩齐全且范围匹配的档位才计算冻结分母和 1.5 倍目标。
+
 DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
 
 DeepInfer 的 [PR #285](https://github.com/deepseek-ai/DeepInfer/pull/285) 已在 910C 报告主模型图、草稿图和推测解码验证，公开数据覆盖 W4A8、CP16、DP1 和两条长上下文请求。固定源码还有 ModelSlim W8A8 读取与 MoE 路径，任务权重的三个草稿层、置信度头和 Markov 权重均在索引中。本任务已经用 CANN 9.2.0 ARM64 镜像编译并导入该分支宿主扩展，三个关键依赖补丁通过固定版本的适用性检查。设备运行仍需与已记录环境配套的 CANN 9.2.1、MC2 Python 和 packed SMLA/QLI 扩展，以及 W8A8 整模校验。DP 分配、EOS 控制和流式计时需在计分前核对。[910C 图与 W8A8 适配回执](deepinfer-pr285-a3-compatibility.json)
@@ -241,7 +243,7 @@ DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一�
 
 新版复编实际通过 `XllmKernelCausalConv1d` 和 `XllmKernelCausalConv1dQkv` 两个 AscendC 目标，读取四个变体的目标文件和元数据摘要。构建容器内的 FLA 26.10.0 OPP 仍保留原 `CausalConv1d`，注册表摘要与官方 wheel 相同。三框架当前入口及各自的并行与调度参数见 [单机混部对照契约](single-node-contract.md)。[算子编译回执](xllm-a3-refresh-causal-conv-preflight.json)
 
-AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名解析失败。用 Cargo 1.96.0 按原 manifest 锁定 safetensors 与 tokenizers 的依赖，共打包 91 个 crate。目标机在相同 ARM64 镜像内断网将两个库编译到原 CMake 目标目录，哈希已核对。整包接续继续等待最终构建回执。[恢复入口](build_xllm_a3_current_rust_offline.sh) · [离线回执](xllm-a3-current-rust-offline.json) · [safetensors 锁文件](safetensors.Cargo.lock) · [tokenizers 锁文件](tokenizers.Cargo.lock)
+AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名解析失败。用 Cargo 1.96.0 按原 manifest 锁定 safetensors 与 tokenizers 的依赖，共打包 91 个 crate。目标机在相同 ARM64 镜像内断网编译了两个 Rust 库。原整包入口仍会触发未继承离线配置的 CMake 自定义目标，第二次从正式 CMake 目标断网执行已退出 0，两个库的摘要保持一致。接续入口核对两份已完成的 NPU 内核产物，并把离线设置传给原配置、编译及打包流程。整包回执待取得。[恢复入口](build_xllm_a3_current_rust_offline.sh) · [离线回执](xllm-a3-current-rust-offline.json) · [safetensors 锁文件](safetensors.Cargo.lock) · [tokenizers 锁文件](tokenizers.Cargo.lock)
 
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
 

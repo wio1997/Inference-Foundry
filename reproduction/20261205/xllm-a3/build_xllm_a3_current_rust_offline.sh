@@ -58,3 +58,5 @@ timeout --kill-after=10 1800 docker run --rm --runtime=runc --security-opt secco
 sha256sum "$build/$safetensors/aarch64-unknown-linux-gnu/release/librust_safetensors.a" \
   "$build/$tokenizers/aarch64-unknown-linux-gnu/release/librust_tokenizers.a" >"$stage/rust-offline.sha256.next"
 mv -f "$stage/rust-offline.sha256.next" "$stage/rust-offline.sha256"
+printf '%s\n' "$cache/home" >"$stage/source-input/rust-cargo-home.txt.next"
+mv -f "$stage/source-input/rust-cargo-home.txt.next" "$stage/source-input/rust-cargo-home.txt"

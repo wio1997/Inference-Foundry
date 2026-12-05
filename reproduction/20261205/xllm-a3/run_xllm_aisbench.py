@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -173,6 +174,21 @@ def main() -> None:
     container_id = (run / 'container.id').read_text().strip()
     out = run / 'aisbench'
     out.mkdir(exist_ok=False)
+    server = docker_inspect(container_id)
+    server_env = dict(item.split('=', 1) for item in (server['Config'].get('Env') or []) if '=' in item)
+    model_index = args.model / 'quant_model_weights.safetensors.index.json'
+    scope = {
+        'engine': args.engine,
+        'image_id': server['Image'],
+        'client_image_id': CLIENT,
+        'host_id': hashlib.sha256(f'TASK-18:{socket.gethostname()}'.encode()).hexdigest(),
+        'model_index_sha256': hashlib.sha256(model_index.read_bytes()).hexdigest() if model_index.is_file() else None,
+    }
+    if args.engine == 'xllm':
+        scope['runtime_profile'] = server_env.get('XLLM_RUNTIME_PROFILE', 'pr2844')
+    else:
+        scope['deepinfer_revision'] = args.deepinfer_revision
+    (out / 'measurement_scope.json').write_text(json.dumps(scope, indent=2) + '\n')
     if args.deepinfer_revision == 'pr285':
         (out / 'scope.txt').write_text('PR 285 native DeepInfer, W8A8, CP4×DP4, EP16. '
                                       'Fixed four proposals and target and draft graphs requested. '
