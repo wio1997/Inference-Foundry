@@ -142,3 +142,7 @@ vLLM 参考镜像通过 Docker 导入并回读固定 ARM64 镜像 ID。原配方
 xLLM 的 128K 失败栈落在 Engram BF16 key 转 FP32。按实际四路、5120 宽计算，把 eager 分块从 4096 行降到 512 行，单次该张量理论大小从 320 MiB 降为 40 MiB。CPU 原方法和分块方法通过 66 个逐元素相等检查，其中实际宽度覆盖 512、513 和 1025 行及有无 mask。保持 MC2 512 行、6 GiB KV、C16 和 1024 输出的设备复验正在排队。[数值与配置回执](xllm-pr2844-engram-gate-512-receipt.json)
 
 DeepInfer 的宿主扩展和已应用 A3 延迟加载补丁的 FlashMLA 在 CANN 9.2.1 ARM64 镜像通过 CPU 导入。首个算子安装包已构建，完整 A3 算子包和对应 Python binding 正按前序计分退出条件排队。单机入口将核对配套产物哈希，并使用 CP4 × DP4、EP16、四提案、目标和草稿图继续验证。[宿主回执](deepinfer-pr285-cann921-host-import.json) [单机入口](run_deepinfer_pr285_single.sh)
+
+vLLM 原配方生成源已实测返回 1 token。首次 AISBench 调用在预热请求前因服务日志路径不一致退出。启动包装器现在把监测入口接到本次服务的真实日志，在目标节点调用原监测器验证成功。原单机八阶段复跑接在三框架主队列之后。[vLLM 恢复回执](vllm032rc1-observer-retry.json)
+
+xLLM 的最新 CANN 9.3 A3 镜像有 9 个层与官方华为 SWR 底座的摘要及长度一致，共 5.08 GB。其中 4.57 GB 的最大层已按官方 Quay 摘要通过完整校验。在目标机独立工作树按顺序应用 [PR #2964](https://github.com/xLLM-AI/xllm/pull/2964) 八个编译兼容提交，并核对 Engram 和 MC2 分块源码指纹。其余镜像层、原生构建和整模运行继续验证。[镜像及源码回执](xllm-a3-cann93-source-staging.json)

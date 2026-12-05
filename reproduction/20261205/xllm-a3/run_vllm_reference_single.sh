@@ -65,6 +65,13 @@ run_reference_python "$recipe/reproduce.py" command --engine vllm --runtime-root
   --name "$name" --check-files > "$out/launch.sh"
 [[ $(head -c 11 "$out/launch.sh") == 'docker run ' ]]
 
+observation_log="$runtime/baseline/vllm/server.log"
+mkdir -p -- "${observation_log%/*}"
+if [[ -e "$observation_log" || -L "$observation_log" ]]; then
+  mv -T -- "$observation_log" "$out/prior-observation.log"
+fi
+ln -s -- "$out/server.log" "$observation_log"
+
 cleanup() {
   status=$(docker inspect --format '{{index .Config.Labels "archive.branch"}} {{.Image}}' "$name" 2>/dev/null || true)
   if [[ "$status" == "sglang-dsv4.1flash1017-910c $image" ]]; then
@@ -87,5 +94,6 @@ done
 mv -- "$out/models.json.next" "$out/models.json"
 mv -- "$out/health.txt.next" "$out/health.txt"
 python3 "$recipe/check_ready.py" --engine vllm --container "$name" > "$out/generation.json"
+[[ "$observation_log" -ef "$out/server.log" && -s "$observation_log" ]]
 python3 "$runtime/run_benchmark.py" --engine vllm --runtime-root "$runtime" --model-path "$model" \
   --server-container "$name" --benchmark-lock "$benchmark_lock" --execute > "$out/aisbench.log" 2>&1
