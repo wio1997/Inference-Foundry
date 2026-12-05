@@ -22,6 +22,8 @@ DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInf
 
 DeepInfer 的 [PR #285](https://github.com/deepseek-ai/DeepInfer/pull/285) 已在 910C 报告主模型图、草稿图和推测解码验证，公开数据覆盖 W4A8、CP16、DP1 和两条长上下文请求。固定源码还有 ModelSlim W8A8 读取与 MoE 路径，任务权重的三个草稿层、置信度头和 Markov 权重均在索引中。本任务已经用 CANN 9.2.0 ARM64 镜像编译并导入该分支宿主扩展，三个关键依赖补丁通过固定版本的适用性检查。设备运行仍需与已记录环境配套的 CANN 9.2.1、MC2 Python 和 packed SMLA/QLI 扩展，以及 W8A8 整模校验。DP 分配、EOS 控制和流式计时需在计分前核对。[910C 图与 W8A8 适配回执](deepinfer-pr285-a3-compatibility.json)
 
+[PR #285 计分服务入口](deepinfer-serving/task18_deepinfer_pr285.py) 复用原 SSE 响应层，按轮询向 DP 驱动进程交付已分词的请求，转交 `max_tokens`、`min_tokens` 和 `ignore_eos`，保留原生引擎的 CP 控制和输出步边界。[CPU 回归](deepinfer-serving/pr285-transport-smoke.py) 在两个实际 Gloo 进程下验证三个流式请求、三个普通请求和一条预期的接纳失败。两个 DP 各完成三条请求。设备端计分还需验证实际接纳的 token、图路径和通信耗时。[传输验证回执](deepinfer-pr285-transport-receipt.json)
+
 该 xLLM CANN 9.1 镜像内为 torch `2.10.0+cpu`、torch-npu `2.10.0.post4+git5dd8ef3`、triton-ascend `3.2.2`。[构建兼容补丁](cann91-megamoe-build.patch) 在 `XLLM_DISABLE_CANN93_MEGA_MOE=1` 时屏蔽当前 TorchNPU 缺失接口的 MegaMoE 选项。对照配置的 fused MC2 为独立选项，运行效果仍待验证。
 
 ## 本轮真机与构建边界
@@ -39,6 +41,8 @@ xLLM 读取权重配置中的上下文上限。候选将原始配置的 `text_co
 固定源码归档需要补齐构建入口读取的 Git commit、tree 和子模块身份。[Git 元数据恢复脚本](restore_vendor_git.sh) 使用固定提交元数据，从已验证的归档恢复 Git blob 并复核提交。脚本引用同一任务目录内的 `source-tree`、`xllm-dsv41-pr2844/source`、`source-ready` 和 [子模块固定清单](submodules.tsv)，[Git blob 恢复工具](fill_archive_git_objects.py) 与脚本同目录。在 910C 主机上核对了根项目 4009、xLLM Ops 1709、FLA 1616 个 blob，复用原 Git 对象补齐其余必需子模块。实际构建对 [CATLASS 构建检查](catlass-optional-sources.patch) 做了窄范围适配，使两个使用相同固定提交的 include 副本共享测试和 DSL 子模块例外。
 
 TileLang 在 910C 上生成了 13 组 manifest，核对到 1347 个非空编译对象。两组推测解码验证相关 manifest 均包含宽度 5 的编译对象。该回执覆盖提前编译阶段，服务端实效由后续整机生成和压测验证。[TileLang 阶段回执](xllm-pr2844-tilelang-receipt.json)
+
+xLLM 固定依赖中的 A3 Flash Linear Attention wheel 已生成，校验了完整 ZIP 和 SHA-256。回执保留来源 revision、包名和内容摘要，便于复用同一工件。[FLA wheel 回执](xllm-pr2844-fla-wheel-receipt.json)
 
 CANN 9.1 的 `log/log.h` 由 SDK 的 `include/op_common` 提供。首次主构建中，QLI V2 metadata 与 Sparse Flash MLA metadata 的 ACLNN 宿主包装层缺少该包含目录。[构建补丁](cann91-cust-opapi-include.patch) 将同一 SDK 路径添加到 `cust_opapi`。用原镜像和已配置的构建目录重测 `cust_opapi`，三个此前中止的编译单元均生成对象，定向构建退出 0。按生成的生产链接参数另行生成 `libcust_opapi.so`，在同一 SDK 镜像执行 `ldd -r`，全部动态依赖解析成功。[定向编译和动态链接回执](xllm-pr2844-cust-opapi-receipt.json)
 
