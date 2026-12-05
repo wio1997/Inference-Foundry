@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from inspect import signature
 import json
 from pathlib import Path
 import sys
@@ -31,9 +32,22 @@ def frozen_requests(runtime, input_length):
     return rows, entry['sha256']
 
 
+def fingerprint_stream_output(fingerprints, choices):
+    for choice in choices:
+        delta = choice.get('delta') or {}
+        fragments = {
+            'content': choice.get('text') or delta.get('content'),
+            'reasoning': delta.get('reasoning_content') or delta.get('reasoning'),
+        }
+        for kind, text in fragments.items():
+            if isinstance(text, str):
+                fingerprints[kind].update(text.encode('utf-8'))
+
+
 def sample(rows, args, probe):
     barrier = Barrier(CONCURRENCY, timeout=30)
     prefix = 'mix-bg-' + uuid.uuid4().hex
+    capture_output = 'on_choices' in signature(probe.capture).parameters
 
     def one(item):
         index, row = item
@@ -49,7 +63,13 @@ def sample(rows, args, probe):
         })
         if index < CONCURRENCY:
             barrier.wait()
-        observed = probe.capture(http, 1200, rid, 1)
+        if capture_output:
+            fingerprints = {kind: hashlib.sha256() for kind in ('content', 'reasoning')}
+            def on_choices(choices):
+                fingerprint_stream_output(fingerprints, choices)
+            observed = probe.capture(http, 1200, rid, 1, on_choices=on_choices)
+        else:
+            observed = probe.capture(http, 1200, rid, 1)
         start, headers, end, frames, finishes, usage, _, _ = observed
         if index == args.target_index:
             with (args.out / 'client.jsonl').open('x', encoding='utf-8') as stream:
@@ -59,9 +79,12 @@ def sample(rows, args, probe):
         if set(finishes.values()) != {'length'}:
             raise ValueError(f'Unexpected finish reason for request slot {index}')
         first, = [mark for mark, kinds, _ in frames if 'content' in kinds][:1]
-        return {'rid': rid, 'slot': index, 'start_ns': start, 'headers_ns': headers,
-                'first_content_ns': first, 'end_ns': end, 'input_tokens': args.input_tokens,
-                'output_tokens': OUTPUT_TOKENS, 'diagnostic_target': index == args.target_index}
+        record = {'rid': rid, 'slot': index, 'start_ns': start, 'headers_ns': headers,
+                  'first_content_ns': first, 'end_ns': end, 'input_tokens': args.input_tokens,
+                  'output_tokens': OUTPUT_TOKENS, 'diagnostic_target': index == args.target_index}
+        if capture_output:
+            record['rendered_output_sha256'] = {kind: digest.hexdigest() for kind, digest in fingerprints.items()}
+        return record
 
     with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
         return list(pool.map(one, enumerate(rows)))

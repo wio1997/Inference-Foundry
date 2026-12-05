@@ -259,6 +259,8 @@ AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名
 
 备用 910C 的 copy-ready 诊断已取得完整设备和双锁并开始加载模型。解析按各 TP rank 的 native step 关联下一批模式、全局 Extend 与上一结果拷贝就绪，分别统计回收等待和下一批的主机调用耗时。两段独立 Prefill 采样在该实际诊断的解析成功后接续。阶段回执只记录诊断运行和准备，正式性能仍用独立的无埋点压测。 [诊断接续回执](sglang-copy-ready-device-followup.json)
 
+诊断客户端按请求序号保存两类输出文本的 SHA-256，分别覆盖正文和推理文本。哈希以到达顺序累积，SSE 分帧变化不影响相同文本的摘要。采样和候选使用同一份可选 SSE 观察补丁，已有四档 AISBench 口径照旧。摘要对照仍需候选完成。[客户端验证回执](sglang-diagnostic-stream-digests.json) · [观察补丁](sglang-trace-output-observer.patch)
+
 首段设备采样曾在模型就绪后因旧 G48 rank 回执冲突退出。已将输出移入每次诊断的独立目录，保留原回执及显式 arming 标记。重跑通过模型启动并写出新 G48 回执，随后另一处硬编码的 vendor-hit 文件遇到旧回执。为其单独挂载每轮输出目录，并在固定镜像中验证新挂载和两个旧回执的摘要。固定镜像内的 DSpark 支持异构 DP 轮，原计划会禁用两类图执行。CPU 测试核对四路假定 token 计数及本地视图。后续诊断队列等待两段原配方设备采样，随后验证单一协调开关。当前尚无该候选的设备结果。 [采样恢复与候选回执](sglang-g48-isolation-and-dp-coordination.json)
 
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
