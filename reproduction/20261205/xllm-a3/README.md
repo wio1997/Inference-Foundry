@@ -241,6 +241,8 @@ DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一�
 
 新版复编实际通过 `XllmKernelCausalConv1d` 和 `XllmKernelCausalConv1dQkv` 两个 AscendC 目标，读取四个变体的目标文件和元数据摘要。构建容器内的 FLA 26.10.0 OPP 仍保留原 `CausalConv1d`，注册表摘要与官方 wheel 相同。三框架当前入口及各自的并行与调度参数见 [单机混部对照契约](single-node-contract.md)。[算子编译回执](xllm-a3-refresh-causal-conv-preflight.json)
 
+AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名解析失败。用 Cargo 1.96.0 按原 manifest 锁定 safetensors 与 tokenizers 的依赖，共打包 91 个 crate。目标机在相同 ARM64 镜像内断网将两个库编译到原 CMake 目标目录，哈希已核对。整包接续继续等待最终构建回执。[恢复入口](build_xllm_a3_current_rust_offline.sh) · [离线回执](xllm-a3-current-rust-offline.json) · [safetensors 锁文件](safetensors.Cargo.lock) · [tokenizers 锁文件](tokenizers.Cargo.lock)
+
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
 
 主节点 SGLang 正式队列若因未取得整机资源到期，观测队列只读检查设备进程和 16 路 HBM，不在等待时持锁。确认整机恢复后再走原发布、整机锁与四档校验入口。真实服务或测试失败仍保留结果供诊断。[资源恢复接续](queue_sglang_formal_on_resource_recovery.sh)
