@@ -29,6 +29,12 @@ if [[ -s "$source_stage/rust-cargo-home.txt" ]]; then
   [[ "$cargo_home" == "$source_path/build/task18-cargo-offline."*"/home" && -s "$cargo_home/config.toml" ]]
   resume_env+=(-e "CARGO_HOME=$cargo_home" -e CARGO_NET_OFFLINE=true -e CARGO_BUILD_JOBS=8)
 fi
+if [[ -s "$source_stage/mooncake-go-cache.txt" ]]; then
+  go_cache=$(realpath -- "$(cat "$source_stage/mooncake-go-cache.txt")")
+  [[ "$go_cache" == "$source_path/build/task18-go."* && -d "$go_cache/proxy" ]]
+  resume_env+=(-e "GOPROXY=file://$go_cache/proxy" -e "GOMODCACHE=$go_cache/modules"
+    -e "GOCACHE=$go_cache/build-cache" -e GOTOOLCHAIN=local)
+fi
 if [[ -n "${TASK18_XLLM_NATIVE_RESUME_LOG:-}" ]]; then
   resume_log=$(realpath -- "$TASK18_XLLM_NATIVE_RESUME_LOG")
   [[ -s "$source_stage/rust-cargo-home.txt" && -s "$source_stage/recorded-kernel-hashes.json" ]]
