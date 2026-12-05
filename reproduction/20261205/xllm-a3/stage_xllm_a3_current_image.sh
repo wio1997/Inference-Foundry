@@ -12,6 +12,7 @@ flock -n "$stage_fd"
 manifest=44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22
 image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
 tag=task18-xllm-a3-current:44f3ca5ed6fd
+if [[ "$mode" == verify || ! -s image-verified.json ]]; then
 python3 - "$manifest" "$image" <<'PY'
 import hashlib
 import json
@@ -55,10 +56,76 @@ receipt.write_text(json.dumps({"manifest_digest": "sha256:" + manifest, "config_
                                "verified_descriptors": len(descriptors), "platform": "linux/arm64"}) + "\n")
 receipt.replace("image-verified.json")
 PY
+fi
 
 [[ "$mode" == import ]] || exit 0
+printf '%s  %s\n' "$manifest" dir/manifest.json | sha256sum -c -
+python3 - "$manifest" "$image" <<'PY'
+import json
+from pathlib import Path
+import sys
+manifest, image = sys.argv[1:]
+assert json.loads(Path("image-verified.json").read_text()) == {
+    "manifest_digest": "sha256:" + manifest, "config_digest": image,
+    "verified_descriptors": 29, "platform": "linux/arm64",
+}
+PY
 if ! docker image inspect "$image" >/dev/null 2>&1; then
-  ionice -c 3 nice -n 15 skopeo copy "dir:$stage/dir" "docker-daemon:$tag"
+  pool=$(realpath -- "${3:?Shared device reservation directory is required for image import}")
+  benchmark_lock=$(realpath -- "${4:?Shared benchmark lock is required for image import}")
+  [[ -d "$pool" && -f "$benchmark_lock" ]]
+  first=0
+  last=15
+  legacy=
+  if [[ -n "${5:-}" ]]; then
+    physical=$5
+    [[ "$physical" =~ ^[0-7]$ ]]
+    first=$((2 * physical))
+    last=$((first + 1))
+    legacy=$(realpath -- "${6:?The peer legacy device lock directory is required}")
+    [[ -d "$legacy" ]]
+  fi
+  # Coordinate host I/O with the existing launchers without starting an NPU workload.
+  for ((device = first; device <= last; ++device)); do
+    [[ -f "$pool/$device" ]]
+    exec {guard_fd}>>"$pool/$device"
+    flock -n "$guard_fd" || exit 73
+    if [[ -n "$legacy" ]]; then
+      [[ -f "$legacy/device-$device.lock" ]]
+      exec {guard_fd}>>"$legacy/device-$device.lock"
+      flock -n "$guard_fd" || exit 73
+    fi
+  done
+  exec {benchmark_fd}<>"$benchmark_lock"
+  flock -n "$benchmark_fd" || exit 73
+  if command -v skopeo >/dev/null 2>&1; then
+    ionice -c 3 nice -n 15 skopeo copy "dir:$stage/dir" "docker-daemon:$tag" || exit 78
+  else
+    # Docker's archive loader accepts compressed layer members and preserves the raw config.
+    ionice -c 3 nice -n 15 python3 - "$stage/dir" "$tag" <<'PY' | docker load || exit 78
+import io
+import json
+from pathlib import Path
+import sys
+import tarfile
+
+directory, tag = Path(sys.argv[1]), sys.argv[2]
+image = json.loads((directory / "manifest.json").read_text())
+layers = []
+with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as output:
+    config = directory / image["config"]["digest"].removeprefix("sha256:")
+    output.add(config, arcname="config.json", recursive=False)
+    for number, layer in enumerate(image["layers"]):
+        name = f"layer-{number:02d}.tar.gz"
+        source = directory / layer["digest"].removeprefix("sha256:")
+        output.add(source, arcname=name, recursive=False)
+        layers.append(name)
+    raw = json.dumps([{"Config": "config.json", "RepoTags": [tag], "Layers": layers}]).encode()
+    member = tarfile.TarInfo("manifest.json")
+    member.size = len(raw)
+    output.addfile(member, io.BytesIO(raw))
+PY
+  fi
 fi
 [[ $(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image") == "$image linux/arm64" ]]
 timeout --kill-after=10 90 docker run --rm -i --runtime=runc --network=none --cpus=1 --memory=1200m \
