@@ -1,0 +1,81 @@
+{
+  "scope": "Same fixed 256K SGLang C16 target across TP ranks, measured per rank without summation.",
+  "trace_sha256": {
+    "scheduler-397.jsonl": "4807042e4c357e5404ca82ab734fe192ae13ca9d0c81219830b1686cf5ee6551",
+    "scheduler-416.jsonl": "c671021a9ef2f2298001bb1cdaf7865d3d136617a6e5d3e7b93ed91a833649e4",
+    "scheduler-438.jsonl": "ce30a362d4c228e6d0e3dfeaf2b9df9429fb5608edf59db3a2b88c2b834f5429",
+    "scheduler-458.jsonl": "163db8f1c4faf1269aae77bfe85cf7bc96756d7c6e3a6a04301b9d20673e610a"
+  },
+  "next_target_native_step_offsets": {
+    "1": 128,
+    "2": 151,
+    "final": 1
+  },
+  "fixed_offset_cohorts": {
+    "1": {
+      "rank_wait": {
+        "4": {
+          "median_seconds": 0.061815045,
+          "sum_seconds": 7.901235401
+        },
+        "5": {
+          "median_seconds": 0.0617791285,
+          "sum_seconds": 7.901196313
+        },
+        "6": {
+          "median_seconds": 0.0617387115,
+          "sum_seconds": 7.902404675
+        },
+        "7": {
+          "median_seconds": 0.0617612075,
+          "sum_seconds": 7.901566153
+        }
+      },
+      "rank_4_next_target_submit_before_recovery": 128,
+      "rank_4_median_next_target_submit_minus_recovery_ms": -56.8844155
+    },
+    "2": {
+      "rank_wait": {
+        "4": {
+          "median_seconds": 0.855844056,
+          "sum_seconds": 127.734044566
+        },
+        "5": {
+          "median_seconds": 0.855464609,
+          "sum_seconds": 127.724857706
+        },
+        "6": {
+          "median_seconds": 0.855656198,
+          "sum_seconds": 127.753122418
+        },
+        "7": {
+          "median_seconds": 0.855564994,
+          "sum_seconds": 127.720609706
+        }
+      },
+      "rank_4_next_target_submit_before_recovery": 0,
+      "rank_4_median_next_target_submit_minus_recovery_ms": 16.63321
+    }
+  },
+  "audited_context": {
+    "input_tokens": 262144,
+    "output_tokens": 1024,
+    "concurrency": 16,
+    "successful_requests": 32,
+    "source_image": "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+    "analysis_scheduler_sha256": "f6d8f9105d002c662a3eed8f06f9d127cc7fb2ebf02b4178277a34ea8e5302f7",
+    "scheduler_source_evidence": "sglang-following-batch-trace-preflight.json"
+  },
+  "local_sensitivity": {
+    "scope": "Single target's first-to-last output progress interval. Neither a capacity estimate nor an observed throughput improvement.",
+    "output_progress_seconds": 143.618599249,
+    "reference_decode_rate_multiplier": 1.5,
+    "needed_seconds_removed": 47.87286641633334,
+    "avg_ms_removed_per_intervening_submission_if_the_only_change": 317.03885043929364
+  },
+  "diagnosis": {
+    "observed": "On all four TP ranks, 151 nonfinal target decode results had exactly one intervening native submission without the target. Rank 4 returned from result recovery before submitting the next target-containing batch in all those cases.",
+    "unknown": "The intervening submission's mode, overlap, and the previous result's ready time were absent in the target-only observation.",
+    "next_capture": "Join by native scheduler step. Record the existing copy-event query before the intervening submission and its mode, global extend status and host span. Prior copy already ready plus the intervening forward spanning a material fraction of the delay supports testing result publication before that submission. An unready copy requires separating previous device work from submission-side barriers in a focused device trace."
+  }
+}
