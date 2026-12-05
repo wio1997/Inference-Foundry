@@ -82,6 +82,8 @@ API 接纳上限 32 的复验通过首个 32K 正式阶段。32 条请求均返�
 
 32K 客户端同时存在等待首 token 与正在输出的请求时，xLLM 累计约 233.77 秒，SGLang 约 53.27 秒。xLLM 按到达顺序前 16 条的 TTFT 中位数为 110.42 秒，后 16 条为 2.39 秒。对应 SGLang 值为 8.50 秒和 3.37 秒。后续使用每轮 DP 预填充组批和请求进度核对差距来源。[计时复算入口](export_xllm_formal_timeline.py)
 
+64K 正式阶段也通过原输入、32 条成功与 SQLite 实测峰值 C16 验证，输出 93.8962 TPS，平均/P99 TTFT 为 88.919/254.855 秒，平均/P99 TPOT 为 80.0/287.3 ms/token。同机 SGLang 此档为 257.3568 TPS。xLLM 同期原生服务平均 TTFT 为 88.618 秒，客户端为 88.919 秒；32K 的同一组数字为 60.703 和 60.854 秒。等待时间主要已在 native 请求统计内出现。[64K 正式与原生时钟回执](xllm-pr2844-formal-64k-qualified.json) [原生时钟复算](compare_xllm_native_client_times.py)
+
 整机启动前，[设备认领助手](acquire_910c_node.sh) 沿用已有 16 个逻辑设备锁和设备空闲检查。遇到锁竞争或设备仍有进程时释放本轮锁并限时复查。已单独验证成功持锁和两类竞争回退，真机启动由原队列接续。
 
 SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。
@@ -112,6 +114,8 @@ Ascend 910C 单机 16 个逻辑设备，Eco-Tech 1017 W8A8，C16，每档 16 条
 已核对两个融合补丁可顺序应用在原始三份源码上并通过语法检查。模拟流验证了同流复用、跨流事件顺序、空行和设备切换。真机需要确认算子输出一致，并测量新增拷贝与减少的分配分别占用多少时间。[FuseEP 路由缓冲区补丁](sglang-a3-fuseep-route-workspace.patch)
 
 目标节点已从 SGLang 四档实测时的三份固定源文件另行准备合并候选。原指纹与部署清单一致，候选的三份 Python 文件均通过编译检查。该准备步骤将文件绑定到已实测的源码版本，设备测试仍待执行。[合并候选指纹](sglang-a3-two-donor-source-receipt.json)
+
+目标节点已生成独立运行目录和候选 Docker 参数，八份输入与已测运行目录共用文件 inode，源文件及算子按指纹复制，设备侧验收记录在新的目录生成。候选启动和四个长短请求验证已排队，先验证两个 Prefill 路径可执行，再比较端到端数据。[运行目录准备](stage_sglang_two_donor_runtime.py) [设备冒烟入口](run_sglang_two_donor_smoke.sh)
 
 xLLM 压测入口取 `/vars?console=1` 的阶段前后计数差，检查实际接纳的 prompt token 合计、前缀缓存命中和 API 限流。真机复现了 bRPC 对默认 Python 客户端返回 HTML 的行为，加入 `console=1` 后读到纯文本。另留阶段观察器及复核入口，按原始 SQLite 时钟核对补采样点。[压测入口](run_xllm_aisbench.py) [计数观察器](observe_xllm_phase_counters.py) [保留数据复核](verify_xllm_retained_counter_phases.py)
 
