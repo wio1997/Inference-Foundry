@@ -10,11 +10,19 @@ recipe="$root/foundry-reference-verified/reproduction/20261128/width4-steady"
 image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
 
 deadline=$((SECONDS + 31500))
-until [[ -s log/vllm-reference-oci-stage.exit ]]; do
+image_ready() {
+  local marker
+  for marker in log/vllm-reference-oci-stage.exit log/vllm-peer-import.exit; do
+    if [[ -s "$marker" && $(cat "$marker") == 0 ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+until image_ready; do
   ((SECONDS < deadline)) || exit 75
   sleep 30
 done
-[[ $(cat log/vllm-reference-oci-stage.exit) == 0 ]]
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
 
 mapfile -t prepared < <(find foundry-runs -maxdepth 2 -type f -name prepared.json -print)

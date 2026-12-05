@@ -86,6 +86,8 @@ API 接纳上限 32 的复验通过首个 32K 正式阶段。32 条请求均返�
 
 128K 预热完成了 16 条、每条 1024 token 的请求。正式阶段两个 rank 在 `dispatch_ffn_combine` 申请 2.83 GiB 工作区失败。本次复验保留 6 GiB KV、4096 行 Engram 和 C16，在现有 eager 分块路径给单次 EP 源的 tile 设 1024 行上限。EP16 和 top-6 下，每块接收容量的保守上界为 98304。四档复验按 128K、256K、32K、64K 执行，以便先确认长档容量。[128K 原件回执](xllm-pr2844-128k-mc2-boundary.json) [MoE 分块补丁](xllm-prefill-mc2-tile-limit.patch)
 
+1024 行复验的 128K 预热通过，正式阶段工作区申请降到 1.42 GiB，失败 rank 当时余量为 1.35–1.39 GiB。本轮已用同一分块实现排队重试 512 行，每块路由容量上界为 49152。另备一份 Prefill 观测补丁，可在每 DP 的 TP leader 记录未填充的 DP 行数、Decode 标记和实际回放尾段，计划用于独立诊断。[1024 行实际回执](xllm-pr2844-128k-mc2-1024-trial.json) [DP Prefill 观测](xllm-dsv41-prefill-dp-observation.patch)
+
 整机启动前，[设备认领助手](acquire_910c_node.sh) 沿用已有 16 个逻辑设备锁和设备空闲检查。遇到锁竞争或设备仍有进程时释放本轮锁并限时复查。已单独验证成功持锁和两类竞争回退，真机启动由原队列接续。
 
 SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。
@@ -121,8 +123,12 @@ Ascend 910C 单机 16 个逻辑设备，Eco-Tech 1017 W8A8，C16，每档 16 条
 
 合并候选已经通过真机冒烟，四条 972-token 输入均返回 16 个输出 token。独立数值探针运行时会比较真实 Prefill 的异步查表行和原同步查表行，以及 FuseEP 的复用与原路由元数据。探针只记录首个有数据的检查，另有独立运行目录，设备复核已经排队。[真机冒烟回执](sglang-a3-two-donor-smoke-receipt.json) [数值检查准备](stage_sglang_numeric_probe.py)
 
+独立数值检查在 16 个 rank 上通过。Engram 的 BF16 `[8, 24, 256]` 查表行与同步路径精确相等。FuseEP 的 `[243, 6]` 路由 ID、权重及 `[243]` 活动掩码分别与原路径精确相等。四条 972→16 请求均完成。正式运行目录已重新生成并使用原数据指纹，带时钟的测量入口可在相同配方下启动。[数值回执](sglang-a3-two-donor-device-numeric-receipt.json) [正式运行入口](run_sglang_two_donor_smoke.sh)
+
 xLLM 压测入口取 `/vars?console=1` 的阶段前后计数差，检查实际接纳的 prompt token 合计、前缀缓存命中和 API 限流。真机复现了 bRPC 对默认 Python 客户端返回 HTML 的行为，加入 `console=1` 后读到纯文本。另留阶段观察器及复核入口，按原始 SQLite 时钟核对补采样点。[压测入口](run_xllm_aisbench.py) [计数观察器](observe_xllm_phase_counters.py) [保留数据复核](verify_xllm_retained_counter_phases.py)
 
 原对照的 vLLM A3 镜像已核对 arm64 manifest 和 Foundry 记录的 Docker config ID。原配方复跑使用 [固定镜像回执](vllm032rc1-a3-oci-manifest.json) 中的 arm64 摘要，18 层的注册表压缩总量为 9.53 GB。[镜像准备脚本](stage_vllm_reference_image.sh) 将镜像先保存在任务目录，核对 manifest 后再导入 Docker 并核对镜像 ID。拉取排在同节点当前验证之后。
 
 [vLLM 原单机复跑入口](run_vllm_reference_single.sh) 使用现有全设备认领、已有客户端测量锁和原 Foundry 启动验证。已在目标主机校验发布入口生成的 8 个阶段，输入并发 16，输出 1024。正式执行等待镜像导入并核对历史镜像 ID，待取得实测回执。
+
+已在两个内网节点核对完整的 ARM64 缓存镜像 ID。内网使用有界压缩归档，从已验证的缓存读取参考镜像。导入与正式计分错开，启动前再次核对目标镜像 ID。内网归档正在传输。[内网核对](vllm032rc1-peer-source-proof.json) [归档准备](stage_vllm_reference_from_peer.sh) [镜像导入](import_vllm_reference_from_peer.sh)

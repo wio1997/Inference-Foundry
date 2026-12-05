@@ -5,10 +5,28 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
 runtime=$(realpath -- "${1:?Staged fusion runtime is required}")
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
+benchmark_lock=${3:-}
+numeric_summary=${4:-}
 [[ "$runtime" == "$root/sglang-fusion-inputs/two-donor-runtime."* ]]
 [[ -s "$runtime/fusion-launch-argv.json" && -s "$runtime/fusion-source-receipt.json" ]]
 recipe="$root/foundry-reference-verified/reproduction/20261128/width4-steady"
 image=sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
+if [[ -n "$benchmark_lock" ]]; then
+  [[ -s "$numeric_summary" && ! -e "$runtime/baseline/sglang/server.log" ]]
+  python3 - "$runtime/fusion-source-receipt.json" "$numeric_summary" <<'PY'
+import json, sys
+from pathlib import Path
+candidate, verified = (Path(name) for name in sys.argv[1:])
+summary = json.loads(verified.read_bytes())
+assert set(summary['components']) == {'engram', 'fuseep'}
+assert all(item['ranks'] == 16 and item['all_equal'] for item in summary['components'].values())
+diagnostic = json.loads((verified.parent.parent / 'fusion-source-receipt.json').read_bytes())
+runtime = json.loads(candidate.read_bytes())
+assert all(diagnostic['patch_sha256'][key] == digest for key, digest in runtime['patch_sha256'].items())
+assert {p: row['measured_sha256'] for p, row in diagnostic['source_files'].items()} == {
+    p: row['measured_sha256'] for p, row in runtime['source_files'].items()}
+PY
+fi
 
 deadline=$((SECONDS + 29000))
 for key in xllm-smoke-pr2844 xllm-aisbench-pr2844; do
@@ -18,8 +36,12 @@ for key in xllm-smoke-pr2844 xllm-aisbench-pr2844; do
   done
 done
 
-out=$(mktemp -d -- "$runtime/smoke.XXXXXX")
-printf '%s\n' "$out" > log/active-sglang-two-donor-smoke.txt
+phase=smoke
+if [[ -n "$benchmark_lock" ]]; then
+  phase=benchmark
+fi
+out=$(mktemp -d -- "$runtime/$phase.XXXXXX")
+printf '%s\n' "$out" > "log/active-sglang-two-donor-$phase.txt"
 name="task18-sglang-fusion-${out##*.}"
 source "$root/acquire_910c_node.sh"
 acquire_910c_node "$pool" "$out/npu-before.txt" 2700
@@ -59,3 +81,8 @@ mv -- "$out/models.json.next" "$out/models.json"
 mv -- "$out/health.txt.next" "$out/health.txt"
 python3 "$recipe/check_ready.py" --engine sglang --container "$name" > "$out/ready.json"
 python3 "$root/probe_sglang_fusion_prefill.py" "$out/models.json" "$out/prefill-smoke.json"
+if [[ -n "$benchmark_lock" ]]; then
+  model=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["model"])' "$runtime/assets-state.json")
+  python3 "$runtime/run_benchmark.py" --engine sglang --runtime-root "$runtime" --model-path "$model" \
+    --server-container "$name" --benchmark-lock "$benchmark_lock" --execute > "$out/aisbench.log" 2>&1
+fi
