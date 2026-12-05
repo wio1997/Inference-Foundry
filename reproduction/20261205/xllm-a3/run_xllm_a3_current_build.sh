@@ -57,6 +57,9 @@ docker run --rm --runtime ascend --security-opt seccomp=unconfined --network hos
     source /usr/local/Ascend/cann/set_env.sh
     test "$CANN_VERSION" = 9.3.0
     export LD_LIBRARY_PATH="/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    # The image entrypoint sets these paths for native Triton subprocesses.
+    python_site=$(python3 -c '"'"'import sysconfig; print(sysconfig.get_path("purelib"))'"'"')
+    export LD_LIBRARY_PATH="$python_site/torch/lib:$python_site/torch_npu/lib:$LD_LIBRARY_PATH"
     python3 -c '"'"'import torch, torch_npu; from scripts.build_support.utils import get_ascend_platform; assert get_ascend_platform() == "a3" and torch.npu.device_count() == 1'"'"'
     if [[ "${TASK18_XLLM_RESUME_CMAKE:-0}" == 1 ]]; then
       python3 /task18-resume.py /task18-retry.log --recorded-kernel-hashes /task18-recorded-kernel.json

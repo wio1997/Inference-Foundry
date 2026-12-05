@@ -245,6 +245,12 @@ DeepInfer 96.4% 备用图捕获验证可在四条短请求通过后继续发一�
 
 AscendC 的 proto 和 opapi 通过后，整包构建遇到 Cargo registry 域名解析失败。用 Cargo 1.96.0 按原 manifest 锁定 safetensors 与 tokenizers 的依赖，共打包 91 个 crate。目标机在相同 ARM64 镜像内断网编译了两个 Rust 库。原整包入口仍会触发未继承离线配置的 CMake 自定义目标，第二次从正式 CMake 目标断网执行已退出 0，两个库的摘要保持一致。接续入口核对两份已完成的 NPU 内核产物，并把离线设置传给原配置、编译及打包流程。整包回执待取得。[恢复入口](build_xllm_a3_current_rust_offline.sh) · [离线回执](xllm-a3-current-rust-offline.json) · [safetensors 锁文件](safetensors.Cargo.lock) · [tokenizers 锁文件](tokenizers.Cargo.lock)
 
+原生整包越过 Rust 后，Triton 子进程在生成第一个 l2norm 二进制时找不到 `libtorch_npu.so`。自定义编译入口补回固定镜像入口配置的 Torch 与 TorchNPU 库目录。在同一 A3 卡和构建目录复验后，CMake 生成了 45 组 `.npubin` 与 JSON 元数据并写出完成标记。整包接续进入后续 C++ 目标。[Triton 回执](xllm-a3-current-triton-and-dspark.json)
+
+新源码的 C++ 草稿规划从 `config.json` 根对象读取 DSpark 噪声 token 和目标层，1017 权重把两项放在 `text_config`。新版启动用现有的临时模型视图提供 `128799` 与 `[37, 38, 39]`，继续使用四个提案和原始分片。已在 BAAI 真实权重上离线核对两个视图的字段和分片链接，整模启动与草稿执行待验证。[模型视图](prepare_xllm_context.py) · [16 rank 入口](launch_xllm_pr2844_ranks.sh)
+
+主节点镜像导入因共享锁等待期满退出 73。持久入口沿用原设备池与 AISBench 锁，在锁冲突时接续，导入错误保留终态。[镜像导入队列](queue_xllm_a3_current_image_import.sh)
+
 已准备同一 256K 诊断负载的第 1 和第 32 个 Prefill chunk 的独立设备采样。只对目标 DP 的 TP 首卡采一轮，用 scheduler native step、worker marker、`torch_to_npu` flow 与内核 CSV 建立归属。匹配规则、原 P/D marker 和部署参数均已核对。备用节点的下一批模式诊断因整机等待超时退出且未启动服务，接续队列已部署。DeepInfer 容量检查结束后，待卡位和 HBM 满足原条件，再补跑主机诊断与两次设备采样。[采样入口](queue_sglang_prefill_device_windows.sh) [前置回执](sglang-mixed-prefill-device-profile-preflight.json)
 
 主节点 SGLang 正式队列若因未取得整机资源到期，观测队列只读检查设备进程和 16 路 HBM，不在等待时持锁。确认整机恢复后再走原发布、整机锁与四档校验入口。真实服务或测试失败仍保留结果供诊断。[资源恢复接续](queue_sglang_formal_on_resource_recovery.sh)
