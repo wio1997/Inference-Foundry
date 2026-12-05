@@ -72,6 +72,45 @@ def decode_wait_by_following_mode(events):
     return observations
 
 
+def decode_copy_readiness(events):
+    target_steps = sorted({row['scheduler_step'] for row in events
+                           if row['phase'] == 'scheduler.run_batch' and 'scheduler_step' in row})
+    successor = dict(zip(target_steps, target_steps[1:]))
+    groups = defaultdict(list)
+    for row in events:
+        if (row['phase'], row.get('mode')) != ('scheduler.result_wait', 'decode'):
+            continue
+        step = row['scheduler_step']
+        next_target = successor.get(step)
+        target_offset = next_target - step if next_target is not None else None
+        actual_offset = row['following_scheduler_step'] - step if 'following_scheduler_step' in row else None
+        mode = row.get('following_batch_mode')
+        status = row.get('copy_status_before_following', 'not_observed')
+        wait_ns = row['end_ns'] - row['start_ns']
+        following_ns = row.get('following_batch_host_ns')
+        if wait_ns < 0 or (following_ns is not None and not 0 <= following_ns <= wait_ns):
+            raise ValueError('The following host submission is outside its result-wait boundary')
+        key = (target_offset, actual_offset, mode, row.get('following_global_extend'), status)
+        groups[key].append((wait_ns, following_ns))
+
+    output = []
+    for (target_offset, actual_offset, mode, extend, status), spans in sorted(groups.items(), key=lambda item: str(item[0])):
+        durations = [host for _, host in spans if host is not None]
+        output.append({
+            'next_target_submission_offset': target_offset,
+            'observed_following_submission_offset': actual_offset,
+            'following_mode': mode,
+            'global_extend': extend,
+            'previous_copy_status_at_following_entry': status,
+            'rounds': len(spans),
+            'result_wait_median_ms': median(wait for wait, _ in spans) / 1e6,
+            'following_host_median_ms': median(durations) / 1e6 if durations else None,
+            'remaining_host_wait_median_ms': median(wait - host for wait, host in spans if host is not None) / 1e6
+            if durations else None,
+        })
+    return output
+
+
 def prefill_chunk_windows(events):
     chunks = [row for row in events if row['phase'] == 'scheduler.target_work']
     phases = ('worker.forward_call', 'scheduler.run_batch', 'scheduler.result_wait',
@@ -153,6 +192,9 @@ def main():
     }
     if any('following_batch_mode' in row for row in reference):
         output['decode_result_wait_by_following_mode'] = decode_wait_by_following_mode(reference)
+        output['decode_copy_readiness_by_tp_rank'] = {
+            str(events[0]['rank']): decode_copy_readiness(events) for events in worker_events
+        }
     print(json.dumps(output, indent=2))
 
 

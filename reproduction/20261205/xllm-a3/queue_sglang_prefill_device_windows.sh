@@ -3,11 +3,11 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
-capacity_exit=${1:?Prior DeepInfer capacity-check result path is required}
+prerequisite_exit=${1:?Prior prerequisite result path is required}
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
 runtime=$(cat log/trace-runtime.txt)
 tools=$(cat log/prefill-device-tools.txt)
-prior=log/single-trace-following-mode-after-build.exit
+prior=${3:-log/single-trace-following-mode-after-build.exit}
 exec {queue_fd}>log/prefill-device-windows.lock
 flock -n "$queue_fd"
 
@@ -25,7 +25,7 @@ declare -F task18_910c_node_idle >/dev/null || {
   exit 66
 }
 deadline=$((SECONDS + 35000))
-until [[ -s "$prior" && -s "$capacity_exit" ]]; do
+until [[ -s "$prior" && -s "$prerequisite_exit" ]]; do
   ((SECONDS < deadline)) || exit 75
   sleep 45
 done
@@ -55,6 +55,7 @@ prior_status=$(cat "$prior")
 case "$prior_status" in
   0) ;;
   73)
+    [[ $# == 2 ]] || exit "$prior_status"
     run=$(cat log/active-sglang-mixed-trace.txt)
     [[ "$run" == "$runtime/mixed-trace."* && ! -e "$run/server.log" ]]
     following_tools=$(cat log/following-mode-tools.txt)
