@@ -1,0 +1,68 @@
+--- a/sglang_scheduler_trace.py
++++ b/sglang_scheduler_trace.py
+@@ -325,6 +325,7 @@
+         self.single = legacy is not None
+         self.active = ()
+         self.current = ()
++        self.latest_submission = None
+         self.exports = SimpleQueue()
+         threading.Thread(target=self.write, name="request-trace-writer", daemon=True).start()
+
+@@ -676,22 +677,37 @@
+         outer = registry.current
+         registry.current = tuple((trace, fields) for trace, _, fields, _, _ in states)
+         try:
+-            if not states:
++            if not states and role != "mixed":
+                 return run(self, batch, *args, **kwargs)
+             start = CLOCK()
+             result = run(self, batch, *args, **kwargs)
+             end = CLOCK()
+         finally:
+             registry.current = outer
++        if role == "mixed":
++            native_step = getattr(batch, "forward_iter", getattr(self, "forward_ct", None))
++            global_extend = getattr(batch, "is_extend_in_batch", None)
++            registry.latest_submission = start, end, native_step, mode_of(batch), global_extend
+         for state in states:
+             end_run(self, batch, result, start, end, state)
+         return result
+
+-    def end_process(trace, inflight, before, start, end):
++    def end_process(trace, inflight, before, start, end, following):
+         _, req, dispatch_end, fields = inflight
+         trace.previous_result_end = end, fields["step"]
++        observation = {}
++        if following is not None:
++            submission_start, submission_end, native_step, mode, global_extend = following
++            if dispatch_end <= submission_start <= submission_end <= start:
++                observation = dict(following_batch_mode=mode,
++                                   following_batch_host_ns=submission_end - submission_start)
++                if type(native_step) is int:
++                    observation["following_scheduler_step"] = native_step
++                if type(global_extend) is bool:
++                    observation["following_global_extend"] = global_extend
+         trace.add("scheduler.result_wait", "run_batch return to result processing entry",
+-                  dispatch_end, start, "Scheduler.run_batch -> process_batch_result", batch_scope=True, **fields)
++                  dispatch_end, start, "Scheduler.run_batch -> process_batch_result", batch_scope=True,
++                  **fields, **observation)
+         trace.add("scheduler.process_batch_result", "Result processing host wall time", start, end,
+                   "Scheduler.process_batch_result", batch_scope=True, **fields)
+         output_tokens = len(req.output_ids)
+@@ -730,6 +746,7 @@
+             trace.processing = True
+         if not states:
+             return process(self, batch, result, *args, **kwargs)
++        following = registry.latest_submission
+         start = CLOCK()
+         try:
+             returned = process(self, batch, result, *args, **kwargs)
+@@ -738,7 +755,7 @@
+             for trace, _, _, outer in states:
+                 trace.processing = outer
+         for trace, inflight, before, _ in states:
+-            end_process(trace, inflight, before, start, end)
++            end_process(trace, inflight, before, start, end, following)
+         return returned
+
+     if role == "prefill":

@@ -204,3 +204,7 @@ SGLang 的独立 256K 诊断已在备用 910C 验证固定镜像、六份权重�
 重算 xLLM CANN 9.1 和 SGLang 原版 128K/C16 流式原件。xLLM 在 84.030 到 189.965 秒之间没有输出帧，区间起点有 11 条已开始输出、5 条仍等首帧。SGLang 最长帧间隔为 0.862 秒。服务端完成行与客户端完成时刻按顺序吻合至 1.16 ms，流式间隔不提供 xLLM 设备核因果。[xLLM 请求完成与流式回执](xllm-pr2844-128k-server-completion.json) [对照与图显存回执](task18-128k-stream-and-deepinfer-graph-headroom.json)
 
 DeepInfer 主节点 97% 实际分配 11028 个 KV 块，MHC pre 图捕获申请 210 MiB 时剩余 162.80 MiB。96.4% 候选按原测量估算可多留约 0.368 GiB，约 9160 个块，仍需验证图捕获和实际长档准入。[接续入口](queue_deepinfer_graph_headroom.sh)
+
+备用节点已核对 CANN 9.3 官方镜像、同路径构建树与转运时遗漏的传递 Git 对象库。备机只为编译使用一个物理设备的两份逻辑锁，容器仅映射其中一个逻辑设备，实测 `Ascend910_9382`，已进入 AscendC 编译。正式计分沿用主节点和整机锁。主节点可在验证完整包、镜像、源码和长档补丁后直接接续。[备用编译回执](xllm-cann93-peer-build-preflight.json) [包回收入口](fetch_xllm_cann93_peer_package.sh)
+
+后续 SGLang 诊断补记进入目标回收等待窗口的下一批本地模式、DP 同步后的 Extend 标记与主机提交耗时。CPU 夹具通过已提交其他请求 Prefill 和直接回收两种路径，已对实装 scheduler 再次生成埋点文件。[后续观测补丁](sglang-following-batch-trace.patch) [验证回执](sglang-following-batch-trace-preflight.json)

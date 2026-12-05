@@ -46,6 +46,20 @@ def decode_wait_by_following_batch(events):
             for key, values in sorted(groups.items())}
 
 
+def decode_wait_by_following_mode(events):
+    groups = defaultdict(list)
+    for event in events:
+        if (event['phase'], event.get('mode')) != ('scheduler.result_wait', 'decode'):
+            continue
+        following = event.get('following_batch_mode', 'no_following_submission_observed')
+        groups[following, event.get('following_global_extend')].append(event)
+    return [{'following_mode': mode, 'global_extend': extend, 'count': len(rows),
+             'median_wait_ms': median((row['end_ns'] - row['start_ns']) / 1e6 for row in rows),
+             'median_following_host_ms': median(row.get('following_batch_host_ns', 0) / 1e6 for row in rows)
+             if mode != 'no_following_submission_observed' else None}
+            for (mode, extend), rows in sorted(groups.items(), key=lambda item: str(item[0]))]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
@@ -93,6 +107,8 @@ def main():
         'host_timings': timings(reference),
         'decode_result_wait_by_following_batch': decode_wait_by_following_batch(reference),
     }
+    if any('following_batch_mode' in row for row in reference):
+        output['decode_result_wait_by_following_mode'] = decode_wait_by_following_mode(reference)
     print(json.dumps(output, indent=2))
 
 

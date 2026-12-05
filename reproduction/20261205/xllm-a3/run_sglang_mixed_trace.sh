@@ -10,7 +10,9 @@ input_tokens=${4:-262144}
 mode=${5:-after-formal}
 [[ "$input_tokens" == 131072 || "$input_tokens" == 262144 ]]
 [[ "$mode" == after-formal || "$mode" == isolated ]]
-[[ "$runtime" == "$root/sglang-diagnostic-inputs/two-donor-runtime."* && "$tools" == "$root/sglang-diagnostic-inputs/trace-tools" ]]
+parent="$root/sglang-diagnostic-inputs"
+[[ "$runtime" == "$parent/two-donor-runtime."* ]]
+[[ "$tools" == "$parent/trace-tools" || "$tools" == "$parent/following-batch-tools."* ]]
 [[ -s "$runtime/fusion-launch-argv.json" ]]
 [[ -s "$tools/scheduler.py" && -s "$tools/probe.py" && -s "$tools/sglang_scheduler_trace.py" ]]
 PYTHONPATH="$tools" python3 -B -c 'import brief'

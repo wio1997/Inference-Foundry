@@ -4,13 +4,19 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
 pool=$(realpath -- "${1:?Shared device lock directory is required}")
-deadline=$((SECONDS + 120000))
-for phase in vllm-reference-observer-retry deepinfer-pr285-single-full-python-retry sglang-two-donor-formal-full-python-retry; do
-  until [[ -s "log/$phase.exit" ]]; do
-    ((SECONDS < deadline)) || exit 75
-    sleep 45
+mode=${2:-primary}
+[[ "$mode" == primary || "$mode" == peer ]]
+if [[ "$mode" == primary ]]; then
+  deadline=$((SECONDS + 120000))
+  for phase in vllm-reference-observer-retry deepinfer-pr285-single-full-python-retry sglang-two-donor-formal-full-python-retry; do
+    until [[ -s "log/$phase.exit" ]]; do
+      ((SECONDS < deadline)) || exit 75
+      sleep 45
+    done
   done
-done
+else
+  [[ -n "${TASK18_LEGACY_NPU_LOCK_DIR:-}" ]]
+fi
 
 image=sha256:034b1c5d5469c89677ab8540134ba3a101fca05f2839e27748e57ee6bddcd4aa
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
@@ -30,10 +36,39 @@ else
 fi
 git -C "$candidate" diff --check
 
+registry=reference-images/xllm-official-a3-cann9.3
+if [[ "$mode" == primary && -s "$registry/peer-package-ready.txt" ]]; then
+  staged=$(cat "$registry/peer-package-ready.txt")
+  [[ "$staged" == "$root/$registry/peer-package."* && -x "$staged/package/xllm/xllm" ]]
+  [[ $(cat "$staged/source-head.txt") == "$(git -C "$candidate" rev-parse HEAD)" ]]
+  [[ $(cat "$staged/image-id.txt") == "$image" ]]
+  (cd -- "$staged/package" && sha256sum -c --quiet ../package-files.sha256)
+  [[ $(sha256sum "$staged/package/xllm/python/models/deepseek_v41.py" | cut -d ' ' -f 1) == $(cut -d ' ' -f 1 "$candidate/replay-hc-source.sha256") ]]
+  reuse="$candidate/build/lib.linux-aarch64-$(basename -- "$staged")"
+  if [[ ! -d "$reuse" ]]; then
+    pending=$(mktemp -d "$candidate/build/.peer-package.XXXXXX")
+    cp -a -- "$staged/package/." "$pending/"
+    mv -T -- "$pending" "$reuse"
+  fi
+  (cd -- "$reuse" && sha256sum -c --quiet "$staged/package-files.sha256")
+  sha256sum "$reuse/xllm/xllm" >"$candidate/cann93-build.sha256"
+  printf '%s\n' "$reuse" >"$registry/package-ready.txt"
+  printf 'Verified peer build package is ready for the same-node benchmark\n'
+  exit 0
+fi
+
 source "$root/acquire_910c_node.sh"
-acquire_910c_node "$pool" "$candidate/npu-before-build.txt" 2700
-docker run --rm --runtime runc --network host --ipc private --shm-size 8g --privileged --cap-add IPC_LOCK \
+device_scope=full
+device_options=(--privileged)
+if [[ "$mode" == peer ]]; then
+  device_scope=first-physical-device
+  device_options=(--security-opt seccomp=unconfined --device /dev/davinci0 --device /dev/davinci_manager
+                  --device /dev/devmm_svm --device /dev/hisi_hdc)
+fi
+acquire_910c_node "$pool" "$candidate/npu-before-build.txt" 2700 "$device_scope"
+docker run --rm --runtime runc --network host --ipc private --shm-size 8g "${device_options[@]}" --cap-add IPC_LOCK \
   --cpus 12 --memory 72g --label task=TASK-18 -e ASCEND_RT_VISIBLE_DEVICES=0 \
+  -e "TASK18_XLLM_BUILD_MODE=$mode" \
   -e MAX_JOBS=8 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
   -e http_proxy -e https_proxy -e no_proxy -e NO_PROXY \
   -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e VCPKG_MAX_CONCURRENCY=8 \
@@ -46,10 +81,13 @@ docker run --rm --runtime runc --network host --ipc private --shm-size 8g --priv
     test "$CANN_VERSION" = 9.3.0
     test -r /usr/local/Ascend/ascend-toolkit/latest/include/op_common/log/log.h
     export LD_LIBRARY_PATH="/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    if [[ "$TASK18_XLLM_BUILD_MODE" == peer ]]; then
+      python3 -c "import acl, torch, torch_npu; soc = acl.get_soc_name(); print(soc, torch.npu.device_count()); assert soc and soc.startswith(\"Ascend910_93\") and torch.npu.device_count() == 1"
+    fi
     python3 setup.py build --device npu --tilelang-jobs 8
   '
 
-mapfile -t packages < <(find "$candidate/build" -maxdepth 1 -type d -name 'lib.linux-aarch64-*' -print)
+mapfile -t packages < <(find "$candidate/build" -maxdepth 1 -type d -name 'lib.linux-aarch64-*' ! -name 'lib.linux-aarch64-peer-package.*' -print)
 [[ ${#packages[@]} == 1 && -x "${packages[0]}/xllm/xllm" ]]
 sha256sum "${packages[0]}/xllm/xllm" > "$candidate/cann93-build.sha256"
 printf '%s\n' "${packages[0]}" > reference-images/xllm-official-a3-cann9.3/package-ready.txt
