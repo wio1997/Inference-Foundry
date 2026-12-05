@@ -42,6 +42,8 @@ DeepInfer 在 98304 下的首请求追踪返回了 16 个 token。从第一轮 r
 
 32K C16 预热实际运行 1,200.18 秒并由客户端超时终止，未进入正式计分。运行中抽查的 16 条连接在 96.585 秒内累计确认的字节数从 154,159 增至 175,775，说明响应仍在传输。这次预热没有通过请求及计时验证。后续继续准备具备图执行和草稿路径的 PR #285。[32K 超时回执](deepinfer-pr267-32k-warmup-timeout.json) [固定依赖源准备脚本](stage_deepinfer_pr285_provider.sh)
 
+PR #285 的配套源码已在目标节点准备完成，归档 SHA、CATLASS 提交和五个补丁均通过核对。Ascend A3 算子打包已排队，使用固定 CANN 9.2.1 参考镜像中的 SDK，在原 vLLM 单机测量结束后使用 CPU 运行时编译。[源准备回执](deepinfer-pr285-native-source-stage.json) [算子构建脚本](build_deepinfer_pr285_native_provider.sh)
+
 xLLM 的 Triton 构建门槛使用 Ascend 容器运行时映射一张真实 A3 逻辑设备，209 个测试通过、3 个跳过。主 CMake 目标也编译了同一 `mega_moe.cpp`，因此将兼容开关应用到该文件的两个编译入口。整机加载和四档压测待验证。
 
 xLLM 完成主工程构建后，按 DSpark 四提案启动，16 个 rank 均在加载权重前触发分组 KV 保护条件。固定提交的 V4.1 推测解码路径尚未接入 C1/C2。[运行能力回执](runtime-capability-check.json)
@@ -98,6 +100,14 @@ Ascend 910C 单机 16 个逻辑设备，Eco-Tech 1017 W8A8，C16，每档 16 条
 从 xLLM 移植独立流查表思路，将 G95 目标模型的一个较晚 Engram 查表提前发出。候选仅在启用 `SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH=1` 的非图预填充中选择已映射完整表的 NPU UVA 路径。原 Engram 投影和门控直接消费相同行，设备事件连接生产与消费，调度器已暂存的行、图内执行、空批次和发生尾段裁切的后续层沿用原路径。一次保留一个查表结果。
 
 补丁针对本次实测使用的 G95 和 g31 两个覆盖文件，已通过应用和 Python 语法检查。模拟流确认了哈希生命周期、事件顺序及适用条件。真实设备上的数值、并发交互与端到端收益待验证。性能对照需要同时观察查表就绪到消费的重叠和端到端 TTFT、TPOT、TPS。[Engram 独立流查表补丁](sglang-a3-engram-lookahead.patch)
+
+## SGLang FuseEP 路由缓冲区候选
+
+从 DeepInfer 移植模型级临时缓冲区与跨流事件交接，用 `SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE=1` 选择 G95 eager prefill 的复用路径。每个模型共享一组 expert ID、路由权重、布尔 mask 和专家计数缓冲区。路由输出按调用独立分配，现有精确容量计算继续执行。候选沿用单 rank 的 2048 行边界，按典型 target 布局计算缓冲区约 110 KiB。
+
+已核对两个融合补丁可顺序应用在原始三份源码上并通过语法检查。模拟流验证了同流复用、跨流事件顺序、空行和设备切换。真机需要确认算子输出一致，并测量新增拷贝与减少的分配分别占用多少时间。[FuseEP 路由缓冲区补丁](sglang-a3-fuseep-route-workspace.patch)
+
+目标节点已从 SGLang 四档实测时的三份固定源文件另行准备合并候选。原指纹与部署清单一致，候选的三份 Python 文件均通过编译检查。该准备步骤将文件绑定到已实测的源码版本，设备测试仍待执行。[合并候选指纹](sglang-a3-two-donor-source-receipt.json)
 
 xLLM 压测入口取 `/vars?console=1` 的阶段前后计数差，检查实际接纳的 prompt token 合计、前缀缓存命中和 API 限流。真机复现了 bRPC 对默认 Python 客户端返回 HTML 的行为，加入 `console=1` 后读到纯文本。另留阶段观察器及复核入口，按原始 SQLite 时钟核对补采样点。[压测入口](run_xllm_aisbench.py) [计数观察器](observe_xllm_phase_counters.py) [保留数据复核](verify_xllm_retained_counter_phases.py)
 

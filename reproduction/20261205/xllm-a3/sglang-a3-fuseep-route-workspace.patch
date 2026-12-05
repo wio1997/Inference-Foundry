@@ -1,0 +1,145 @@
+--- a/reproduction/20261116/runtime/continuation_G95_replica_model_fix_20261115/candidate/deepseek_v4.py
++++ b/reproduction/20261116/runtime/continuation_G95_replica_model_fix_20261115/candidate/deepseek_v4.py
+@@ -4004,6 +4004,12 @@
+             if _is_cuda
+             else None,
+         )
++        if _is_npu and os.environ.get("SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE") == "1":
++            from sglang.srt.hardware_backend.npu.moe.fuseep_dsv41 import PrefillRouteWorkspace
++
++            route_workspace = PrefillRouteWorkspace()
++            for layer_id in range(self.start_layer, self.end_layer):
++                self.layers[layer_id].mlp.experts.fuseep_prefill_route_workspace = route_workspace
+         if self.pp_group.is_last_rank:
+             self.norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+         else:
+--- a/reproduction/20261116/runtime/continuation_G95_replica_model_fix_20261115/candidate/fuseep_dsv41.py
++++ b/reproduction/20261116/runtime/continuation_G95_replica_model_fix_20261115/candidate/fuseep_dsv41.py
+@@ -1,7 +1,9 @@
+ """1017/W8A8 mode2 physical400 candidate; consumes SGLang's trained routing."""
++from contextlib import contextmanager, nullcontext
+ from pathlib import Path
+ import hashlib
+ import os
++from threading import Lock
+ 
+ import torch
+ from sglang.srt.runtime_context import get_exec, get_parallel
+@@ -19,6 +21,49 @@
+ _PROVIDER_SHA256 = '5e7735b6b84626596a5eb7ac6e4b2a028fa227ee8f267f435ca6cd5f4928fbea'
+ 
+ 
++class PrefillRouteWorkspace:
++    """Model-owned route metadata, ordered through dispatch completion."""
++
++    def __init__(self):
++        self.lock = Lock()
++        self.buffers = None
++        self.rows = 0
++        self.geometry = None
++        self.last_stream = None
++        self.ready = None
++
++    @contextmanager
++    def use(self, device, rows, top_k, experts):
++        with self.lock:
++            stream = torch.npu.current_stream(device)
++            changed_stream = self.last_stream is not None and stream != self.last_stream
++            if changed_stream:
++                if self.ready is None:
++                    self.ready = torch.npu.Event()
++                self.ready.record(self.last_stream)
++                stream.wait_event(self.ready)
++            geometry = (device, top_k, experts)
++            if self.geometry != geometry or rows > self.rows:
++                shape = (rows, top_k)
++                self.buffers = (
++                    torch.empty(shape, dtype=torch.int32, device=device),
++                    torch.empty(shape, dtype=torch.float32, device=device),
++                    torch.empty(shape, dtype=torch.bool, device=device),
++                    torch.empty(rows, dtype=torch.bool, device=device),
++                    torch.empty(experts, dtype=torch.int32, device=device),
++                )
++                self.rows = rows
++                self.geometry = geometry
++            if changed_stream:
++                for buffer in self.buffers:
++                    buffer.record_stream(stream)
++            ids, probs, nonzero, active, counts = self.buffers
++            try:
++                yield ids[:rows], probs[:rows], nonzero[:rows], active[:rows], counts
++            finally:
++                self.last_stream = stream
++
++
+ def _load_binding():
+     global _loaded
+     if _loaded:
+@@ -127,28 +172,46 @@
+     capacity = int(os.environ['SGLANG_DSV41_FUSED_MOE_MAX_RECV_TOKENS'])
+     if capacity <= 0:
+         raise ValueError('An explicit positive received-row capacity is required')
+-    from sglang.srt.layers.dp_attention import get_dp_global_num_tokens
+-    capacity = received_capacity(capacity, hidden_states.shape[0], layer.top_k,
+-                                 group.size(), get_dp_global_num_tokens())
+-    ids = topk_output.topk_ids.to(torch.int32)
+-    probs = topk_output.topk_weights.to(torch.float32)
+-    # Standard NPU top-k represents padded rows by zero routing weights.
+-    # An entirely zero-weight row contributes exactly zero routed output.
+-    active = probs.ne(0).any(dim=-1)
+-    ids = torch.where(active.unsqueeze(-1), ids, 0)
+-    from sglang.srt.layers.dp_attention import get_is_extend_in_batch
++    from sglang.srt.layers.dp_attention import get_dp_global_num_tokens, get_is_extend_in_batch
+     global_tokens = get_dp_global_num_tokens()
+-    if global_tokens is not None and max(global_tokens) > 128:
+-        if exact_prefill_enabled(global_tokens, get_is_extend_in_batch(), routing_contract):
++    capacity = received_capacity(capacity, hidden_states.shape[0], layer.top_k,
++                                 group.size(), global_tokens)
++    exact = (global_tokens is not None and max(global_tokens) > 128
++             and exact_prefill_enabled(global_tokens, get_is_extend_in_batch(), routing_contract))
++    workspace = getattr(layer, 'fuseep_prefill_route_workspace', None)
++    scratch = nullcontext(None)
++    local_experts = layer.w13_weight.shape[0]
++    if workspace is not None and exact:
++        from sglang.srt.model_executor.runner import get_is_capture_mode
++        from sglang.srt.model_executor.runner_backend_utils.breakable_cuda_graph.context import is_in_breakable_cuda_graph
++
++        if not get_is_capture_mode() and not is_in_breakable_cuda_graph():
++            scratch = workspace.use(hidden_states.device, hidden_states.shape[0], layer.top_k, local_experts)
++    with scratch as reused:
++        # Standard NPU top-k represents padded rows by zero routing weights.
++        if reused is None:
++            ids = topk_output.topk_ids.to(torch.int32)
++            probs = topk_output.topk_weights.to(torch.float32)
++            active = probs.ne(0).any(dim=-1)
++            ids = torch.where(active.unsqueeze(-1), ids, 0)
++            counts = None
++        else:
++            ids, probs, nonzero, active, counts = reused
++            ids.copy_(topk_output.topk_ids)
++            probs.copy_(topk_output.topk_weights)
++            torch.ne(probs, 0, out=nonzero)
++            torch.any(nonzero, dim=-1, out=active)
++            ids.masked_fill_(~active.unsqueeze(-1), 0)
++        if exact:
+             capacity = exact_received_capacity(ids, active, group, layer.num_experts, capacity,
+                                                layer_id=layer.layer_id, global_tokens=global_tokens)
+-    out = torch.zeros_like(hidden_states)
+-    counts = torch.empty((layer.w13_weight.shape[0],),
+-                         dtype=torch.int32, device=hidden_states.device)
+-    torch.ops.sglang_dsv41_fused.dispatch(
+-        hidden_states, [layer.w13_weight], [layer.w2_weight], ids,
+-        [layer.w13_weight_scale], [layer.w2_weight_scale], probs,
+-        _group_names[group_key], capacity, 10.0, group.size(), active,
+-        out, counts,
+-    )
++        out = torch.zeros_like(hidden_states)
++        if counts is None:
++            counts = torch.empty((local_experts,), dtype=torch.int32, device=hidden_states.device)
++        torch.ops.sglang_dsv41_fused.dispatch(
++            hidden_states, [layer.w13_weight], [layer.w2_weight], ids,
++            [layer.w13_weight_scale], [layer.w2_weight_scale], probs,
++            _group_names[group_key], capacity, 10.0, group.size(), active,
++            out, counts,
++        )
+     return out
