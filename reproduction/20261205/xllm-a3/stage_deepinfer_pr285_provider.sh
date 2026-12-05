@@ -17,7 +17,8 @@ fi
 
 archive="vllm-ascend-$vllm_revision.tar.gz"
 if [[ ! -f "$archive" ]]; then
-  curl --fail --show-error --silent --location --connect-timeout 12 --max-time 150 --retry 2 \
+  curl --fail --show-error --silent --location --connect-timeout 12 --max-time 1100 \
+    --speed-limit 1024 --speed-time 90 --retry 1 --retry-max-time 1150 \
     "https://codeload.github.com/vllm-project/vllm-ascend/tar.gz/$vllm_revision" -o "$archive.partial"
   printf '%s  %s\n' "$vllm_sha256" "$archive.partial" | sha256sum --check -
   mv -- "$archive.partial" "$archive"

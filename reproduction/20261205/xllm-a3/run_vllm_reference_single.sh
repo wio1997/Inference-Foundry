@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+cd -- "$root"
+model=$(realpath -- "${1:?Pinned checkpoint directory is required}")
+device_locks=$(realpath -- "${2:?The shared device lock directory is required}")
+benchmark_lock=${3:?The existing reference benchmark lock is required}
+recipe="$root/foundry-reference-verified/reproduction/20261128/width4-steady"
+image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
+
+deadline=$((SECONDS + 31500))
+until [[ -s log/vllm-reference-oci-stage.exit ]]; do
+  ((SECONDS < deadline)) || exit 75
+  sleep 30
+done
+[[ $(cat log/vllm-reference-oci-stage.exit) == 0 ]]
+[[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
+
+mapfile -t prepared < <(find foundry-runs -maxdepth 2 -type f -name prepared.json -print)
+[[ ${#prepared[@]} == 1 ]]
+runtime=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["runtimes"]["vllm"])' "${prepared[0]}")
+[[ "$runtime" == "$root/foundry-runs/"* && -f "$runtime/run_benchmark.py" ]]
+
+out=$(mktemp -d -- "$root/foundry-runs/vllm-receipt.XXXXXX")
+printf '%s\n' "$out" > log/active-vllm-reference-run.txt
+name="task18-vllm-${out##*/}"
+source "$root/acquire_910c_node.sh"
+acquire_910c_node "$device_locks" "$out/npu-before.txt" 2700
+[[ -z $(ss -Hl 'sport = :18168') && -z $(ss -Hl 'sport = :18288') ]]
+
+python3 "$recipe/reproduce.py" command --engine vllm --runtime-root "$runtime" --model-path "$model" \
+  --name "$name" --check-files > "$out/launch.sh"
+[[ $(head -c 11 "$out/launch.sh") == 'docker run ' ]]
+
+cleanup() {
+  status=$(docker inspect --format '{{index .Config.Labels "archive.branch"}} {{.Image}}' "$name" 2>/dev/null || true)
+  if [[ "$status" == "sglang-dsv4.1flash1017-910c $image" ]]; then
+    docker stop --time 45 "$name" >/dev/null 2>&1 || true
+    docker logs "$name" > "$out/docker.log" 2>&1 || true
+    docker rm "$name" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+bash "$out/launch.sh" > "$out/server.log" 2>&1 &
+launch=$!
+
+deadline=$((SECONDS + 4000))
+until curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:18168/v1/models > "$out/models.json.next" 2>/dev/null &&
+      curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:18168/health > "$out/health.txt.next" 2>/dev/null; do
+  kill -0 "$launch" && ((SECONDS < deadline)) || exit 76
+  sleep 15
+done
+mv -- "$out/models.json.next" "$out/models.json"
+mv -- "$out/health.txt.next" "$out/health.txt"
+python3 "$recipe/check_ready.py" --engine vllm --container "$name" > "$out/generation.json"
+python3 "$runtime/run_benchmark.py" --engine vllm --runtime-root "$runtime" --model-path "$model" \
+  --server-container "$name" --benchmark-lock "$benchmark_lock" --execute > "$out/aisbench.log" 2>&1

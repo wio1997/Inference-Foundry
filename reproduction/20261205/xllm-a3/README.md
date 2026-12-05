@@ -72,6 +72,8 @@ CANN 9.1 的 `log/log.h` 由 SDK 的 `include/op_common` 提供。首次主构�
 
 [Engram 分行候选](eager-gate-row-chunking.patch) 复用原逐 token 算术，并通过 `XLLM_ENGRAM_EAGER_GATE_ROWS` 设置 eager 门控每次处理的最大行数。整批 WKV 和 ACLGraph 路径沿用原流程。补丁应用、语法与分块控制已验证，数值、显存与端到端性能仍待设备确认。当前 6 GiB 复验沿用固定源码。
 
+固定源码下，6 GiB 的目标 KV 池为 `[290, 12092, 6046]`，短请求完成，32K C16 预热仍在 Engram 的 FP32 乘积处无法分配 1.25 GiB。后续维持 6 GiB，运行独立包内 4096 行的分行改动。包内二进制与原件同一 inode，原模型 Python 文件哈希保持一致。60 组 CPU Torch 闸门用例覆盖 mask、旋转和边界行数，输出逐元素精确一致。实际设备压测待验证。[数值对照脚本](check_eager_gate_rows.py) [显存实测回执](xllm-pr2844-mc2-headroom.json)
+
 整机启动前，[设备认领助手](acquire_910c_node.sh) 沿用已有 16 个逻辑设备锁和设备空闲检查。遇到锁竞争或设备仍有进程时释放本轮锁并限时复查。已单独验证成功持锁和两类竞争回退，真机启动由原队列接续。
 
 SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。
@@ -98,3 +100,5 @@ Ascend 910C 单机 16 个逻辑设备，Eco-Tech 1017 W8A8，C16，每档 16 条
 xLLM 压测入口取 `/vars` 的阶段前后计数差，检查实际接纳的 prompt token 合计和前缀缓存命中增量。草稿、验证和调度计数以 rank 0 进程为观测边界。该路径已验证解析、显示舍入和冷态判定，待 xLLM 真机服务使用。[压测入口](run_xllm_aisbench.py)
 
 原对照的 vLLM A3 镜像已核对 arm64 manifest 和 Foundry 记录的 Docker config ID。原配方复跑使用 [固定镜像回执](vllm032rc1-a3-oci-manifest.json) 中的 arm64 摘要，18 层的注册表压缩总量为 9.53 GB。[镜像准备脚本](stage_vllm_reference_image.sh) 将镜像先保存在任务目录，核对 manifest 后再导入 Docker 并核对镜像 ID。拉取排在同节点当前验证之后。
+
+[vLLM 原单机复跑入口](run_vllm_reference_single.sh) 使用现有全设备认领、已有客户端测量锁和原 Foundry 启动验证。已在目标主机校验发布入口生成的 8 个阶段，输入并发 16，输出 1024。正式执行等待镜像导入并核对历史镜像 ID，待取得实测回执。
