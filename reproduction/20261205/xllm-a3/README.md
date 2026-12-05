@@ -30,7 +30,7 @@ DeepInfer 的 [PR #285](https://github.com/deepseek-ai/DeepInfer/pull/285) 已�
 
 ## 本轮真机与构建边界
 
-DeepInfer PR #267 在 Engram 容量探测中需要 NumPy 数组。[类型修复](deepinfer-serving/engram-cache-profile.patch) 后，单设备探针在 270336 上下文长度构造了 4 条序列和含 padding 的 2161 个块。服务入口改用 `torch.inference_mode()`，并延后诊断堆栈抓取后，16 rank 整模生成完成。随后 32K 预热的一个 Prefill 批次中，单 EP rank 接收 66756 个路由项，超过默认 65536，服务退出。98304 容量的单变量复验已排队。
+DeepInfer PR #267 在 Engram 容量探测中需要 NumPy 数组。[类型修复](deepinfer-serving/engram-cache-profile.patch) 后，单设备探针在 270336 上下文长度构造了 4 条序列和含 padding 的 2161 个块。服务入口改用 `torch.inference_mode()`，并延后诊断堆栈抓取后，16 rank 整模生成完成。随后 32K 预热的一个 Prefill 批次中，单 EP rank 接收 66756 个路由项，超过默认 65536，服务退出。将容量增至 98304 后，模型重新就绪，但 16-token 冒烟请求 180 秒内无响应，未进入 32K 预热。已准备同镜像、EP16、模型维度的均衡合成小批对照，比较两种容量的设备同步和输出一致性。[MoE 容量探针](deepinfer-serving/probe_moe_capacity.py)
 
 xLLM 的 Triton 构建门槛使用 Ascend 容器运行时映射一张真实 A3 逻辑设备，209 个测试通过、3 个跳过。主 CMake 目标也编译了同一 `mega_moe.cpp`，因此将兼容开关应用到该文件的两个编译入口。整机加载和四档压测待验证。
 
