@@ -6,6 +6,11 @@ cd -- "$root"
 work="$root/deepinfer-pr285"
 image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
 lock="$root/deepinfer-pr285-python-wheels.tsv"
+cache=${1:-}
+if [[ -n "$cache" ]]; then
+  cache=$(realpath -- "$cache")
+  [[ "$cache" == "$work/python-wheels."* ]]
+fi
 
 staging=$(mktemp -d "$work/python-deps.XXXXXX")
 assets=$(mktemp -d "$work/python-wheels.XXXXXX")
@@ -14,14 +19,23 @@ while IFS=$'\t' read -r package version wheel digest size url; do
   [[ "$wheel" =~ ^[a-zA-Z0-9_.+-]+\.whl$ && "$digest" =~ ^[a-f0-9]{64}$ && "$size" =~ ^[0-9]+$ ]]
   [[ "$url" == https://files.pythonhosted.org/packages/*/"$wheel" ]]
   (
-    curl --http1.1 --fail --silent --show-error --location --retry 2 --connect-timeout 8 --max-time 100 \
-      "$url" -o "$assets/$wheel"
+    mirror="https://pypi.tuna.tsinghua.edu.cn${url#https://files.pythonhosted.org}"
+    if [[ -n "$cache" && -f "$cache/$wheel" ]] &&
+       printf '%s  %s\n' "$digest" "$cache/$wheel" | sha256sum -c --status; then
+      cp --reflink=auto -- "$cache/$wheel" "$assets/$wheel"
+    else
+      if ! curl --http1.1 --fail --silent --show-error --location --retry 1 --connect-timeout 8 --max-time 100 \
+           "$mirror" -o "$assets/$wheel"; then
+        curl --http1.1 --fail --silent --show-error --location --retry 1 --connect-timeout 8 --max-time 80 \
+          "$url" -o "$assets/$wheel"
+      fi
+    fi
     [[ $(stat -c %s "$assets/$wheel") == "$size" ]]
     printf '%s  %s\n' "$digest" "$assets/$wheel" | sha256sum -c
   ) &
   downloads+=("$!")
 done < "$lock"
-[[ ${#downloads[@]} == 6 ]]
+[[ ${#downloads[@]} == 9 ]]
 for download in "${downloads[@]}"; do wait "$download"; done
 cp -- "$lock" "$assets/wheels.tsv"
 
@@ -45,9 +59,12 @@ tilelang = find_spec('tilelang')
 assert tilelang is not None and Path(tilelang.origin).is_relative_to('/stage')
 import tilelang
 import tile_kernels
+import orjson
+import posix_ipc
+import tabulate
 
 Path('/stage/install-receipt.json').write_text(json.dumps({
-    'wheels': expected, 'tilelang_imported': True, 'tile_kernels_imported': True,
+    'wheels': expected, 'imports_checked': ['tilelang', 'tile_kernels', 'orjson', 'posix_ipc', 'tabulate'],
     'scope': 'Task-local pinned wheels and CPU imports; device execution pending',
 }, indent=2) + '\n')
 PY

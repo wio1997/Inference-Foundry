@@ -3,8 +3,9 @@ set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
+pool=$(realpath -- "${1:?Shared device lock directory is required}")
 deadline=$((SECONDS + 120000))
-for phase in vllm-reference-observer-retry deepinfer-pr285-single-wheel-lock-retry sglang-two-donor-formal-wheel-lock-retry; do
+for phase in vllm-reference-observer-retry deepinfer-pr285-single-full-python-retry sglang-two-donor-formal-full-python-retry; do
   until [[ -s "log/$phase.exit" ]]; do
     ((SECONDS < deadline)) || exit 75
     sleep 45
@@ -18,21 +19,26 @@ candidate=$(cat reference-images/xllm-official-a3-cann9.3/source-staged.txt)
 [[ -s log/xllm-official-a3-image-preflight.json && -s "$candidate/replay-hc-source.sha256" ]]
 sha256sum -c "$candidate/replay-hc-source.sha256"
 grep -F 'deepseek_v41_engram.py' "$candidate/model-source.sha256" | sha256sum -c
-if ! git -C "$candidate" apply --reverse --check "$root/xllm-cann93-explicit-build-platform.patch" 2>/dev/null; then
-  git -C "$candidate" apply --check "$root/xllm-cann93-explicit-build-platform.patch"
-  git -C "$candidate" apply "$root/xllm-cann93-explicit-build-platform.patch"
+if git -C "$candidate" apply --reverse --check "$root/xllm-cann93-explicit-build-platform.patch" 2>/dev/null; then
+  git -C "$candidate" apply --reverse "$root/xllm-cann93-explicit-build-platform.patch"
 fi
 git -C "$candidate" diff --check
 
-docker run --rm --runtime runc --network host --cpus 12 --memory 72g --label task=TASK-18 \
-  --security-opt seccomp=unconfined -e MAX_JOBS=8 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
+source "$root/acquire_910c_node.sh"
+acquire_910c_node "$pool" "$candidate/npu-before-build.txt" 2700
+docker run --rm --runtime runc --network host --ipc private --shm-size 8g --privileged --cap-add IPC_LOCK \
+  --cpus 12 --memory 72g --label task=TASK-18 -e ASCEND_RT_VISIBLE_DEVICES=0 \
+  -e MAX_JOBS=8 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
   -e http_proxy -e https_proxy -e no_proxy -e NO_PROXY \
-  -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e VCPKG_MAX_CONCURRENCY=8 -e XLLM_ASCEND_BUILD_PLATFORM=a3 \
+  -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e VCPKG_MAX_CONCURRENCY=8 \
+  -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro \
+  -v /usr/local/dcmi:/usr/local/dcmi:ro -v /etc/ascend_install.info:/etc/ascend_install.info:ro \
   -v "$root:$root:ro" -v "$candidate:$candidate" -w "$candidate" \
   --entrypoint /bin/bash "$image" -lc '
     set -e
     source /usr/local/Ascend/cann/set_env.sh
     test "$CANN_VERSION" = 9.3.0
+    export LD_LIBRARY_PATH="/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     python3 setup.py build --device npu --tilelang-jobs 8
   '
 

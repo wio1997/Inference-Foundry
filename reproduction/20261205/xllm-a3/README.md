@@ -174,3 +174,5 @@ DeepInfer 的配套扩展已在实际 Ascend910_9382 设备通过注册检查，
 两台 910C 分别完成原始 1P1D Prefill 与 Decode 的只读模型指纹和原配方 argv 检查。各 16 个逻辑设备配置已有回执，固定 vLLM 镜像正在目标节点准备。真机仍需同期检查占用、角色启动、实际 Mooncake KV 传输及计分。[双机准备回执](foundry-1p1d-candidate-role-preflight.json)
 
 xLLM CANN 9.3 的 CPU 原生构建在 TileLang 的自动设备识别退出。新增受校验的显式 A3 编译目标并保留默认检测。回执覆盖补丁适用和参数校验，新版构建继续排队。[原生构建入口](run_xllm_cann93_build.sh)
+
+DeepInfer 的 9 个 wheel 已按锁逐个校验，安装在任务私有目录。TileLang、TileKernels、orjson、posix_ipc 和 tabulate 的真实导入通过，W8A8 服务已进入权重加载。启动日志有部分 NUMA 元数据告警，实际 CPU 绑定仍需核对。xLLM 的显式 A3 CPU 构建进入 TileLang 后仍需要活跃的 SoC，已改为排队使用实际设备。[依赖与整模状态回执](deepinfer-pr285-pinned-python-runtime-receipt.json)
