@@ -32,4 +32,15 @@ xLLM 完成主工程构建后，按 DSpark 四提案启动，16 个 rank 均在�
 
 [PR #2844](https://github.com/xLLM-AI/xllm/pull/2844) 已关闭且未合入，固定头提交 `217832057ee9875124bdb4f09bb7837378b20ef5` 的 4009 个非子模块文件均已通过 Git blob 校验。该版本接入 Python DSpark 与 C1/C2，PR 作者在单机 16 个 A3 逻辑设备上报告了 W8A8、DP4×TP4、EP16、Engram host offload 和 ACLGraph 的短档运行。当前 [四提案候选启动命令](launch_xllm_pr2844_ranks.sh) 将作者配方的五提案切换为四提案，按目标使用 16 并发、8192 prefill chunk、32768 全局 token 预算。启动后的生效参数、实际生成和四档性能仍待验证。
 
+xLLM 读取权重配置中的上下文上限。候选将原始配置的 `text_config.max_position_embeddings` 从 1048576 设为 Foundry 的 270336，保留所有其他字段，包括 RoPE 缩放和原生 DSpark 设置。[配置准备脚本](prepare_xllm_context.py) 校验源 `config.json` 的 SHA-256 后，在本次部署目录内生成配置，并以符号链接引用原权重。在 910C 主机上核对了 142 个分片的文件身份与配置字段差异。设备实际启动后的配置与生成待验证。
+
 SGLang 原配方重编的四份算子 JSON 仅有对象 SHA 和编译位置字段不同。原压缩归档的元数据 SHA 和新算子构建回执均已核对。[核对并更新执行计划](reconcile_rebuilt_metadata.py) 保留原计划，其他资产仍使用原指纹。新算子运行及端到端结果按真机重测验证。
+
+## SGLang 单机复跑阶段结果
+
+Ascend 910C 单机 16 个逻辑设备，Eco-Tech 1017 W8A8，C16，每档 16 条预热和 32 条正式请求，1024 输出。原 AISBench 验证器核对了输入、请求数、输出长度、SQLite 计时和设备占用。两档首次正式试跑产生 Triton 编译缓存，表中取编译监测通过的复跑阶段。其他档位及框架尚待完成。[32K 和 64K 回执与原始指纹](sglang-32k-64k-receipt.json)
+
+| 输入长度 | 成功数 | 输出 TPS | TTFT 平均/P99（ms） | TPOT 平均/P99（ms/token） |
+| --- | ---: | ---: | ---: | ---: |
+| 32K | 32/32 | 346.5489 | 6954.8 / 14630.8 | 33.4 / 70.8 |
+| 64K | 32/32 | 257.3568 | 15215.2 / 41395.2 | 39.9 / 93.2 |

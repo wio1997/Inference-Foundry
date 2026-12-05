@@ -3,6 +3,7 @@ set -euo pipefail
 
 : "${XLLM_BIN:?Absolute path to the built xLLM server}"
 : "${XLLM_RUN_DIR:?Writable, private run directory}"
+: "${XLLM_TASK_ROOT:?Directory containing the deployment helper}"
 [[ -x "$XLLM_BIN" && -d "$XLLM_RUN_DIR" ]]
 cd -- "$XLLM_RUN_DIR"
 
@@ -13,7 +14,8 @@ export TRITON_CACHE_DIR="$XLLM_RUN_DIR/cache/triton"
 export ASCEND_PROCESS_LOG_PATH="$XLLM_RUN_DIR/ascend-logs"
 mkdir -p "$TRITON_CACHE_DIR" "$ASCEND_PROCESS_LOG_PATH"
 
-model=/model
+model="$XLLM_RUN_DIR/model-context"
+python3 "$XLLM_TASK_ROOT/prepare_xllm_context.py" /model "$model"
 model_id=Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8
 rank_pids=()
 cleanup() {
