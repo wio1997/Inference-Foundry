@@ -492,3 +492,11 @@ mHC 分块后的 32K/C16 预热进入共有专家路径，两个 rank 在 FP32 S
 保留原在线 softmax，只调整 QK 和 PV 的头分块。固定 910C 镜像上，三个正确性样例和两个计时样例的 BF16 输出与原版逐值一致。64 头、640 TopK 时，512／2048 行算子中位分别从 20.40／80.34 ms 降至 10.36／40.46 ms。冷 32K 整机对照等同期 SGLang 释放设备，输出质量和正式吞吐待测。[设备回执](deepinfer-pr285-online-softmax-head32-device.json) · [源码补丁](deepinfer-prefill-online-head32.patch) · [整机入口](run_deepinfer_pr285_single.sh) · [队列入口](queue_deepinfer_prefill_candidate.sh)
 
 YoCo compact 保留 512 行的诊断计分窗口有 32 个成功请求，输出吞吐 65.02 token/s，原配方为 68.13。预热出现 192 个编译产物变化，整轮退出 1，当前未纳入正式基线，保留诊断边界。[诊断回执](deepinfer-pr285-yoco-compact-512-diagnostic-32k.json)
+
+### xLLM 长上下文只读取选中的 BF16 KV
+
+保留短档有界稠密实现。在压缩 key 至少 65536、普通长 Prefill 且 KV 为 BF16 时，按绝对位置合并 SWA 和压缩索引，去重后再做 BF16 gather，避免转换整个长 KV。单卡 512 query 在 C1／C2 的 65536 key 档约 256→36 ms。256K 对应的 C1／C2 分别约 1764→36 和 505→36 ms。六组最大 BF16 绝对差 0.00024414。16640 key 负对照为 8.19 对 36.04 ms。已核对候选包，整机吞吐待测。[配对回执](xllm-v41-csa2-selected-bf16-long-device.json) · [补丁](xllm-v41-csa2-prefill-selected-bf16.patch) · [设备入口](probe_xllm_csa2_selected_bf16.py)
+
+### SGLang 分页修复的 256K 无编译回执
+
+同一 Prefill delay 配方，实际容器挂载新分页分配器。一次有编译预热后，接受 16 条稳态预热，首批 32 条正式计分无新增编译并全部成功。原分配器有两轮受编译影响的正式尝试，之后为 105.9905 token/s。修复版为 104.9387 token/s，单次差约 −0.99%，无独立波动估计。以吞吐选型继续保留仅 Engram 的 111.4364 token/s。[正式回执](sglang-256k-prefill-delay-allocator-validated.json)
