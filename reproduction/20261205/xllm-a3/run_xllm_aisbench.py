@@ -154,9 +154,10 @@ def main() -> None:
     parser.add_argument('--engine', choices=('xllm', 'deepinfer'), default='xllm')
     parser.add_argument('--deepinfer-revision', choices=('pr267', 'pr285'))
     parser.add_argument('--campaign-seconds', type=int, default=3600)
+    parser.add_argument('--phase-seconds', type=int, default=1200)
     args = parser.parse_args()
-    if args.campaign_seconds <= 0:
-        parser.error('--campaign-seconds must be positive')
+    if min(args.campaign_seconds, args.phase_seconds) <= 0:
+        parser.error('Campaign and phase durations must be positive')
     if args.deepinfer_revision is not None and args.engine != 'deepinfer':
         parser.error('--deepinfer-revision requires --engine deepinfer')
     sys.path.insert(0, str(args.reference_tools.resolve()))
@@ -213,7 +214,7 @@ def main() -> None:
         '-v', f'{out}:/task/out', '-v', f'{model}:/task/tokenizer:ro',
         '-v', f'{root / "datasets-verified"}:/task/datasets:ro',
         '-v', f'{root / f"aisbench-{args.engine}-configs"}:/task/configs:ro',
-        '-e', 'TMPDIR=/task/out/client-tmp', '--entrypoint', 'sleep', CLIENT, '9000',
+        '-e', 'TMPDIR=/task/out/client-tmp', '--entrypoint', 'sleep', CLIENT, str(args.campaign_seconds + 60),
     ], check=True, timeout=30)
 
     def boundary(stage: str, phase: str, length: int) -> None:
@@ -233,7 +234,7 @@ def main() -> None:
                     raise TimeoutError('The configured campaign window has ended')
                 tag = f'{phase}_{length}'
                 verify_service(container_id, out, f'{tag}_before')
-                cmd = ['docker', 'exec', client, 'timeout', '--signal=TERM', '--kill-after=30', '1200',
+                cmd = ['docker', 'exec', client, 'timeout', '--signal=TERM', '--kill-after=30', str(args.phase_seconds),
                        'ais_bench', f'/task/configs/aisbench_{args.engine}_{tag}.py', '--mode', 'perf',
                        '--num-warmups', '0', '--num-prompts', str(count), '--max-num-workers', '1',
                        '--work-dir', f'/task/out/{tag}']
@@ -249,7 +250,14 @@ def main() -> None:
                 counters_before = read_xllm_counters() if args.engine == 'xllm' else {}
                 boundary('before_CLI', phase, length)
                 try:
-                    run_phase(cmd, out / f'{tag}_cli.log', min(deadline, time.monotonic() + 1240), container_id, tag)
+                    phase_deadline = min(deadline, time.monotonic() + args.phase_seconds + 40)
+                    run_phase(cmd, out / f'{tag}_cli.log', phase_deadline, container_id, tag)
+                except subprocess.CalledProcessError as error:
+                    (out / f'{tag}_failure.json').write_text(json.dumps({
+                        'phase': phase, 'input_tokens': length, 'exit_code': error.returncode,
+                        'phase_limit_seconds': args.phase_seconds,
+                    }, indent=2) + '\n')
+                    raise
                 finally:
                     boundary('after_CLI', phase, length)
                 counters_after = read_xllm_counters() if args.engine == 'xllm' else {}

@@ -135,4 +135,5 @@ python3 "$work/benchmark-adapter/verify_dp_smoke.py" http://127.0.0.1:18538/v1/c
 date -Iseconds >"$out/smoke-passed"
 [[ "$mode" != smoke ]] || exit 0
 python3 "$root/run_xllm_aisbench.py" --engine deepinfer --deepinfer-revision pr285 \
-  --run "$out" --model "$model" --reference-tools "$root/aisbench-tools" --campaign-seconds 10500 "${profile_args[@]}"
+  --run "$out" --model "$model" --reference-tools "$root/aisbench-tools" --campaign-seconds 10500 \
+  --phase-seconds "${TASK18_DEEPINFER_PHASE_SECONDS:-1200}" "${profile_args[@]}"

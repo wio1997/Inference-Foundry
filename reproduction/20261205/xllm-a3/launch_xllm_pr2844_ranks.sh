@@ -52,6 +52,16 @@ fi
 python3 "$XLLM_TASK_ROOT/prepare_xllm_context.py" /model "$model" "${context_args[@]}"
 model_id=Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8
 indexer_cache_dtype=int8
+enable_graph=true
+case "${XLLM_V41_DSPARK_EAGER_TRIAL:-0}" in
+  0) ;;
+  1)
+    [[ "$profile" == current && "${XLLM_SMOKE_NO_DRAFT:-0}" == 0 ]]
+    indexer_cache_dtype=auto
+    enable_graph=false
+    ;;
+  *) exit 64 ;;
+esac
 case "${XLLM_SMOKE_AUTO_INDEXER:-0}" in
   0) ;;
   1)
@@ -86,7 +96,7 @@ common=(
   --max_tokens_per_chunk_for_prefill=8192 --max_seqs_per_batch=16 "--max_concurrent_requests=$admission_limit"
   --block_size=128 --kv_cache_dtype=auto "--indexer_cache_dtype=$indexer_cache_dtype"
   --enable_prefix_cache=true --enable_chunked_prefill=true --enable_swa_bounded_replay=true
-  --enable_schedule_overlap=true --enable_graph=true --enable_mix_batch=false
+  --enable_schedule_overlap=true "--enable_graph=$enable_graph" --enable_mix_batch=false
   --enable_prefill_piecewise_graph=false --enable_engram_host_offload=true
   --npu_kernel_backend=TORCH --enable_flashcomm1=true --enable_fused_mc2=1
 )

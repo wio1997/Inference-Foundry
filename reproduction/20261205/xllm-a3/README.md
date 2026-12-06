@@ -42,6 +42,8 @@ CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN
 
 09:35 启动的分块版在全部 16 个 rank 通过模型和 KV 初始化，日志中未复现原可见性索引失败。启动预热随后在 HCCL 异步栈报告 1074790400 字节的设备内存分配失败。09:45 开始的零提案复验保留图启用与原 6 GiB KV 设置，通过 `TASK18_XLLM_SMOKE_LAZY_GRAPH=1` 将启动图预热延迟到真请求。两组零提案设置和正式设置的 48 个模拟 rank 参数均核对。 [真机启动和重试回执](xllm-a3-csa2-tiled-device-startup.json)
 
+09:45 启动的零提案实例于 09:50:36 通过整机短生成。固定镜像和 Eco-Tech 1017 W8A8 权重完成 16 rank 模型初始化和分组 KV 初始化。实际请求收到 11 个输入 token 和 16 个生成 token，文本非空，启动脚本退出 0。四提案诊断队列依赖独立原生构建，按实际请求统计核验每个验证轮提出 4 个 token。保留图执行和正式四档仍待真机验收。 [16-token 回执](xllm-a3-v41-zero-draft-generation.json) · [四提案诊断队列](queue_xllm_v41_eager_trial.sh)
+
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
 [适配补丁](deepseek-v41-a3-engram-uva.patch) 保留 xLLM 原有 TP 行归属及 TP all-gather。候选把每层每个 TP rank 的切片放入容器私有 tmpfs，由同机 DP replicas 共用。UVA 查表沿用 [Foundry A3 INT8/E8M0 实现](../../../compat/runtime/g30/engram_npu_uva.py)，以原始 code 和 scale 字节查表。启用方式为给 `XLLM_V41_ENGRAM_SHM_DIR` 指定本次服务独占的私有 tmpfs 目录。[A3 数值与图重放探针](check_engram_uva.py) 用 17 行 × 256 的确定性数据在单个逻辑设备上验证了 eager、越界行和改写静态输入后的 ACLGraph replay。完整 Engram 表、多 rank 共享加载和整模生成-推理路径仍待验证。[探针与输入核对回执](verified-inputs-and-probe.json)
@@ -80,6 +82,8 @@ DeepInfer 的首个 32K 轮次完成 32 条请求，实际输出 66.4473 token/s
 DeepInfer 64K 完成 C16 下全部 32 条计分请求，实际输入匹配冻结数据，每条输出 1024 token，SQLite 计时落在 CLI 墙钟内，计分窗口无 Triton 编译产物变化或日志标记。输出吞吐为 43.5119 token/s，平均及 P99 TTFT 为 112.9038、222.2230 秒，平均及 P99 TPOT 为 253.5、542.2 ms/token。单轮结果覆盖当前配置。 [64K 稳态回执](deepinfer-pr285-formal-64k-qualified.json)
 
 DeepInfer 128K 同样完成 32 条冻结输入、C16、每条 1024 输出的正式请求，计分期间无编译产物变化或日志标记。输出吞吐 30.2345 token/s。平均及 P99 TTFT 为 191.2628、383.3187 秒，平均及 P99 TPOT 为 331.6、656.9 ms/token。 [128K 稳态回执](deepinfer-pr285-formal-128k-qualified.json)
+
+DeepInfer 256K 的 16 条预热通过。正式客户端到达 1200 秒时限并退出 124，保留 11 条实际 262144 输入、1024 输出的成功中间记录。32K 编译影响和 256K 超时已纳入同机补测，客户端每阶段允许 5400 秒。两档仍执行输入、时钟及编译稳态检查，并在 SGLang 消融后接续。 [原轮超时证据](deepinfer-pr285-256k-phase-timeout.json) · [补测入口](queue_deepinfer_steady_retest.sh)
 
 DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
 

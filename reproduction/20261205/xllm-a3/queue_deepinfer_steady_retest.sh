@@ -28,17 +28,22 @@ while [[ ! -s log/deepinfer-graph-headroom.exit || ! -s log/sglang-256k-engram-o
   sleep 60
 done
 
-profiles=$(python3 - "$previous/aisbench" <<'PY'
+profiles=$(python3 - "$previous/aisbench" "${TASK18_DEEPINFER_TIMED_OUT_FORMAL_LENGTH:-}" <<'PY'
 import json
 import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
+timed_out_length = int(sys.argv[2]) if sys.argv[2] else None
 affected = []
 for length in (32768, 65536, 131072, 262144):
     steady = True
     for phase, count in (('warmup', 16), ('formal', 32)):
-        data = json.loads((root / f'{phase}_{length}_validated.json').read_bytes())
+        receipt = root / f'{phase}_{length}_validated.json'
+        if not receipt.is_file() and phase == 'formal' and length == timed_out_length:
+            steady = False
+            continue
+        data = json.loads(receipt.read_bytes())
         request = data['request']
         if (request['phase'], request['input_tokens'], request['successful'],
             request['output_tokens'], request['max_concurrency']) != (phase, length, count, 1024, 16):
@@ -64,6 +69,7 @@ while ((SECONDS < deadline)); do
       status=0
       DEEPINFER_910C_CPU_WV_LAYOUT="$wv_layout" DEEPINFER_910C_CPU_MOE_LAYOUT="$moe_layout" \
         TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION="$utilization" TASK18_DEEPINFER_DEVICE_WAIT_SECONDS=90 \
+        TASK18_DEEPINFER_PHASE_SECONDS="${TASK18_DEEPINFER_PHASE_SECONDS:-1200}" \
         TASK18_DEEPINFER_SEED_RUN="$previous" TASK18_DEEPINFER_RETRY_PROFILES="$profiles" \
         timeout --kill-after=45 16500 bash run_deepinfer_pr285_single.sh "$model" "$pool" || status=$?
       [[ "$status" == 73 ]] || exit "$status"
