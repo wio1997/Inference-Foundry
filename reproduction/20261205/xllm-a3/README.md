@@ -652,3 +652,11 @@ mHC 复用版继续冷 32K/C16 预热，累计接纳的预填词元确实增加�
 原 aarch64 镜像的 8.77 GB 归档限速传至备用节点，回读 SHA 匹配。镜像归档没有标签，载入后实际 ID 与原版一致。对同机 AISBench 客户端、已验证输入、142 份模型分片和 packed prefill 的真实入口完成预检。备机尚待整机租约，未启动服务。[备机回执](deepinfer-packed-peer-backup-assets.json) · [运行时预置工具](deepinfer-packed-service/stage_deepinfer_packed_peer_runtime.sh)
 
 32K 单条诊断已通过完整 SSE 输出 8 个 token，首个内容 147.27 秒，总耗时 152.72 秒。4 个 8192 行的 rank 4 forward 约为 50.82／29.79／27.46／39.02 秒。采样第 20 层的注意力区间由约 956 增至 1809 ms，专家区间始终约 20 ms。该值包含诊断设备同步，正式 C16 仍以独立计分为准。主机原版 DeepInfer 质量队列因等待整机超时，备机已接续 stock 对照。[测量回执](xllm-v41-cold32k-single-diagnostic-measured.json) · [时程解析](summarize_xllm_cold_trace.py)
+
+### xLLM 冷 Prefill 的窗口和选键对照
+
+滑窗组在 eager Prefill 只计算每个查询块可见的键，保留参考掩码和归一化。固定 CANN 9.3.0 镜像的 910C 单卡夹具中，8192 查询行、24576 历史 token 时，设备中位从 74.18 降到 23.41 ms，额外显存峰值约从 339 降到 168 MiB。最大 BF16 绝对差 0.00098，空行逐值一致。补丁已装配到独立整机候选，真实请求和四档性能待测。 [补丁](xllm-v41-csa2-local-swa-prefill.patch) · [设备回执](xllm-v41-csa2-local-swa-prefill-device.json) · [探针](probe_xllm_csa2_local_swa_prefill.py)
+
+FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个候选索引，最大 BF16 绝对差 0.00049，空行逐值一致。512 查询行、32768 个键的同分块选键对照为 34.24→33.25 ms，额外分配约 136→90 MiB。稠密夹具分块不同，暂以同分块结果判断。FIAS 未接入服务。 [设备回执](xllm-v41-csa2-selected-fia-device.json) · [探针](probe_xllm_csa2_selected_fia.py)
+
+同版 32K 诊断已装配压缩、索引和注意力分段事件，分段计时由设备同步边界采集。当前队列还在等整机，尚无新分段时程。 [分段补丁](xllm-v41-csa2-cold-stage-split.patch)

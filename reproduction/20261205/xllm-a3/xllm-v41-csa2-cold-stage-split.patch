@@ -1,0 +1,119 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -16,6 +16,7 @@
+ from __future__ import annotations
+ 
+ import os
++import time
+ from dataclasses import dataclass
+ from typing import TYPE_CHECKING, Any
+ 
+@@ -62,6 +63,16 @@
+ _ENABLE_SELECTED_INDEXER = os.environ.get("XLLM_V41_SELECTED_INDEXER") == "1"
+ _ENABLE_PAGED_DECODE = os.environ.get("XLLM_V41_CSA2_PAGED_DECODE") == "1"
+ _ENABLE_PAGED_GRAPH_INDEXER = os.environ.get("XLLM_V41_CSA2_PAGED_GRAPH_INDEXER") == "1"
++_COLD_CSA2_TRACE = os.environ.get("XLLM_V41_COLD_CSA2_TRACE") == "1"
++
++
++def _cold_csa2_trace(q, layer_id, ratio, stage, capacity=-1, sequence=-1):
++    torch.npu.synchronize(q.device)
++    print(
++        f"XLLM_COLD_CSA2_TRACE layer={layer_id} ratio={ratio} stage={stage} "
++        f"rows={q.size(0)} capacity={capacity} sequence={sequence} "
++        f"monotonic_ns={time.monotonic_ns()}", flush=True,
++    )
+ 
+ 
+ def _csa2_prefill_tile_rows(heads: int, key_rows: int) -> int:
+@@ -538,10 +549,21 @@
+         if self._v41_shared is None:
+             self._v41_shared = CSA2SharedRuntime()
+         shared = self._v41_shared
++        trace = _COLD_CSA2_TRACE and layer_id in (20, 39) and q.size(0) >= 256 and not dsa.is_acl_graph
++        if trace:
++            _cold_csa2_trace(q, layer_id, mode.compress_ratio, "dispatch_enter")
+         if mode.is_full:
++            if trace:
++                _cold_csa2_trace(q, layer_id, mode.compress_ratio, "compressor_enter")
+             self._run_compressor(layer, ctx, dsa, layer_cache, mapping, q_lens, ctx_lens, shared)
++            if trace:
++                _cold_csa2_trace(q, layer_id, mode.compress_ratio, "compressor_exit")
+         if mode.is_full or mode.is_reindex:
++            if trace:
++                _cold_csa2_trace(q, layer_id, mode.compress_ratio, "indexer_enter")
+             topk = self._run_indexer(layer, ctx, dsa, q_lens, ctx_lens, shared)
++            if trace:
++                _cold_csa2_trace(q, layer_id, mode.compress_ratio, "indexer_exit")
+         elif mode.is_reuse:
+             topk = shared.topk_idxs
+             if topk is None and dsa.block_tables:
+@@ -552,12 +574,18 @@
+             topk = None
+         # Current-chunk KV is read directly; preserve the ring history until
+         # all queries have consumed it, even when the chunk wraps the ring.
++        if trace:
++            _cold_csa2_trace(q, layer_id, mode.compress_ratio, "masked_attention_enter")
+         output = self._csa2_attention(q, kv, layer, dsa, q_lens, ctx_lens, topk, shared)
++        if trace:
++            _cold_csa2_trace(q, layer_id, mode.compress_ratio, "masked_attention_exit")
+         swa_slot = _get_layer_cache_tensor(dsa.slot_mappings, layer_id, mapping.ori_cache_idx)
+         if layer_cache.swa is not None and swa_slot is not None and swa_slot.numel() > 0:
+             if not dsa.is_acl_graph:
+                 swa_slot, kv = last_ring_writes(swa_slot, kv, slot_capacity=layer_cache.swa.numel() // kv.size(-1))
+             _scatter_by_slot(layer_cache.swa, swa_slot, kv)
++        if trace:
++            _cold_csa2_trace(q, layer_id, mode.compress_ratio, "dispatch_exit")
+         return output
+ 
+     def _run_compressor(
+@@ -891,6 +919,7 @@
+             and all(0 < rows <= 8 for rows in q_lens)
+         )
+         compressed_rows = torch.arange(capacity, device=q.device) if capacity > 0 and not paged_decode else None
++        trace = _COLD_CSA2_TRACE and layer_id in (20, 39) and q.size(0) >= 256 and not dsa.is_acl_graph
+ 
+         out = torch.empty_like(q)
+         token_offset = 0
+@@ -899,6 +928,9 @@
+             prev_ctx = ctx_len - q_len
+             q_seq = q[token_offset : token_offset + q_len]
+             kv_seq = kv[token_offset : token_offset + q_len]
++            trace_seq = trace and q_len >= 256
++            if trace_seq:
++                _cold_csa2_trace(q_seq, layer_id, ratio, "kv_enter", capacity, seq)
+             ring_pos = (prev_ctx - self.sliding_window) + torch.arange(self.sliding_window, device=q.device)
+             if swa_flat is not None and swa_bt is not None:
+                 ring_rows = swa_flat.index_select(0, _cache_slots(swa_bt, seq, ring_pos.clamp_min(0), swa_bs))
+@@ -948,6 +980,8 @@
+                 and kv_cat.dtype == torch.bfloat16
+             )
+             if use_selected_prefill:
++                if trace_seq:
++                    _cold_csa2_trace(q_seq, layer_id, ratio, "selected_matmul_enter", capacity, seq)
+                 window_offsets = torch.arange(self.sliding_window, device=q.device)
+                 for start in range(0, q_len, _SELECTED_PREFILL_QUERY_TILE):
+                     end = min(start + _SELECTED_PREFILL_QUERY_TILE, q_len)
+@@ -956,10 +990,14 @@
+                         window_offsets, topk[seq, start:end], scale, sinks,
+                     )
+                     out[token_offset + start : token_offset + end] = selected_out.to(q.dtype)
++                if trace_seq:
++                    _cold_csa2_trace(q_seq, layer_id, ratio, "selected_matmul_exit", capacity, seq)
+                 token_offset += q_len
+                 continue
+ 
+             kv_cat_f = kv_cat.to(torch.float32)
++            if trace_seq:
++                _cold_csa2_trace(q_seq, layer_id, ratio, "dense_matmul_enter", capacity, seq)
+             query_tile = _ATTENTION_QUERY_TILE
+             if q_len and not dsa.is_acl_graph:
+                 query_tile = _csa2_prefill_tile_rows(q_seq.size(1), kv_cat_f.size(0))
+@@ -990,6 +1028,8 @@
+                 # Empty-DP queries have no visible values and no required sink.
+                 tile_out = tile_out / sum_exp.clamp_min(torch.finfo(torch.float32).tiny).unsqueeze(-1)
+                 out[token_offset + tile_start : token_offset + tile_end] = tile_out.to(q.dtype)
++            if trace_seq:
++                _cold_csa2_trace(q_seq, layer_id, ratio, "dense_matmul_exit", capacity, seq)
+             token_offset += q_len
+         return out
+ 
