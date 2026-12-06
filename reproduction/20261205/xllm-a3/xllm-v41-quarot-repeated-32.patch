@@ -1,0 +1,79 @@
+--- a/xllm/python/models/deepseek_v41_engram.py
++++ b/xllm/python/models/deepseek_v41_engram.py
+@@ -496,6 +496,21 @@
+ ENGRAM_STORAGE_INT8 = "int8"
+ 
+ 
++def _compact_quarot_rotation(rotation: torch.Tensor) -> torch.Tensor:
++    width = 32
++    if (
++        rotation.ndim != 2 or rotation.size(0) != rotation.size(1)
++        or rotation.size(0) <= width or rotation.size(0) % width
++    ):
++        return rotation
++    count = rotation.size(0) // width
++    block = rotation[:width, :width]
++    diagonal = rotation.reshape(count, width, count, width).diagonal(dim1=0, dim2=2).movedim(-1, 0)
++    if torch.equal(diagonal, block.expand_as(diagonal)) and rotation.count_nonzero() == count * block.count_nonzero():
++        return block
++    return rotation
++
++
+ def load_quarot_gate_unrotate(model_path: str, device: torch.device) -> torch.Tensor | None:
+     config_path = os.path.join(str(model_path), "config.json")
+     try:
+@@ -509,6 +524,8 @@
+     from safetensors.torch import load_file
+ 
+     q = load_file(quarot_path, device="cpu")["global_rotation"]
++    if os.environ.get("XLLM_ENGRAM_COMPACT_QUAROT") == "1":
++        q = _compact_quarot_rotation(q)
+     return q.t().contiguous().to(device=device, dtype=torch.float32)
+ 
+ 
+@@ -735,7 +752,8 @@
+         # The gate needs the original basis; wkv already produces rotated values.
+         gate_hidden = hidden
+         if self.gate_unrotate is not None:
+-            gate_hidden = hidden @ self.gate_unrotate
++            width = self.gate_unrotate.size(0)
++            gate_hidden = (hidden.reshape(-1, width) @ self.gate_unrotate).reshape_as(hidden)
+         hidden_rms = torch.rsqrt(gate_hidden.square().mean(-1) + self.eps)
+         key_rms = torch.rsqrt(keys.square().mean(-1) + self.eps)
+         dot = (gate_hidden * self.q_weight.float() * self.k_weight.float() * keys).sum(-1)
+--- a/xllm/python/models/base.py
++++ b/xllm/python/models/base.py
+@@ -78,7 +78,8 @@
+         if rotation is None:
+             return cast("torch.Tensor", head(hidden))
+         head_dtype = cast("torch.Tensor", head.weight).dtype
+-        rotated = (hidden.to(rotation.dtype) @ rotation).to(head_dtype)
++        blocks = hidden.to(rotation.dtype).reshape(-1, rotation.size(0))
++        rotated = (blocks @ rotation).reshape_as(hidden).to(head_dtype)
+         logits = cast("torch.Tensor", head(rotated))
+         return logits.to(hidden.dtype)
+ 
+--- a/xllm/python/models/qwen3.py
++++ b/xllm/python/models/qwen3.py
+@@ -338,7 +338,8 @@
+         hidden = self.embed_tokens(input_ids)
+         rotation = self.embedding_rotation
+         if rotation is not None:
+-            hidden = (hidden.to(rotation.dtype) @ rotation.T).to(self.norm.weight.dtype)
++            blocks = hidden.to(rotation.dtype).reshape(-1, rotation.size(0))
++            hidden = (blocks @ rotation.T).reshape_as(hidden).to(self.norm.weight.dtype)
+         # The fused QK-norm+RoPE kernel requires int64 position ids, but C++
+         # passes them as int32. Cast once here instead of once per layer. In the
+         # captured decode graph this single cast is recorded inside the graph
+--- a/xllm/python/models/glm5_dspark.py
++++ b/xllm/python/models/glm5_dspark.py
+@@ -204,7 +204,8 @@
+         hidden = self.embed_tokens(input_ids)
+         rotation = self.embedding_rotation
+         if rotation is not None:
+-            hidden = (hidden.to(rotation.dtype) @ rotation.T).to(self.dtype)
++            blocks = hidden.to(rotation.dtype).reshape(-1, rotation.size(0))
++            hidden = (blocks @ rotation.T).reshape_as(hidden).to(self.dtype)
+         cos, sin = gather_half_rope_cos_sin(self.rotary.cos_sin_cache, positions.to(torch.long))
+         for layer in self.layers:
+             hidden = layer(hidden, cos, sin)

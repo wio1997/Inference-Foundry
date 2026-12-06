@@ -590,3 +590,13 @@ xLLM 首个窗口版通过了真实页容量，但固定镜像的 `AttentionMeta
 DeepInfer 原生 BF16 显式索引在 512 行、16384 key 的固定合成样本上重试了物理页顺序与批切分，18 个采样行的最大误差约 0.000346。该次复验未复现旧误差，原反例继续保留，实际服务保持原算子。[设备回执](deepinfer-prefill-native-layout-device.json) · [对照探针](probe_deepinfer_prefill_native_layout.py)
 
 正式 32K 冷态预热的窗口收集修正版进入 Engram 门控，rank 8 和 10 均在申请 42 MiB 时失败，退出 1。下一轮沿用同一模型、KV 上限和正式数据，将既有 Engram 门控分块 512→256 行，实机运行目录已创建。[失败与接续回执](xllm-v41-engram-gate-256-formal-queue.json)
+
+### 绑定 SGLang 服务级真实请求的虚拟页复验
+
+从已通过四档的运行副本构造了独立诊断环境，四个 overlay 的摘要、解释器路径以及本地 QLI 和逐值校验开关均已核对。真实诊断固定 256K 输入、1024 输出、C16 和冻结的 32 条请求。每个报告记录实际 C1 候选逐值检查及页表复用计数。诊断等待 DeepInfer Chat 对照释放整机资源。[运行预检回执](sglang-qli-virtual-service-queue.json) · [诊断队列](virtual-service/queue_sglang_qli_virtual_service.sh)
+
+### xLLM 通过紧凑 QuaRot 和原位查询 RoPE 降低显存需求
+
+256 行 Engram 候选进入冷 32K/C16 的查询 RoPE，两个 rank 在拼接新查询时申请 226 MiB 失败。真实模型的 5120×5120 FP32 QuaRot 经核对由 160 个完全相同的 32×32 对角块组成。小块表示的驻留矩阵少约 100 MiB。固定 910C 单卡对实际张量的三种 Engram mask、草稿嵌入和共享输出头逐值一致，CPU Engram 夹具留有最大 0.00390625 的差异记录。[QuaRot 回执](xllm-v41-quarot-compact-and-rope-frontier.json) · [旋转补丁](xllm-v41-quarot-repeated-32.patch)
+
+保留原 RoPE 数学运算，按行分块直接写回新的查询张量。910C 14464×16×512 合成对照逐值一致，额外峰值约 512→6.2 MiB，设备耗时 1.60→7.42 ms。另一个融合核在 FP32 角表产生了小差异，当前整机使用逐值一致的分块候选。紧凑 QuaRot 与查询 RoPE 的组合已用原四档入口正式提交。[RoPE 回执](xllm-v41-query-rope-inplace-device.json) · [模型入口补丁](xllm-v41-eager-query-rope-inplace.patch)
