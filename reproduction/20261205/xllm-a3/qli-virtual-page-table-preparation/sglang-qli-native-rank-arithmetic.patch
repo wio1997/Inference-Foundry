@@ -1,0 +1,16 @@
+--- a/qli_virtual_pages.py
++++ b/qli_virtual_pages.py
+@@ -46,9 +46,10 @@
+     bitmap.scatter_(1, terminal.long(), 1)
+     bitmap = bitmap[:, :pages]
+     ranks = bitmap.cumsum(dim=-1, dtype=torch.int32)
+-    ordinals = (ranks - 1).gather(1, page_id.clamp(min=0, max=pages-1).reshape(groups, -1).long())
+-    mapped = ordinals.reshape(rows, width) * (PAGE_ROWS // CANDIDATE_ROWS) + source.remainder(PAGE_ROWS // CANDIDATE_ROWS)
+-    virtual_candidates = torch.where(present, mapped, -1).unsqueeze(1).contiguous()
++    ordinals = ranks.gather(1, page_id.clamp(min=0, max=pages-1).reshape(groups, -1).long()).reshape(rows, width)
++    factor = PAGE_ROWS // CANDIDATE_ROWS
++    mapped = ordinals.sub_(1).mul_(factor).add_(source.remainder(factor))
++    virtual_candidates = mapped.masked_fill_(~present, -1).unsqueeze(1).contiguous()
+ 
+     capacity = min(pages, GROUP_ROWS * width + terminal.size(1))
+     ordered = torch.arange(pages, dtype=torch.int32, device=device).expand(groups, pages)

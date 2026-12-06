@@ -860,3 +860,11 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### xLLM 缓存图一致时合并两次跨 DP 通信
 
 在同一次 all-gather 中，各 rank 声明已缓存的完整图签名。所有 rank 的声明都与当前签名逐值匹配时，跳过后续 presence all-reduce。任一 rank 未命中、布局改变或声明过期时沿用原同步。四个 910C 逻辑设备的真实 HCCL 探针，各 rank 通过 9 种状态，稳定缓存中位耗时约 0.701→0.387 ms。此结果测量通信本身，目标模型复验待测。 [设备回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-acl-dp-graph-cached-presence-device.json) · [补丁](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-acl-dp-graph-cached-presence.patch) · [设备探针](probe_xllm_acl_dp_graph_cached_presence.py)
+
+### SGLang 虚拟页表构建的融合反例
+
+合并后的页表及候选元数据在五组 910C 单卡输入上与原路径逐值相同，覆盖重复候选、非法候选和未对齐的末页。2048 行、262144 结尾的准备耗时由 11.86 升到 460.00 ms。分段对照中，页表散写内核约 417.13 ms，候选映射约 10.19 ms。仅调整 Torch 中索引算术的时序为 11.83→11.82 ms，仍使用既有 Torch 准备。 [设备分段回执](qli-virtual-page-table-preparation/sglang-qli-fused-and-attributed-device.json)
+
+### xLLM 后续正式档独立复算
+
+三个正式档一旦可读，即使用已验证的 SQLite 与服务器日志复算，同时检查同阶段设备归属。在此前 32K 的全部原件上，复算得到 8.9799 token/s，并通过 116 个任务独占样本的检查。 [复算入口](audit_xllm_formal_phases.sh)

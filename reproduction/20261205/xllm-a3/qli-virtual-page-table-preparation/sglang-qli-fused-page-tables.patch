@@ -1,0 +1,47 @@
+--- a/qli_virtual_pages.py
++++ b/qli_virtual_pages.py
+@@ -46,25 +46,31 @@
+     bitmap.scatter_(1, terminal.long(), 1)
+     bitmap = bitmap[:, :pages]
+     ranks = bitmap.cumsum(dim=-1, dtype=torch.int32)
+-    ordinals = (ranks - 1).gather(1, page_id.clamp(min=0, max=pages-1).reshape(groups, -1).long())
+-    mapped = ordinals.reshape(rows, width) * (PAGE_ROWS // CANDIDATE_ROWS) + source.remainder(PAGE_ROWS // CANDIDATE_ROWS)
+-    virtual_candidates = torch.where(present, mapped, -1).unsqueeze(1).contiguous()
++    capacity = min(pages, GROUP_ROWS * width + terminal.size(1))
++    if _TRITON_PAGE_TABLES and candidate.device.type == "npu" and candidate.is_contiguous() and block_table.is_contiguous():
++        from qli_virtual_page_tables import write_page_tables
+ 
+-    capacity = min(pages, GROUP_ROWS * width + terminal.size(1))
+-    ordered = torch.arange(pages, dtype=torch.int32, device=device).expand(groups, pages)
+-    place = torch.where(bitmap != 0, ranks - 1, capacity)
+-    values = torch.zeros((groups, capacity + 1), dtype=torch.int32, device=device)
+-    values.scatter_(1, place.long(), ordered)
+-    logical = values[:, :capacity].contiguous()
++        logical, physical, virtual_candidates = write_page_tables(candidate, block_table, end, bitmap, ranks, capacity)
++    else:
++        ordinals = (ranks - 1).gather(1, page_id.clamp(min=0, max=pages-1).reshape(groups, -1).long())
++        mapped = ordinals.reshape(rows, width) * (PAGE_ROWS // CANDIDATE_ROWS) + source.remainder(PAGE_ROWS // CANDIDATE_ROWS)
++        virtual_candidates = torch.where(present, mapped, -1).unsqueeze(1).contiguous()
+ 
+-    # Refactor [P,128,1,D] into [P*8,16,1,D] without rearranging storage.
+-    factor = SOURCE_PAGE_ROWS // PAGE_ROWS
+-    physical = block_table.reshape(-1)[logical.div(factor, rounding_mode="floor").long()] * factor
+-    physical = (physical + logical.remainder(factor)).int()
++        ordered = torch.arange(pages, dtype=torch.int32, device=device).expand(groups, pages)
++        place = torch.where(bitmap != 0, ranks - 1, capacity)
++        values = torch.zeros((groups, capacity + 1), dtype=torch.int32, device=device)
++        values.scatter_(1, place.long(), ordered)
++        logical = values[:, :capacity].contiguous()
++
++        # Refactor [P,128,1,D] into [P*8,16,1,D] without rearranging storage.
++        factor = SOURCE_PAGE_ROWS // PAGE_ROWS
++        physical = block_table.reshape(-1)[logical.div(factor, rounding_mode="floor").long()] * factor
++        physical = (physical + logical.remainder(factor)).int()
+     used_keys = (ranks[:, -1] - 1) * PAGE_ROWS + (group_ends - 1).remainder(PAGE_ROWS) + 1
+     cu_query = torch.arange(0, rows+1, GROUP_ROWS, dtype=torch.int32, device=device)
+     return VirtualPages(physical, logical, virtual_candidates, used_keys, cu_query, capacity)
+ 
++_TRITON_PAGE_TABLES = os.environ.get("SGLANG_QLI_VIRTUAL_PAGES_TRITON_PREPARE") == "1"
+ _VIRTUAL_ENABLED = os.environ.get("SGLANG_QLI_VIRTUAL_PAGES") == "1"
+ _VIRTUAL_VERIFY = os.environ.get("SGLANG_QLI_VIRTUAL_PAGES_VERIFY") == "1"
+ _RECEIPTS = os.environ.get("SGLANG_QLI_VIRTUAL_PAGES_RECEIPTS_DIR")

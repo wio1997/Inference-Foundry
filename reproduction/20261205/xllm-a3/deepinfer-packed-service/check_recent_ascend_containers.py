@@ -1,6 +1,5 @@
 """Reject an apparently idle lease while a recent Ascend container may still initialize."""
 from datetime import datetime, timedelta, timezone
-import json
 import subprocess
 import sys
 
@@ -9,25 +8,28 @@ def output(*args):
     return subprocess.run(args, text=True, capture_output=True, check=True, timeout=7).stdout
 
 
+def docker_time(stamp):
+    """Normalize Docker's RFC3339Nano UTC timestamps for Python 3.9."""
+    if not stamp.endswith("Z"):
+        return datetime.fromisoformat(stamp)
+    seconds, sep, fraction = stamp[:-1].partition(".")
+    micros = "." + fraction.ljust(6, "0")[:6] if sep else ""
+    return datetime.fromisoformat(seconds + micros + "+00:00")
+
+
 def pending(rows, cutoff):
-    for row in rows:
-        if not row["State"]["Running"] or row["HostConfig"]["Runtime"] != "ascend":
-            continue
-        started = datetime.fromisoformat(row["State"]["StartedAt"].replace("Z", "+00:00"))
-        if started > cutoff:
-            return True
-    return False
+    return any(
+        runtime == "ascend" and running == "true" and docker_time(stamp) > cutoff
+        for runtime, running, stamp in rows
+    )
 
 
 def main():
     try:
         ids = output("docker", "ps", "--quiet").split()
         if ids:
-            fields = '{{json .State}} {{json .HostConfig.Runtime}}'
-            rows = []
-            for line in output("docker", "inspect", "--format", fields, *ids).splitlines():
-                state, runtime = line.rsplit(" ", 1)
-                rows.append({"State": json.loads(state), "HostConfig": {"Runtime": json.loads(runtime)}})
+            fields = "{{.HostConfig.Runtime}} {{.State.Running}} {{.State.StartedAt}}"
+            rows = [line.split() for line in output("docker", "inspect", "--format", fields, *ids).splitlines()]
             cutoff = datetime.now(timezone.utc) - timedelta(seconds=90)
             if pending(rows, cutoff):
                 print("A recently started Ascend container may still be initializing")

@@ -1,0 +1,107 @@
+{
+  "scope": "Virtual QLI page metadata timed on one 910C card. This measures preparation rather than QLI scoring or model serving.",
+  "image_config_id": "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+  "cann": "9.2.0",
+  "physical_card": 1,
+  "logical_device": 2,
+  "fused_exit": 0,
+  "attribution_exit": 0,
+  "exact_fields": [
+    "logical",
+    "physical",
+    "virtual_candidates",
+    "used_keys",
+    "cu_query",
+    "group_capacity"
+  ],
+  "source_sha256": {
+    "qli_virtual_page_tables.py": "d0dd6798109d49a5213509bc6e18f9089df65f7d3e6b14752188d5b98247938c",
+    "qli_virtual_pages.py": "aad0b7734c88d42b41c66eb0acc2eff86d234b0c902c586d564ef6b6a62f27c0",
+    "qli_virtual_pages_baseline.py": "ade58b1d995031cfbdea64c2dd731651e92605b3f4c32e7247ee1e88e5bd663e",
+    "qli_virtual_pages_native_rank.py": "0715201afe90e04d05c8ac6a11f4b1850465787f2ee075fe2c31945119bceaab"
+  },
+  "fused_samples_per_arm": 10,
+  "fused_median_ms": [
+    {
+      "rows": 20,
+      "causal_end": 16402,
+      "candidates": 128,
+      "reference": 1.339870035648346,
+      "fused": 1.017899990081787,
+      "all_invalid": true,
+      "exact": true
+    },
+    {
+      "rows": 32,
+      "causal_end": 17411,
+      "candidates": 128,
+      "reference": 1.3352299928665161,
+      "fused": 1.391260027885437,
+      "all_invalid": false,
+      "exact": true
+    },
+    {
+      "rows": 2048,
+      "causal_end": 196608,
+      "candidates": 2048,
+      "reference": 11.051360130310059,
+      "fused": 433.89007568359375,
+      "all_invalid": false,
+      "exact": true
+    },
+    {
+      "rows": 2048,
+      "causal_end": 262144,
+      "candidates": 2048,
+      "reference": 11.855040073394775,
+      "fused": 460.0026397705078,
+      "all_invalid": false,
+      "exact": true
+    },
+    {
+      "rows": 2048,
+      "causal_end": 262137,
+      "candidates": 2048,
+      "reference": 11.887860298156738,
+      "fused": 458.4579620361328,
+      "all_invalid": false,
+      "exact": true
+    }
+  ],
+  "attribution_samples_per_native_arm": 12,
+  "isolated_triton_samples_per_kernel": 6,
+  "attribution_median_ms": [
+    {
+      "rows": 32,
+      "causal_end": 17411,
+      "candidates": 128,
+      "reference": 1.4662799835205078,
+      "native_rank": 1.4705699682235718,
+      "table_writer": null,
+      "candidate_mapper": null,
+      "exact": true
+    },
+    {
+      "rows": 2048,
+      "causal_end": 196608,
+      "candidates": 2048,
+      "reference": 11.044310092926025,
+      "native_rank": 11.004259586334229,
+      "table_writer": 394.290283203125,
+      "candidate_mapper": 9.440430164337158,
+      "exact": true
+    },
+    {
+      "rows": 2048,
+      "causal_end": 262144,
+      "candidates": 2048,
+      "reference": 11.829639911651611,
+      "native_rank": 11.81535005569458,
+      "table_writer": 417.1293487548828,
+      "candidate_mapper": 10.189120292663574,
+      "exact": true
+    }
+  ],
+  "conclusion": "Retain stock Torch metadata preparation. The scatter-style table writer dominated the regression. Rank arithmetic after gather did not materially improve this isolated test.",
+  "reproduce": "Use the exact earlier virtual-service/qli_virtual_pages.py as qli_virtual_pages_baseline.py. Apply each patch independently to that file to obtain qli_virtual_pages.py and qli_virtual_pages_native_rank.py. Use the earlier probe_sglang_qli_virtual_pages.py and SGLANG_QLI_VIRTUAL_PAGES_TRITON_PREPARE=1 in the fixed runtime."
+}
