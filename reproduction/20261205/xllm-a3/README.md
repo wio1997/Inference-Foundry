@@ -828,3 +828,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### xLLM 32K 四提案验证的分页键回放
 
 用正式运行包的 CSA2 attention 源码测了 34816 容量、每请求 5 行、四个请求槽位。四条均活跃时，单卡 ACLGraph 回放中位从 6.03 降到 3.78 ms；只有一条活跃时从 6.04 降到 3.58 ms。两个页表布局上的 BF16 最大绝对差不超过 0.000244141。独立候选仅在该容量、C1、四个 5 行槽位和显式开关均匹配时走分页，旧长档分支保持原门槛。真机服务的正式收益仍待测。 [探针](probe_xllm_csa2_short_verify.py) · [单卡回执](xllm-v41-csa2-short-verify-paged-device.json) · [独立候选补丁](xllm-v41-csa2-short-verify-paged.patch)
+
+### DeepInfer packed 使用独立的只读源码树
+
+取得真实整机租约和备机终态后，首次 packed 容器在只读源码的嵌套文件挂载阶段以 125 退出。恢复入口先复制原运行源码树为 `packed-source`，将 `attention_backend.py` 放入 `deepinfer/model_executor/layers/`，并将 `attention_prefill_packed.py` 放入 `deepinfer/ascend_910c/ops/`。核对两处文件后将源码树整体只读挂载。固定 A3 镜像中已成功导入打包模块和原生扩展，重新接入整机等待。原服务与正式入口保留相同的参数。 [恢复回执](deepinfer-packed-service/packed-source-overlay-recovery.json) · [启动差异](deepinfer-packed-service/packed-source-overlay-recovery.patch)
