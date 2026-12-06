@@ -1,0 +1,62 @@
+--- a/xllm/python/models/deepseek_v4.py
++++ b/xllm/python/models/deepseek_v4.py
+@@ -1454,6 +1454,7 @@
+             topk_weights = topk_weights * local_mask.to(topk_weights.dtype)
+ 
+         # 3) Expert computation with pre-selected routing (EP-sharded).
++        tile_rows = 4096
+         if self.w4a8_dynamic:
+             # W4A8_DYNAMIC uses the same two grouped GEMMs as C++
+             # forward_expert: W4 GMM1 -> SwiGLU -> dynamic int8 -> W4 GMM2.
+@@ -1540,7 +1541,6 @@
+             # Bound the W8A8 gate/up temporary for V4.1's gathered prefill.
+             # Routing stays unchanged and the expert outputs are still
+             # reduced once, after all token slices.
+-            tile_rows = 4096
+             if (
+                 self.cfg.model_type in ("deepseek_v41", "deepseek_v41_dspark")
+                 and hidden.size(0) > tile_rows
+@@ -1559,13 +1559,38 @@
+                     hidden, topk_weights, selected_ids, *expert_args
+                 )
+         # 4) Shared experts + C++-ordered TP/EP reductions.
++        if (
++            not self.w4a8_dynamic
++            and self.cfg.model_type == "deepseek_v41"
++            and ep_size > 1
++            and self.moe_tp_size == 1
++            and hidden.dtype == routed_out.dtype == torch.bfloat16
++            and hidden.size(0) > tile_rows
++            and not in_acl_graph()
++        ):
++            output = self._reduce_ep_then_add_shared_rows(routed_out, hidden, tile_rows)
++        else:
++            output = self._reduce_moe_outputs(routed_out, self._shared_expert_output(hidden))
++        return scatter_state.scatter(output)
++
++    def _shared_expert_output(self, hidden: torch.Tensor) -> torch.Tensor:
+         shared_out = self.shared_experts(hidden)
+         if self.shared_expert_gate_is_loaded:
+-            shared_gate = torch.sigmoid(self.shared_expert_gate(hidden))
+-            shared_out = shared_gate * shared_out
+-
+-        output = self._reduce_moe_outputs(routed_out, shared_out)
+-        return scatter_state.scatter(output)
++            shared_out = torch.sigmoid(self.shared_expert_gate(hidden)) * shared_out
++        return shared_out
++
++    def _reduce_ep_then_add_shared_rows(
++        self, routed_out: torch.Tensor, hidden: torch.Tensor, tile_rows: int,
++    ) -> torch.Tensor:
++        if distributed is None:
++            raise RuntimeError("Python distributed collectives are unavailable")
++        # MoE TP is one on this path, so the shared expert is already local
++        # and complete. Reduce routed output once, then reuse its storage.
++        distributed.moe_ep_all_reduce(routed_out)
++        for start in range(0, hidden.size(0), tile_rows):
++            end = start + tile_rows
++            routed_out[start:end].add_(self._shared_expert_output(hidden[start:end]))
++        return routed_out
+ 
+     def _reduce_moe_outputs(self, routed_out: torch.Tensor, shared_out: torch.Tensor) -> torch.Tensor:
+         """Reduce routed/shared results in the C++ ``FusedMoEImpl`` order.

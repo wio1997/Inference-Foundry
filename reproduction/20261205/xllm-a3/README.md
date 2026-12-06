@@ -500,3 +500,11 @@ YoCo compact 保留 512 行的诊断计分窗口有 32 个成功请求，输出�
 ### SGLang 分页修复的 256K 无编译回执
 
 同一 Prefill delay 配方，实际容器挂载新分页分配器。一次有编译预热后，接受 16 条稳态预热，首批 32 条正式计分无新增编译并全部成功。原分配器有两轮受编译影响的正式尝试，之后为 105.9905 token/s。修复版为 104.9387 token/s，单次差约 −0.99%，无独立波动估计。以吞吐选型继续保留仅 Engram 的 111.4364 token/s。[正式回执](sglang-256k-prefill-delay-allocator-validated.json)
+
+### xLLM 共有专家按行计算并复用输出
+
+有界 CSA2 越过上一处失败后，32K/C16 在共有专家下投影申请 322 MiB 时退出。W8A8、MoE TP1 与 EP 启用时，新的 Prefill 路径先归约路由输出，再把每至多 4096 行的共有专家结果直接加回。单卡对照使用实际 W8A8 GEMM 与本地 EP 回放，4097 和 8705 行的 BF16 输出逐值相等。8705 行峰值额外分配从约 170 MiB 降到 89 MiB，单次设备计时 2.10→2.27 ms。多卡通信与四档仍待复验。[补丁](xllm-v41-shared-expert-stream.patch) · [单卡入口](probe_xllm_shared_expert_stream.py) · [回执](xllm-v41-shared-expert-stream-receipt.json)
+
+### DeepInfer 在线稀疏内核在 xLLM 镜像上的对照
+
+使用 DeepInfer 原在线归一化和显式索引，在 xLLM 的固定镜像验证 16 头、512 维。输入索引去重并保留无效位。2048 query、131072 压缩 key 样例中的中位设备时间约 49.28 ms，配对有界稠密对照为 2069.75 ms。选中 BF16 gather 的同形状独立批为 143.98 ms。以短 16640 key 为负对照时，有界稠密仍更快。仅完成真实单卡合成探针，暂未切入整机。按回执的 DeepInfer 版本和相对路径准备原件，使用现有选中 KV 探针的计时入口。[单卡回执](xllm-deepinfer-online-sparse-donor-device.json) · [迁移探针](probe_xllm_deepinfer_sparse_donor.py)

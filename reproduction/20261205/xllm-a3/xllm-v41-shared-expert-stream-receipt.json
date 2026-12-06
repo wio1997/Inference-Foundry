@@ -1,0 +1,74 @@
+{
+  "model": "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8",
+  "cann": "9.3.0",
+  "device": "Ascend 910C",
+  "image_config_sha256": "344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "previous_formal_failure": {
+    "input_tokens": 32768,
+    "concurrency": 16,
+    "exit": 1,
+    "validated_prewarm": false,
+    "ranks": [
+      8,
+      10
+    ],
+    "frame": "deepseek_v4.py:1562 calls deepseek_v32.py:797, shared down projection quant_matmul",
+    "requested_mib": 322,
+    "reported_free_mib": [
+      392.62,
+      396.11
+    ]
+  },
+  "original_model_sha256": "2e6f35d8d769c930284a2d32f9e1b4bee9a1d65addb80eb955780d5e48b0575f",
+  "candidate_model_sha256": "23c33658991936671a855ead2f961e0f0bf64a46e1d7b9aa848e24c553d03b85",
+  "patch_sha256": "4945cdebba98ce98adc4412f141a98116079a0e8e97da6fca68d5ffb13a817c2",
+  "execution_contract": "DeepSeek V4.1 W8A8 only, ordinary large input, EP active, MoE TP1, one EP collective, shared GEMM per 4096 token slice, routed output storage reused.",
+  "one_device_receipt": {
+    "scoped_npu": true,
+    "ep_reduction_replaced_with_local_replay": true,
+    "cases": [
+      {
+        "rows": 4097,
+        "gated": false,
+        "tp": 1,
+        "ep_collectives_called": 1,
+        "tiled_rows": [
+          4096,
+          1
+        ],
+        "max_abs_bf16_error": 0,
+        "exact_output": true,
+        "baseline": {
+          "extra_peak_bytes": 93359616,
+          "device_ms": 0.9073399901390076
+        },
+        "candidate": {
+          "extra_peak_bytes": 93342720,
+          "device_ms": 1.2279800176620483
+        }
+      },
+      {
+        "rows": 8705,
+        "gated": true,
+        "tp": 1,
+        "ep_collectives_called": 1,
+        "tiled_rows": [
+          4096,
+          4096,
+          513
+        ],
+        "max_abs_bf16_error": 0,
+        "exact_output": true,
+        "baseline": {
+          "extra_peak_bytes": 178297344,
+          "device_ms": 2.104520082473755
+        },
+        "candidate": {
+          "extra_peak_bytes": 93342720,
+          "device_ms": 2.2720398902893066
+        }
+      }
+    ]
+  },
+  "whole_node_status": "Dual-lock candidate queued. It combines selected BF16 for eligible long CSA2, native BF16 SwiGLU and row-local shared experts. Real model quality and measured throughput pending."
+}
