@@ -8,7 +8,7 @@
 | 昇腾开发镜像 | `quay.io/jd_xllm/xllm-ai:xllm-dev-cann9.1.0-a3-openeuler24.03-py3.12`，2026-11-26 发布，arm64，固定摘要 `sha256:e6acda96cbd9db9e7d7100223686513435f175af3f737ab30a9894f84e46641b`。[Quay 标签清单](https://quay.io/api/v1/repository/jd_xllm/xllm-ai/tag/?limit=100&onlyActiveTags=true) |
 | 权重 | `Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8`，六份控制文件符合 [单机指纹](../../20261128/model-control-hashes.json)，索引引用的 142 份分片在位。核对范围见 [准备快照](preflight.json)。 |
 
-官方 A3 开发标签 `quay.io/xllm-ai/xllm:latest-a3-arm64` 在 2026-12-06 核对时指向新摘要 `sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22`。该镜像为 Linux ARM64、CANN 9.3.0，源码包含 V4.1 Flash 基础适配。W8A8/DSpark PR #2844 和 Ascend 算子打包 PR #2960 仍未合入，新摘要的 910C 整模运行待验证。下文进行中的 CANN 9.3 原生构建固定在 2026-12-04 镜像。已取得的正式数字对应上表 CANN 9.1.0 开发镜像、固定 PR #2844 源码和本项目适配。[新摘要回执](xllm-a3-official-image-tag-refresh-20261206.json) [原镜像回执](xllm-a3-official-image-registry.json)
+官方 A3 开发标签 `quay.io/xllm-ai/xllm:latest-a3-arm64` 在 2026-12-06 核对时指向新摘要 `sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22`。该镜像为 Linux ARM64、CANN 9.3.0，源码包含 V4.1 Flash 基础适配。截至 08:56 UTC+08:00 再次核对，Quay 标签仍指向这一摘要。W8A8/DSpark [PR #2844](https://github.com/xLLM-AI/xllm/pull/2844) 已关闭且未合入。新版 CANN 9.3 构建已用于 910C 整模启动，四提案启动和零提案生成的状态见下文。已取得的正式数字对应上表 CANN 9.1.0 开发镜像、固定 PR #2844 源码和本项目适配。[新摘要回执](xllm-a3-official-image-tag-refresh-20261206.json) [原镜像回执](xllm-a3-official-image-registry.json)
 
 备用 910C 的 16 个逻辑设备已通过主备锁与空闲 HBM 检查，已导入固定镜像并复核同一引擎和模型索引引用的 142 个分片。首次启动保留四提案，16 个 rank 的 `Options::validate` 均在分组 KV 的推测解码检查退出。第二次仅在短生成入口关闭草稿，16 个 rank 进入权重加载后因缺少 Engram tokenizer 哈希文件退出。正式压测沿用原四提案条件，生成与四档成绩待验证。 [首次启动回执](xllm-a3-current-real-launch-receipt.json) · [镜像与引擎中继](stage_xllm_a3_current_smoke_peer.sh) · [验证入口](run_xllm_cann93_bench.sh)
 
@@ -27,6 +27,8 @@ CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN
 后续在固定镜像验证了官方文档中的 `ACL_OP_INIT_MODE=1`。同一映射设备的默认配置和该开关均在导入 TileLang 后复现 `cce.product_init`。在镜像副本中同时隔离 ELF 名称、Python TVM 名称和 Cython 导入后，先 CANN 的顺序逐值通过格式转换、256 元素 TileLang 向量加法以及再次转换，退出码为 135。关闭预加载并启用 DEEPBIND 后，CPU 导入退出 0，两个设备变体仍报分配器错误。当前私有 TVM 方案只作为诊断。 [顺序与退出回执](xllm-a3-tilelang-python-isolation-receipt.json) · [私有包构造](prepare_xllm_tilelang_isolation.py) · [同进程设备探针](probe_xllm_cann_tilelang_coexist.py) · [单卡运行入口](run_xllm_cann_init_mode_probe.sh)
 
 已拦截当前 xLLM 原生初始化首次导入 TileLang 的调用栈，入口为可选 KV 索引适配器 `xllm_kernel.ops.kv_cache.tilelang`。用 `XLLM_PREPARE_OPTIONAL_TILELANG=0` 跳过启动器中可选的四个 TileLang 适配器后，单卡原生初始化通过。V4.1 的稀疏注意力、量化索引、超连接和 MoE 路由绑定均在位。CANN INT8 格式转换逐值一致，进程正常退出，默认选择保持原有行为。整机零提案短生成使用同一投影和 Engram 修复，等待资源。 [导入和格式探针](probe_xllm_tilelang_startup_import.py) · [可选适配器诊断补丁](xllm-optional-tilelang-init.patch) · [整机验证入口](run_xllm_cann93_bench.sh)
+
+零提案启动保留全部 8 个 Engram 共享分片，仅 4 个 rank 完成权重加载。首层的 4 把文件锁仍由已关闭分片文件描述符的加载进程持有。原生 Arm64 `MAP_SHARED` 夹具复现了映射存续时的持锁行为，加入显式解锁后第二次打开可立即取锁。修复在写入和就绪标记发布之后释放锁，异常路径也释放。08:54 重跑后 16 个 rank 均确认模型初始化成功。接下来的 KV 缓存分配因分组布局缺少 INT8 索引 scale 而在 16 个 rank 退出。已为当前零提案诊断增加 `TASK18_XLLM_SMOKE_AUTO_INDEXER=1`，让索引使用镜像默认的模型 dtype。四组各 16 个模拟 rank 命令已核对，正式入口仍传入 INT8。下一次零提案实机诊断等待整机。 [源码补丁](xllm-v41-engram-mmap-lock.patch) · [Arm64 探针](probe_xllm_engram_mmap_lock.py) · [验证与重启回执](xllm-a3-engram-mmap-lock-receipt.json)
 
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
@@ -62,6 +64,8 @@ DeepInfer PR #285 在同一主计分节点完成四条短请求，每条返回 1
 主计分节点已经安排第一组 256K 消融。原 DeepInfer 计分流程终止后，队列从实测融合目录核对文件摘要并重建独立运行目录，复用冻结输入，只关闭 Engram 预取。队列保留当前运行的整机归属。 [消融队列](queue_sglang_donor_ablation.sh) · [运行目录重建](stage_sglang_two_donor_runtime.py)
 
 DeepInfer 的首个 32K 轮次完成 32 条请求，实际输出 66.4473 token/s。计分期间出现 113 个 Triton 产物变化，其中 14 份为 NPU 二进制，因此该结果留作带编译诊断。当前已安排在原四档与 SGLang 消融结束后，用同节点、同镜像和同权重的编译缓存副本补测受影响档位。补测继续执行预热、输入、输出、时钟及编译活动检查。 [32K 原件索引](deepinfer-pr285-32k-compile-affected.json) · [缓存复制](seed_deepinfer_triton_cache.py) · [补测队列](queue_deepinfer_steady_retest.sh)
+
+DeepInfer 64K 完成 C16 下全部 32 条计分请求，实际输入匹配冻结数据，每条输出 1024 token，SQLite 计时落在 CLI 墙钟内，计分窗口无 Triton 编译产物变化或日志标记。输出吞吐为 43.5119 token/s，平均及 P99 TTFT 为 112.9038、222.2230 秒，平均及 P99 TPOT 为 253.5、542.2 ms/token。单轮结果覆盖当前配置。 [64K 稳态回执](deepinfer-pr285-formal-64k-qualified.json)
 
 DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
 

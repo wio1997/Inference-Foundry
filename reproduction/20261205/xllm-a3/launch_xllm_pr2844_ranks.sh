@@ -51,6 +51,15 @@ if [[ -n "${XLLM_ENGRAM_HASH_STATE:-}" ]]; then
 fi
 python3 "$XLLM_TASK_ROOT/prepare_xllm_context.py" /model "$model" "${context_args[@]}"
 model_id=Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8
+indexer_cache_dtype=int8
+case "${XLLM_SMOKE_AUTO_INDEXER:-0}" in
+  0) ;;
+  1)
+    [[ "$profile" == current && "${XLLM_SMOKE_NO_DRAFT:-0}" == 1 ]]
+    indexer_cache_dtype=auto
+    ;;
+  *) exit 64 ;;
+esac
 admission_limit=${XLLM_API_ADMISSION_LIMIT:-16}
 if [[ ! "$admission_limit" =~ ^[1-9][0-9]*$ ]]; then
   printf 'XLLM_API_ADMISSION_LIMIT must be a positive integer\n' >&2
@@ -75,7 +84,7 @@ common=(
   --nnodes=16 --dp_size=4 --ep_size=16 --cp_size=1 --communication_backend=hccl
   --max_memory_utilization=0.93 --max_tokens_per_batch=32768
   --max_tokens_per_chunk_for_prefill=8192 --max_seqs_per_batch=16 "--max_concurrent_requests=$admission_limit"
-  --block_size=128 --kv_cache_dtype=auto --indexer_cache_dtype=int8
+  --block_size=128 --kv_cache_dtype=auto "--indexer_cache_dtype=$indexer_cache_dtype"
   --enable_prefix_cache=true --enable_chunked_prefill=true --enable_swa_bounded_replay=true
   --enable_schedule_overlap=true --enable_graph=true --enable_mix_batch=false
   --enable_prefill_piecewise_graph=false --enable_engram_host_offload=true

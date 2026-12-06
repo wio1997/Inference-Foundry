@@ -1,0 +1,33 @@
+--- a/xllm/python/models/deepseek_v41_engram_uva.py
++++ b/xllm/python/models/deepseek_v41_engram_uva.py
+@@ -129,16 +129,20 @@
+         size = ((nbytes + ALIGNMENT - 1) // ALIGNMENT) * ALIGNMENT
+         with open(self.path, "a+b") as file:
+             fcntl.flock(file, fcntl.LOCK_EX)
+-            actual_size = os.fstat(file.fileno()).st_size
+-            if actual_size == 0 and not self.ready.exists():
+-                os.ftruncate(file.fileno(), size)
+-            elif actual_size != size:
+-                raise ValueError(f"Engram shard has size {actual_size}, expected {size}")
+-            self.mapping = AlignedSharedMapping(file.fileno(), nbytes)
+-            if not self.ready.exists():
+-                self.mapping.bytes[:boundary].view(torch.int8).view_as(weight).copy_(weight)
+-                self.mapping.bytes[boundary:].view_as(scale).copy_(scale)
+-                self.ready.touch(exist_ok=False)
++            try:
++                actual_size = os.fstat(file.fileno()).st_size
++                if actual_size == 0 and not self.ready.exists():
++                    os.ftruncate(file.fileno(), size)
++                elif actual_size != size:
++                    raise ValueError(f"Engram shard has size {actual_size}, expected {size}")
++                self.mapping = AlignedSharedMapping(file.fileno(), nbytes)
++                if not self.ready.exists():
++                    self.mapping.bytes[:boundary].view(torch.int8).view_as(weight).copy_(weight)
++                    self.mapping.bytes[boundary:].view_as(scale).copy_(scale)
++                    self.ready.touch(exist_ok=False)
++            finally:
++                # The live mmap keeps the open file description alive.
++                fcntl.flock(file, fcntl.LOCK_UN)
+         # Keep the registration and mapping alive for all captured graphs in
+         # this worker. The container's private shared-memory mount owns cleanup.
+         address = register_host(self.mapping.bytes)

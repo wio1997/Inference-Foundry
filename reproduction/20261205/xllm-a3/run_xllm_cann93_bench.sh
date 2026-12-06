@@ -13,6 +13,8 @@ local_smoke_stage=${TASK18_XLLM_LOCAL_SMOKE_STAGE:-}
 [[ -z "$local_smoke_stage" || "$runtime_profile" == current ]]
 smoke_no_draft=${TASK18_XLLM_SMOKE_NO_DRAFT:-0}
 [[ "$smoke_no_draft" == 0 || ( "$smoke_no_draft" == 1 && -n "$local_smoke_stage" ) ]]
+smoke_auto_indexer=${TASK18_XLLM_SMOKE_AUTO_INDEXER:-0}
+[[ "$smoke_auto_indexer" == 0 || ( "$smoke_auto_indexer" == 1 && "$smoke_no_draft" == 1 ) ]]
 engram_hash_state=${TASK18_XLLM_ENGRAM_HASH_STATE:-}
 if [[ -n "$engram_hash_state" ]]; then
   engram_hash_state=$(realpath -- "$engram_hash_state")
@@ -27,6 +29,11 @@ initializer_overlay=${TASK18_XLLM_OPTIONAL_TILELANG_OVERLAY:-}
 if [[ -n "$initializer_overlay" ]]; then
   initializer_overlay=$(realpath -- "$initializer_overlay")
   [[ -n "$local_smoke_stage" && "$initializer_overlay" == "$root/"* && -s "$initializer_overlay" ]]
+fi
+engram_lock_overlay=${TASK18_XLLM_ENGRAM_LOCK_OVERLAY:-}
+if [[ -n "$engram_lock_overlay" ]]; then
+  engram_lock_overlay=$(realpath -- "$engram_lock_overlay")
+  [[ -n "$local_smoke_stage" && "$engram_lock_overlay" == "$root/"* && -s "$engram_lock_overlay" ]]
 fi
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
@@ -122,6 +129,12 @@ if [[ -n "$initializer_overlay" ]]; then
   [[ $(sha256sum "$initializer_overlay" | cut -d ' ' -f 1) == e9d201ec35315eb5361fca8d42b7cf5047691931e2d2dfd4c77e1a2b4468fb36 ]]
   python_overlays+=(-v "$initializer_overlay:$initializer:ro" -e XLLM_PREPARE_OPTIONAL_TILELANG=0)
 fi
+if [[ -n "$engram_lock_overlay" ]]; then
+  engram_loader="$package/xllm/python/models/deepseek_v41_engram_uva.py"
+  [[ $(sha256sum "$engram_loader" | cut -d ' ' -f 1) == 79fd5485c39d384d556f72fb2728b64d68d1971c81f97ac79e800b6f8ad21305 ]]
+  [[ $(sha256sum "$engram_lock_overlay" | cut -d ' ' -f 1) == 182edbbf979c58d66b1549664ede67b0073ed5d4ccc36e778a043d293df63fbb ]]
+  python_overlays+=(-v "$engram_lock_overlay:$engram_loader:ro")
+fi
 
 if [[ -n "$local_smoke_stage" ]]; then
   run=$(mktemp -d -- "$root/xllm-a3-current-peer-smoke.XXXXXX")
@@ -140,6 +153,9 @@ if [[ -n "$projection_overlay" ]]; then
 fi
 if [[ -n "$initializer_overlay" ]]; then
   sha256sum "$initializer_overlay" >"$run/optional-tilelang-overlay.sha256"
+fi
+if [[ -n "$engram_lock_overlay" ]]; then
+  sha256sum "$engram_lock_overlay" >"$run/engram-lock-overlay.sha256"
 fi
 source "$root/acquire_910c_node.sh"
 device_wait=${TASK18_XLLM_DEVICE_WAIT_SECONDS:-2700}
@@ -178,6 +194,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -v "$root:$root:ro" -v "$run:$run" -v "$model:/model:ro" "${python_overlays[@]}" -w "$candidate" \
   -e "XLLM_PACKAGE_DIR=$package" -e "XLLM_TASK_ROOT=$root" -e "XLLM_RUN_DIR=$run" -e "XLLM_RUNTIME_PROFILE=$runtime_profile" \
   -e "XLLM_SMOKE_NO_DRAFT=$smoke_no_draft" \
+  -e "XLLM_SMOKE_AUTO_INDEXER=$smoke_auto_indexer" \
   -e "XLLM_ENGRAM_HASH_STATE=$engram_hash_state" \
   -e XLLM_MAX_CACHE_SIZE=6442450944 -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
   -e XLLM_API_ADMISSION_LIMIT=32 "${legacy_env[@]}" \
