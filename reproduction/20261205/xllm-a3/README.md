@@ -832,3 +832,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### DeepInfer packed 使用独立的只读源码树
 
 取得真实整机租约和备机终态后，首次 packed 容器在只读源码的嵌套文件挂载阶段以 125 退出。恢复入口先复制原运行源码树为 `packed-source`，将 `attention_backend.py` 放入 `deepinfer/model_executor/layers/`，并将 `attention_prefill_packed.py` 放入 `deepinfer/ascend_910c/ops/`。核对两处文件后将源码树整体只读挂载。固定 A3 镜像中已成功导入打包模块和原生扩展，重新接入整机等待。原服务与正式入口保留相同的参数。 [恢复回执](deepinfer-packed-service/packed-source-overlay-recovery.json) · [启动差异](deepinfer-packed-service/packed-source-overlay-recovery.patch)
+
+### xLLM CANN 9.3 冷 32K 正式成绩
+
+单机 C16 的 32 条各完成 1024 token，冷前缀、冻结数据、编译稳态与设备归属均通过。正式 8.9799 TPS，平均 TTFT 326.20 秒，平均 TPOT 1425.3 ms/token。独立 SQLite 重算确认客户端墙时 3649.04 秒，其中 2570.71 秒同时存在等待首 token 和流式输出。最长全局停顿 164.38 秒，反事实删除后约 9.40 TPS。原作业进入 64K 预热。同机备机的独立分页候选完成清单和加载检查，1787 项资产中仅 attention 文件变化。 [正式回执与独立复算](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-formal-32k-qualified.json)
