@@ -636,3 +636,7 @@ DeepInfer 在另一颗 910C 逻辑卡上用九次重复的两组子进程，未�
 mHC 复用版继续冷 32K/C16 预热，累计接纳的预填词元确实增加。rank 4 在路由专家 grouped GEMM 申请 218 MiB 时退出，未形成有效成绩。新版本将 eager 风险路径的路由块从 2048 行缩到 1024 行，沿用原静态图、原数据和原 KV 上限。长档分页组合随新整机正式入口装配，仍待真实吞吐和质量。[退出及接续](xllm-v41-routed-1024-cold32k-rearm.json) · [修改](xllm-v41-routed-expert-1024.patch)
 
 1024 行路由块通过原生 W8A8 单卡数值对照。4097 个输入行、六路路由的均匀组与集中组均逐值相等，额外峰值约 323→184 MiB，单算子增加约 0.44～0.60 ms。测试与整机使用同一 grouped GEMM 入口源码。[回执](xllm-v41-routed-1024-device.json)
+
+### 真实 SGLang 256K 对照的备用 A3 节点
+
+扩展检查授权池的六个地址后，备用 910C 核对到同一 SGLang CANN 9.2.0 镜像、六份冻结权重控制文件和全部 142 个分片。备机已经接收并校验原诊断运行包，复验 128K／256K 请求摘要与 256K 逐值校验启动配置。当前七张物理卡空闲，等待八张同时空闲时再由双锁取得单机完整作用域。原队列保持，备用节点暂无真实请求或正式成绩。[预置回执](sglang-qli-virtual-service-backup-preflight.json) · [可配置预置入口](virtual-service/stage_sglang_virtual_peer_candidate.sh)
