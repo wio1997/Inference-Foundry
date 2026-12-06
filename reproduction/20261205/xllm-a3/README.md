@@ -728,3 +728,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 冷 32K 预热已接纳全部 16 条请求，采样时前缀命中为 0。rank 4–7 首先因 DSpark 扩展缺少 `selected_embeddings` 退出，末次设备归属检查期间已有 rank 退出，SQLite 完成记录为 0。追查固定调度源码发现，DP 组预算为零时，原实现会把没有 Prefill 行的请求加入运行集合。ARM64 对照复现新请求和续片两种情况。修复后被延迟的请求留在原队列，另一 DP 组继续执行，两项无组预算限制的夹具也通过。该缺陷是否触发本次 DSpark 错误仍需同口径实机复验。 [预热失败回执](xllm-colocated-dp-budget/xllm-v41-colocated-dp-prefill-warmup-failure.json) · [原生对照回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-dp-prefill-deferral-probe.json) · [队列补丁](xllm-colocated-dp-budget/dp-prefill-deferral/scheduler_policy.patch)
 
 复现对照时，将已应用补丁的 `scheduler_policy.cpp` 和夹具放入独立阶段目录，并把 `xllm-colocated-dp-budget` 加入 `PYTHONPATH`。原生对照入口复用固定版本的 ARM64 Ninja 构建和原调度库，整机候选只重链这一修复与已验证的混部预算对象。 [原生夹具](xllm-colocated-dp-budget/dp-prefill-deferral/probe_prefill_dp_deferral.cpp) · [对照入口](xllm-colocated-dp-budget/dp-prefill-deferral/run_prefill_dp_deferral_probe.py) · [引擎重链入口](xllm-colocated-dp-budget/dp-prefill-deferral/link_verified_scheduler_candidate.py)
+
+### DSpark 在其他 DP 组仍执行 Prefill 时的输出
+
+普通本地 Decode 遇到其他活跃 DP 的 Prefill 时，DSpark 会复用 Prefill 扩展路径处理一次目标前向。旧输出只填已选行，扩展端还会读取独立的 `selected_embeddings`。候选仅在目标 DSpark 的该回退条件下同时保留完整辅助隐藏状态和按 logits 顺序选出的样本行。固定 ARM64 原生对照验证了非连续采样索引、缓存续接、空 DP 填充和普通投机验证。该候选独立于已排队的调度修复，真机使用范围和收益需进一步验证。 [CPU 对照回执](xllm-colocated-dp-budget/dspark-dp-fallback/xllm-v41-dspark-dp-fallback-cpu.json) · [源码补丁](xllm-colocated-dp-budget/dspark-dp-fallback/dspark-fallback-context.patch) · [复现入口](xllm-colocated-dp-budget/dspark-dp-fallback/run_dpspark_context_probe.py)
+
+原生对照使用固定 ARM64 Ninja 构建。将补丁中的三个文件、夹具和入口放在独立阶段目录，把父目录 `xllm-colocated-dp-budget` 加入 `PYTHONPATH`，并将修改后的头文件挂载到源码树的原位置。合并引擎复用已通过对照的调度库，两个新增对象进入原有的投机执行库和运行时库。备机运行包的 1787 项仅替换引擎，库解析和帮助入口复验退出 0。 [原生夹具](xllm-colocated-dp-budget/dspark-dp-fallback/probe_dpspark_context.cpp) · [合并引擎入口](xllm-colocated-dp-budget/dspark-dp-fallback/link_dpspark_fallback_candidate.py)
