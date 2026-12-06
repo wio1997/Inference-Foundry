@@ -1,0 +1,107 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -63,6 +63,10 @@
+ _ENABLE_PAGED_DECODE = os.environ.get("XLLM_V41_CSA2_PAGED_DECODE") == "1"
+ _ENABLE_PAGED_GRAPH_INDEXER = os.environ.get("XLLM_V41_CSA2_PAGED_GRAPH_INDEXER") == "1"
+ _ENABLE_LOCAL_SWA_PREFILL = os.environ.get("XLLM_V41_CSA2_LOCAL_SWA_PREFILL") == "1"
++_ENABLE_TRITON_SELECTED_PREFILL = os.environ.get("XLLM_V41_TRITON_SELECTED_PREFILL") == "1"
++_TRITON_PREFILL_QUERY_TILE = 1024
++_TRITON_PREFILL_MIN_QUERY_ROWS = 8192
++_TRITON_PREFILL_MIN_KEYS = 32768
+ 
+ 
+ def _csa2_prefill_tile_rows(heads: int, key_rows: int) -> int:
+@@ -125,6 +129,41 @@
+     return sum_exp.clamp_min(torch.finfo(torch.float32).tiny).unsqueeze(-1)
+ 
+ 
++def _csa2_selected_prefill_indices(
++    positions: torch.Tensor,
++    first_key_position: torch.Tensor,
++    window_offsets: torch.Tensor,
++    topk: torch.Tensor,
++    key_count: int,
++) -> tuple[torch.Tensor, torch.Tensor]:
++    visible = positions[:, None] - window_offsets.numel() + 1 + window_offsets
++    swa = torch.where(visible >= 0, visible - first_key_position, -1)
++    idxs = torch.cat((swa, topk), dim=-1).sort(dim=-1).values
++    valid = (idxs >= 0) & (idxs < key_count)
++    # Match the reference boolean mask: each row contributes at most once.
++    valid[:, 1:] &= idxs[:, 1:] != idxs[:, :-1]
++    return idxs, valid
++
++
++def _csa2_triton_selected_prefill_tile(
++    q: torch.Tensor,
++    keys: torch.Tensor,
++    positions: torch.Tensor,
++    first_key_position: torch.Tensor,
++    window_offsets: torch.Tensor,
++    topk: torch.Tensor,
++    scale: float,
++    sinks: torch.Tensor | None,
++) -> torch.Tensor:
++    from xllm.python.attention.csa2_prefill_triton import flash_mla_sparse_fwd
++
++    idxs, valid = _csa2_selected_prefill_indices(
++        positions, first_key_position, window_offsets, topk, keys.size(0)
++    )
++    indices = torch.where(valid, idxs, -1).to(torch.int32).contiguous()
++    return flash_mla_sparse_fwd(q, keys, indices, scale, attn_sink=sinks)[0]
++
++
+ def _csa2_selected_prefill_tile(
+     q: torch.Tensor,
+     keys: torch.Tensor,
+@@ -135,12 +174,9 @@
+     scale: float,
+     sinks: torch.Tensor | None,
+ ) -> torch.Tensor:
+-    visible = positions[:, None] - window_offsets.numel() + 1 + window_offsets
+-    swa = torch.where(visible >= 0, visible - first_key_position, -1)
+-    idxs = torch.cat((swa, topk), dim=-1).sort(dim=-1).values
+-    valid = (idxs >= 0) & (idxs < keys.size(0))
+-    # Match the reference boolean mask: each row contributes at most once.
+-    valid[:, 1:] &= idxs[:, 1:] != idxs[:, :-1]
++    idxs, valid = _csa2_selected_prefill_indices(
++        positions, first_key_position, window_offsets, topk, keys.size(0)
++    )
+     safe = torch.where(valid, idxs, 0)
+     # Gather BF16 before expanding to FP32 for the exact same selected values.
+     selected = keys.index_select(0, safe.reshape(-1)).view(*safe.shape, keys.size(-1)).float()
+@@ -975,17 +1011,31 @@
+                 token_offset += q_len
+                 continue
+ 
++            use_triton_prefill = (
++                _ENABLE_TRITON_SELECTED_PREFILL
++                and not dsa.is_acl_graph
++                and q_seq.device.type == "npu"
++                and q_seq.dtype == kv_cat.dtype == torch.bfloat16
++                and tuple(q_seq.shape[1:]) == (16, 512)
++                and q_len >= _TRITON_PREFILL_MIN_QUERY_ROWS
++                and capacity >= _TRITON_PREFILL_MIN_KEYS
++                and self.sliding_window == 128
++                and topk is not None
++                and topk.size(-1) == 512
++            )
+             use_selected_prefill = (
+                 not dsa.is_acl_graph
+                 and q_len >= _SELECTED_PREFILL_QUERY_TILE
+                 and capacity >= _MIN_SELECTED_PREFILL_KEYS
+                 and kv_cat.dtype == torch.bfloat16
+             )
+-            if use_selected_prefill:
++            if use_triton_prefill or use_selected_prefill:
++                selected_tile = _TRITON_PREFILL_QUERY_TILE if use_triton_prefill else _SELECTED_PREFILL_QUERY_TILE
++                selected_attention = _csa2_triton_selected_prefill_tile if use_triton_prefill else _csa2_selected_prefill_tile
+                 window_offsets = torch.arange(self.sliding_window, device=q.device)
+-                for start in range(0, q_len, _SELECTED_PREFILL_QUERY_TILE):
+-                    end = min(start + _SELECTED_PREFILL_QUERY_TILE, q_len)
+-                    selected_out = _csa2_selected_prefill_tile(
++                for start in range(0, q_len, selected_tile):
++                    end = min(start + selected_tile, q_len)
++                    selected_out = selected_attention(
+                         q_seq[start:end], kv_cat, positions_seq[start:end], ring_pos[0],
+                         window_offsets, topk[seq, start:end], scale, sinks,
+                     )

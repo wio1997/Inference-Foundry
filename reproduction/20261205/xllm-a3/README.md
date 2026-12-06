@@ -660,3 +660,7 @@ mHC 复用版继续冷 32K/C16 预热，累计接纳的预填词元确实增加�
 FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个候选索引，最大 BF16 绝对差 0.00049，空行逐值一致。512 查询行、32768 个键的同分块选键对照为 34.24→33.25 ms，额外分配约 136→90 MiB。稠密夹具分块不同，暂以同分块结果判断。FIAS 未接入服务。 [设备回执](xllm-v41-csa2-selected-fia-device.json) · [探针](probe_xllm_csa2_selected_fia.py)
 
 同版 32K 诊断已装配压缩、索引和注意力分段事件，分段计时由设备同步边界采集。当前队列还在等整机，尚无新分段时程。 [分段补丁](xllm-v41-csa2-cold-stage-split.patch)
+
+同镜像单卡按实际窗口、因果边界、重复索引和生效分块对照。8192 行、32768 压缩键时，DeepInfer 在线稀疏的设备中位为 243.56 ms，现有有界稠密为 779.55 ms，额外峰值约从 420 降到 196 MiB。16384 键时分别为 246.16 与 181.76 ms。32768 键档的 BF16 最大绝对差 0.000244。FIAS 在相同的 32 行分块下比选键 Torch 快约 7%，仍慢于在线稀疏。
+
+组合候选在新开关打开且 8192 行、32768 压缩键起的 eager BF16 Prefill 复用 DeepInfer 内核。上下文边界、宽度、头数、窗口和索引宽度均由入口检查。应用滑窗补丁后应用本补丁，并从此前的迁移补丁只提取 `csa2_prefill_triton.py`。真实四档按现有分段诊断的终态接续，性能和生成质量尚待验证。 [设备回执](xllm-v41-csa2-prefill-backends-device.json) · [探针](probe_xllm_csa2_prefill_backends.py) · [接入补丁](xllm-v41-csa2-prefill-donor.patch) · [迁移内核原补丁](xllm-csa2-triton-donor-integration.patch) · [整机接续脚本](queue_xllm_after_diagnostic.sh)
