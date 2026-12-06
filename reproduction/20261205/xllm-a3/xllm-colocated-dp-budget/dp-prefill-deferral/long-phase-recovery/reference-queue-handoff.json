@@ -1,0 +1,34 @@
+{
+  "scope": "Ordered same-host Ascend 910C references and bounded missing-tier recovery after the initial official xLLM run",
+  "old_waiter_issue": "The old vLLM waiter required four qualified xLLM formal receipts. A timeout in any tier could hold the independent reference measurement until its wait window expired.",
+  "new_waiter_condition": "Bind the original run and engine identity. Wait for its terminal receipt and verify that its serving container is no longer running. Keep the same vLLM launcher and both device locks.",
+  "reference_order": [
+    "initial xLLM",
+    "pinned vLLM reference",
+    "original SGLang and DeepInfer reference follow-up",
+    "missing-tier xLLM recovery only if needed"
+  ],
+  "reference_queue_sha256": "eec0aeda5fdf568eeba2c8010356a15b5243eb11ac94ad4dbebdcdd7edf899db",
+  "handoff": {
+    "observed_shared_handle": "Only the two previous task-owned waiters and their sleep children held the old handoff descriptor.",
+    "old_waiters_terminal": true,
+    "handoff_exit": 0,
+    "new_waiters_alive": true,
+    "original_benchmark_remained_alive": true,
+    "original_lock_reacquired": true,
+    "descriptor_inherited_by_new_waiters": false
+  },
+  "regression_fixture": {
+    "predecessor_status": 124,
+    "released_predecessor_allows_reference": true,
+    "live_predecessor_container_blocks_reference": true
+  },
+  "recovery_queue": {
+    "selects_qualified_and_missing_from_receipts": true,
+    "phase_limit_seconds": 10800,
+    "campaign_limit_seconds": 43200,
+    "armed_waiting": true,
+    "service_started": false
+  },
+  "benchmark_results_available_from_handoff": false
+}

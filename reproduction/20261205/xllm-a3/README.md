@@ -884,3 +884,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### DeepInfer 32K Chat 诊断与正式启动
 
 四条真实服务冒烟均返回约定的 16 个 token。32K/C16 Chat 检索的两个短对照和四个插入位置均逐条完全匹配，长请求 16/16。原日志上限已在启动 profile 用完，现有日志只证明 profile 中的 packed 调用。独立请求审计版在冒烟完成后开始记录真实输入，CPU 预检已过。现行冷 32K 正式按配方运行，packed 开启、审计关闭。 [装载、质量和正式启动回执](deepinfer-packed-service/packed-profile-http-ready.json) · [请求审计预检](deepinfer-packed-service/packed-prefill-after-smoke-audit-preflight.json)
+
+### 同机参考在原 xLLM 释放设备后接续
+
+原 vLLM 等待器要求 xLLM 的四个正式档均通过，导致缺档会阻断同机参考。新入口核对原引擎并等待实际终态与容器释放，再由既有双锁保护 vLLM 和后续参考。旧的两个任务等待器及其 sleep 子进程继承了交接锁。核对文件描述符归属后完成转交，重新获取原锁，新等待器以关闭该描述符的方式启动。夹具覆盖非零退出后的可接续与运行中容器的阻挡。同机参考结束后，续测队列读取原始资格回执，只选择缺档。 [交接回执](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/reference-queue-handoff.json)
