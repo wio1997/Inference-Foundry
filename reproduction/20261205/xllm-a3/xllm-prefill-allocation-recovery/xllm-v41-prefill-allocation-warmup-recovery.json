@@ -1,0 +1,164 @@
+{
+  "scope": "Observed cold 32K/C16 xLLM warmup failure, synthetic tests of the same Engram geometry and KV QDQ on one Ascend 910C logical device, staged same-configuration formal continuation.",
+  "a3_image_config": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "failure": {
+    "input_tokens": 32768,
+    "concurrency": 16,
+    "retained_kv_budget_bytes": 6308233216,
+    "phase": "warmup",
+    "duration_seconds": 766.4936664104462,
+    "run_exit": 1,
+    "completed_client_rows": 0,
+    "details_files": 0,
+    "acl_graph_short_replay_ranks": 16,
+    "short_generated_tokens": 16,
+    "short_verified_rounds": 7,
+    "short_proposed_tokens": 28,
+    "short_accepted_tokens": 10,
+    "memory_failures": [
+      {
+        "rank": 8,
+        "requested_mib": 642,
+        "source": "deepseek_v41_engram.py",
+        "line": 731,
+        "operation": "torch.empty_like(hidden_states) for complete Engram gate output"
+      },
+      {
+        "rank": 10,
+        "requested_mib": 34,
+        "source": "deepseek_v41.py",
+        "line": 1624,
+        "operation": "_round_e4m3 in fp8_act_qdq for projected KV"
+      }
+    ],
+    "formal_scoring_started": false
+  },
+  "remedy": {
+    "flags": [
+      "XLLM_ENGRAM_EAGER_TILED_PROJECTION=1",
+      "XLLM_V41_EAGER_KV_QDQ_TILED=1"
+    ],
+    "keeps_engram_gate_rows": 64,
+    "eng_projection_rows": 512,
+    "kv_qdq_rows": 1024,
+    "maximum_client_phase_seconds": 5400,
+    "candidate_model_sha256": "8406bafe8f2b2f04840fc6f61bda4dede5f22bdf303ee388906de1c3a36beac2",
+    "candidate_engram_sha256": "254ec547f77032c379c9b5c45e9fa4080e19e189cae9bd94f310adc35327d012",
+    "formal_queue_rearmed": true,
+    "standby_preflight_passed": true
+  },
+  "probe": {
+    "physical_card": 7,
+    "logical_device": 14,
+    "exit": 0,
+    "relative_tolerance": 0.015,
+    "absolute_tolerance": 0.0008,
+    "measurements": [
+      {
+        "kind": "engram",
+        "device": "npu:0",
+        "rows": 4097,
+        "projection_input": 6144,
+        "projection_output": 25600,
+        "max_abs_bf16_error": 0.001953125,
+        "elementwise_equal": false,
+        "stock": {
+          "median_ms": 31.38953971862793,
+          "samples_ms": [
+            30.496679306030273,
+            31.38953971862793,
+            34.78187942504883
+          ],
+          "peak_extra_bytes": 405194240
+        },
+        "tiled": {
+          "median_ms": 29.17613983154297,
+          "samples_ms": [
+            31.843420028686523,
+            29.17613983154297,
+            28.27001953125
+          ],
+          "peak_extra_bytes": 221642240
+        }
+      },
+      {
+        "kind": "engram",
+        "device": "npu:0",
+        "rows": 8192,
+        "projection_input": 6144,
+        "projection_output": 25600,
+        "max_abs_bf16_error": 0.001953125,
+        "elementwise_equal": false,
+        "stock": {
+          "median_ms": 54.02201843261719,
+          "samples_ms": [
+            65.2697982788086,
+            54.02201843261719,
+            52.94900131225586
+          ],
+          "peak_extra_bytes": 782589440
+        },
+        "tiled": {
+          "median_ms": 53.21451950073242,
+          "samples_ms": [
+            53.178321838378906,
+            53.21451950073242,
+            53.22798156738281
+          ],
+          "peak_extra_bytes": 389373440
+        }
+      },
+      {
+        "kind": "kv_qdq",
+        "device": "npu:0",
+        "rows": 4097,
+        "width": 512,
+        "elementwise_equal": true,
+        "stock": {
+          "median_ms": 3.5114998817443848,
+          "samples_ms": [
+            3.5114998817443848,
+            3.5819599628448486,
+            3.1049399375915527
+          ],
+          "peak_extra_bytes": 111708672
+        },
+        "tiled": {
+          "median_ms": 5.329939842224121,
+          "samples_ms": [
+            5.386879920959473,
+            5.2027201652526855,
+            5.329939842224121
+          ],
+          "peak_extra_bytes": 27926528
+        }
+      },
+      {
+        "kind": "kv_qdq",
+        "device": "npu:0",
+        "rows": 16512,
+        "width": 512,
+        "elementwise_equal": true,
+        "stock": {
+          "median_ms": 11.382479667663574,
+          "samples_ms": [
+            11.382479667663574,
+            11.732139587402344,
+            10.017840385437012
+          ],
+          "peak_extra_bytes": 450191360
+        },
+        "tiled": {
+          "median_ms": 21.312780380249023,
+          "samples_ms": [
+            21.593299865722656,
+            21.312780380249023,
+            21.159160614013672
+          ],
+          "peak_extra_bytes": 27926528
+        }
+      }
+    ]
+  },
+  "scored_after_remedy": false
+}

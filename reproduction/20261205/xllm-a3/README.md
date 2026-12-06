@@ -702,3 +702,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 独立候选参考 DeepInfer 和 vLLM-Ascend 的融合门控，QuaRot 沿用 xLLM 原 32 维分块。8192 行混合旋转夹具中，128 行融合门控为 8.13 ms，64 行原门控为 51.69 ms。额外峰值约 340 与 346 MiB，BF16 最大差 0.001953125，符合该夹具的绝对和相对容差，屏蔽行逐值一致。可选服务入口已装配，真实请求的质量和性能待核对。运行时模块名为 `engram_fused_gate.py`。 [融合实现](xllm-engram-gate-recovery/xllm_engram_fused_gate.py) · [模型接入](xllm-engram-gate-recovery/engram-fused-integration.patch)
 
 在固定模型 QDQ 的 CPU 夹具中，前两种尺度分散的 Q/K 向量都能用单尺度 INT8 精确往返。扩大尺度差后，仅 1/64 个完整的 128 行键页能精确打包。通过打包的抽样点积逐值一致。真实模型分布和原生索引器待验证。 [INT8 夹具回执](xllm-csa2-fused-indexer/xllm-v41-indexer-lossless-int8-cpu.json) · [算术探针](xllm-csa2-fused-indexer/probe_xllm_indexer_lossless_int8.py)
+
+### xLLM 32K 预热的 Engram 投影与 KV FP8 工作区
+
+64 行 Engram 版通过整机短测，32K/C16 预热运行 766.49 秒后退出。rank 8 在 Engram 全部输出分配处申请 642 MiB，rank 10 在 KV 的 FP8 舍入处申请 34 MiB，AISBench 暂存库的完成记录为 0。
+
+后继先保留 Engram 所需输出，再按 512 行执行投影和原 64 行门控，减少整批中间投影的驻留。KV 舍入在 eager 路径按 1024 行写回本轮独立的 KV 张量。真实形状的 910C 单卡夹具中，8192 行 Engram 额外峰值约 746→371 MiB，BF16 最大差 0.001953125，在夹具容差内。16512 行 KV 舍入逐值一致，额外峰值约 429→27 MiB。修复版沿用原模型、KV 预算和计分口径，主机已接续，备机完成同一模型包预检，真实四档待验。 [失败及设备回执](xllm-prefill-allocation-recovery/xllm-v41-prefill-allocation-warmup-recovery.json) · [Engram 补丁](xllm-prefill-allocation-recovery/deepseek_v41_engram.patch) · [KV 补丁](xllm-prefill-allocation-recovery/deepseek_v41.patch) · [设备探针](xllm-prefill-allocation-recovery/probe_xllm_prefill_allocation_recovery.py)

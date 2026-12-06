@@ -1,0 +1,34 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -597,7 +597,16 @@
+             q = apply_interleaved_rope(q, positions, cos_sin_cache)
+         kv = self.kv_a_layernorm(self.kv_proj(hidden))
+         kv = apply_interleaved_rope(kv, positions, cos_sin_cache)
+-        kv = fp8_act_qdq(kv, 32)
++        if (
++            os.environ.get("XLLM_V41_EAGER_KV_QDQ_TILED") == "1"
++            and num_tokens >= 4096
++            and not in_acl_graph()
++            and kv.device.type in ("npu", "privateuseone")
++        ):
++            # KV is local to this forward until execute_csa2 consumes it.
++            _v41_fp8_act_qdq_tiled_(kv, 32)
++        else:
++            kv = fp8_act_qdq(kv, 32)
+         self._csa2_ctx = Csa2LayerContext(
+             x=hidden,
+             qr=qr,
+@@ -1531,6 +1540,13 @@
+     return y.flatten(-2).to(orig_dtype)
+ 
+ 
++def _v41_fp8_act_qdq_tiled_(x: torch.Tensor, group: int) -> None:
++    rows_per_tile = 1024
++    for start in range(0, x.size(0), rows_per_tile):
++        tile = x[start : start + rows_per_tile]
++        tile.copy_(fp8_act_qdq(tile, group))
++
++
+ def fp4_act_qdq_e8m0(x: torch.Tensor, group: int = 32) -> torch.Tensor:
+     # Each scale uses one group on the last axis. Bound the FP32 and index
+     # workspace for large Prefill activations without changing any group.
