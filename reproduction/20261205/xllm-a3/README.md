@@ -113,7 +113,9 @@ DeepInfer 256K 第二次复验的客户端时限为 5400 秒，服务端仍为 1
 
 固定 SGLang 镜像的 DSPark 支持同轮混合 Prefill 和 Decode。256K 试验以双供体配方为基线，并只加 `--enable-mixed-chunk`，目的是移植 vLLM 配方中共用每轮 token 预算的调度机制。实际冻结启动命令的参数对照通过，性能和输出待实测。[启动入口](run_sglang_two_donor_smoke.sh) · [同机消融队列](queue_sglang_donor_ablation.sh)
 
-主计分 910C 的 SGLang 256K Engram-off 消融通过正式 32/32 请求，输出为 97.0437 token/s。双供体同时启用时为 93.3139 token/s，原版为 101.4954 token/s。相较双供体组合，关闭 Engram 预取使等待和流式输出并行的区间减少 15.22 秒，平均及 P99 TPOT 从 106.9、243.4 降到 97.2、210.0 ms/token。平均 TTFT 从 55.62 增至 57.64 秒。反向 FuseEP-off 消融已排在 DeepInfer 的两档补测之后。 [消融正式与 SQLite 复核回执](sglang-256k-engram-off-audited.json)
+主计分 910C 的 SGLang 256K Engram-off 消融通过正式 32/32 请求，输出为 97.0437 token/s。双供体同时启用时为 93.3139 token/s，原版为 101.4954 token/s。相较双供体组合，关闭 Engram 预取使等待和流式输出并行的区间减少 15.22 秒，平均及 P99 TPOT 从 106.9、243.4 降到 97.2、210.0 ms/token。平均 TTFT 从 55.62 增至 57.64 秒。FuseEP-off 稳态正式对照已完成，见下方四组比较。 [消融正式与 SQLite 复核回执](sglang-256k-engram-off-audited.json)
+
+256K 冷前缀，C16，每组 16 条预热和 32 条 1024-token 正式请求。原版、仅 Engram、仅 FuseEP、两者同开的输出吞吐依次为 **101.4954、111.4364、97.0437、93.3139 token/s**。唯一改变的有效参数为 `SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE` 1→0。仅 Engram 比原版提高 9.79%，比两项同开提高 19.42%。平均与 P99 TTFT 为 55.6180、117.7333 秒，平均与 P99 TPOT 为 87.0、172.4 ms/token。首轮正式新增 12 份 `alloc_extend_kernel` 工件，已排除。发布分数来自同服务下后续无编译活动的完整复测。每组成绩来自一次测量。256K 后续优先用仅 Engram 配方，短档沿各自的有效记录。[原版 SQLite 回执](sglang-256k-original-audited.json) · [仅 Engram SQLite 回执](sglang-256k-fuseep-off-audited.json) · [四组同机比较](sglang-256k-four-donor-arms.json)
 
 DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
 
