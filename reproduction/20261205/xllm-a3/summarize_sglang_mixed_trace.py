@@ -145,15 +145,19 @@ def prefill_chunk_windows(events):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
+    parser.add_argument('--input-tokens', type=int, choices=(32768, 65536, 131072, 262144), default=262144)
+    parser.add_argument('--dataset-sha256')
     args = parser.parse_args()
     hashes = {}
     wave = read_json(args.run, 'client/wave.json', hashes)
     requests = wave['requests']
     target, = (row for row in requests if row['diagnostic_target'])
     if len(requests) != 32 or wave['concurrency'] != 16 or any(
-        (row['input_tokens'], row['output_tokens']) != (262144, 1024) for row in requests
+        (row['input_tokens'], row['output_tokens']) != (args.input_tokens, 1024) for row in requests
     ):
-        raise ValueError('The original 32-request C16/256K/1024 workload was not preserved')
+        raise ValueError('The expected 32-request C16/1024 workload or input length was not preserved')
+    if args.dataset_sha256 is not None and wave['data_sha256'] != args.dataset_sha256:
+        raise ValueError('The diagnostic workload differs from the frozen input')
     client_events = read_json(args.run, 'client/client.jsonl', hashes, lines=True)
     worker_events = []
     for path in sorted((args.run / 'events').glob('scheduler-*.jsonl')):

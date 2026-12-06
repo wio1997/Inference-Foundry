@@ -734,3 +734,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 普通本地 Decode 遇到其他活跃 DP 的 Prefill 时，DSpark 会复用 Prefill 扩展路径处理一次目标前向。旧输出只填已选行，扩展端还会读取独立的 `selected_embeddings`。候选仅在目标 DSpark 的该回退条件下同时保留完整辅助隐藏状态和按 logits 顺序选出的样本行。固定 ARM64 原生对照验证了非连续采样索引、缓存续接、空 DP 填充和普通投机验证。该候选独立于已排队的调度修复，真机使用范围和收益需进一步验证。 [CPU 对照回执](xllm-colocated-dp-budget/dspark-dp-fallback/xllm-v41-dspark-dp-fallback-cpu.json) · [源码补丁](xllm-colocated-dp-budget/dspark-dp-fallback/dspark-fallback-context.patch) · [复现入口](xllm-colocated-dp-budget/dspark-dp-fallback/run_dpspark_context_probe.py)
 
 原生对照使用固定 ARM64 Ninja 构建。将补丁中的三个文件、夹具和入口放在独立阶段目录，把父目录 `xllm-colocated-dp-budget` 加入 `PYTHONPATH`，并将修改后的头文件挂载到源码树的原位置。合并引擎复用已通过对照的调度库，两个新增对象进入原有的投机执行库和运行时库。备机运行包的 1787 项仅替换引擎，库解析和帮助入口复验退出 0。 [原生夹具](xllm-colocated-dp-budget/dspark-dp-fallback/probe_dpspark_context.cpp) · [合并引擎入口](xllm-colocated-dp-budget/dspark-dp-fallback/link_dpspark_fallback_candidate.py)
+
+### SGLang 短输入档的客户端时间上限
+
+使用双供体候选前三档和仅启用 Engram 的 256K 逐请求时钟，按 C16 的总占用时间和最长请求复算。32K 的正式吞吐暂定下限为 553.61 token/s，整批必须在 59.19 秒内完成。若保留本轮首 token 后的客户端耗时，即使把首 token 等待降到零，整批仍至少需要 63.90 秒，吞吐至多 512.81 token/s。若保持本轮平均首 token 等待 7.98 秒，平均首 token 后耗时需要从 31.95 秒降至最多 21.62 秒。128K 也有单条首 token 后耗时超过整批预算。这里使用的是客户端时间，尚需实机区分调度间隔、前向执行和结果发布。 [四档复算](sglang-short-phase-trace/phase-capacity.json) · [复算入口](sglang-short-phase-trace/sglang_client_phase_capacity.py)
+
+短档诊断已用同一镜像、原双供体开关和冻结输入完成 32K、64K 两档启动预检，预检未启动服务或取得设备。只排入 32K/C16 跟踪，等待现有 SGLang 发布实验结束，保留另一档供验证需要时使用。跟踪沿用四个 TP rank 的结果回收、下一批模式和全局 Extend 观测，报告首 token 后的耗时构成。 [预检回执](sglang-short-phase-trace/sglang-short-phase-trace-preflight.json) · [执行入口](sglang-short-phase-trace/run_sglang_mixed_trace.sh) · [队列入口](sglang-short-phase-trace/queue_sglang_short_phase_trace.sh)
