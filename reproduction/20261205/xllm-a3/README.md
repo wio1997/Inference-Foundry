@@ -640,3 +640,13 @@ mHC 复用版继续冷 32K/C16 预热，累计接纳的预填词元确实增加�
 ### 真实 SGLang 256K 对照的备用 A3 节点
 
 扩展检查授权池的六个地址后，备用 910C 核对到同一 SGLang CANN 9.2.0 镜像、六份冻结权重控制文件和全部 142 个分片。备机已经接收并校验原诊断运行包，复验 128K／256K 请求摘要与 256K 逐值校验启动配置。当前七张物理卡空闲，等待八张同时空闲时再由双锁取得单机完整作用域。原队列保持，备用节点暂无真实请求或正式成绩。[预置回执](sglang-qli-virtual-service-backup-preflight.json) · [可配置预置入口](virtual-service/stage_sglang_virtual_peer_candidate.sh)
+
+### 冷 32K 16 请求预热超时与诊断回合
+
+1024 行路由和长档分页组合短测通过，实际接纳了全部 16 条 32K 输入。预热仍于 1200 秒退出 124，SQLite 结果表与 JSONL 无完成记录，未见该轮 OOM。沿用同一整机配置追加单条冷 32K／8 输出诊断，按实际层阶段记录设备同步边界与客户端首包，仅用于定位。[回执](xllm-v41-cold32k-warmup-timeout-and-diagnostic.json) · [诊断入口](probe_xllm_single_cold32k.py)
+
+另测以两阶段选择和只精排并列行替代稳定全排序。全部合成试例保持逐值，262144 位置可减少额外内存，三个形状的设备耗时均增加，当前服务沿用全排序。[算子对照](xllm-v41-bounded-stable-topk-tradeoff.json)
+
+### DeepInfer 备用节点的软件和固定模型输入
+
+原 aarch64 镜像的 8.77 GB 归档限速传至备用节点，回读 SHA 匹配。镜像归档没有标签，载入后实际 ID 与原版一致。对同机 AISBench 客户端、已验证输入、142 份模型分片和 packed prefill 的真实入口完成预检。备机尚待整机租约，未启动服务。[备机回执](deepinfer-packed-peer-backup-assets.json) · [运行时预置工具](deepinfer-packed-service/stage_deepinfer_packed_peer_runtime.sh)
