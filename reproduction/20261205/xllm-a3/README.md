@@ -848,3 +848,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### xLLM CANN 9.3 冷 64K 稳态预热和正式入口
 
 64K/C16 的 16 条预热各返回 1024 token，冷前缀、冻结输入、编译稳态及 SQLite 时序均通过，预热输出为 7.7529 token/s。正式 32 条已启动。与同一进程的 32K 稳态预热相比，64K 平均首 token 后耗时从 875.47 升至 1198.32 秒，草稿接受比例 60.75%→61.53%。按 16 个并发槽位且首 token 后耗时不变估算，即使 TTFT 为零也约为 13.67 token/s。接续拆解目标验证前向与跨 rank 等待。 [预热与服务器独立复核](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-64k-warmup-verified.json)
+
+### xLLM DSA 目标图的跨 DP 主机等待探针
+
+已按当前实机安装指纹确认，DSA request-layout 在线回放先同步各 DP 的图签名，再同步图缓存存在位，命中缓存时也进入两次同步。独立诊断包加入默认关闭的主机计时。开启后按 rank 与 bucket 每 16 步采一条，每 runner 最多 32 条，记录是否重捕获以及两段耗时。CPU 调用夹具和备用运行包预检通过。正式运行保持原包，真实设备时间与端到端分解待测。 [探针回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-acl-dp-graph-communication-probe-preflight.json) · [增量补丁](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-acl-dp-graph-communication-probe.patch)
