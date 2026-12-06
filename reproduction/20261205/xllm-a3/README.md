@@ -578,3 +578,13 @@ SGLang 后续针对 256K 最后一段的真实 QLI 候选采样，统计每个 C
 在 910C 固定 CANN 9.2.0 镜像中，原生 masked-select 对 2048 查询行、262144 key 的合成样本保留了 2614089 个按组排序的候选块和逐行掩码。准备阶段中位数为 15.03 ms，端到端探针墙钟为 15.17 ms。旧的独立打包探针约为 133 ms。本候选额外峰值约 324 MiB，仍需验证 paged KV 实际评分与服务显存余量。[设备回执](sglang-qli-bitmap-csr-device.json) · [探针](probe_sglang_qli_bitmap_csr.py)
 
 xLLM 首个窗口版通过了真实页容量，但固定镜像的 `AttentionMetadataView` 缺少 `is_target_verify`，短请求退出 52。修正版先判断跨 DP 行数，再按运行时属性决定是否应用窗口。ACL 图路径沿用原行序；CPU 补测两组缺少该属性的模型输入，五组回归均通过，已重新提交 16-rank 设备验证。[兼容回执](xllm-v41-windowed-dp-moe-metadata-receipt.json) · [增量补丁](xllm-v41-windowed-dp-moe-metadata.patch)
+
+### SGLang 原生 QLI 通过虚拟页消费压紧候选
+
+候选路径把原 128 行 PA_BBND 存储以 view 重解释为 16 行页，保留物理存储与量化 scale。四行查询只访问候选页及保持末端因果边界需要的页。910C 上 2048 查询行、262144 key 的合成对照中，原生打分 24.77→9.14 ms，索引映射 5.99→1.67 ms，映射表准备约 11.81 ms。2048 行 TopK 集合完全一致，部分原生打分顺序不同，经过现有因果过滤和时间顺序排序后逐值一致。32 行短对照的准备开销更高，运行时候选限于单请求 TP4 的长 C1 prefill。前向内复用及候选生产者使缓存失效的 CPU 夹具已通过，真实模型和服务性能待验证。[设备回执](sglang-qli-virtual-pages-native-finalizer-device.json) · [模拟前向缓存](probe_qli_virtual_page_cache_cpu.py) · [入口补丁](sglang-qli-virtual-local.patch)
+
+### xLLM 四提案短请求与正式队列
+
+窗口版本修复运行时可选字段后，910C 真实容量及短生成通过，16 个 rank 都完成目标图重放，五轮验证提出 20 个 token。该轮启动器未收到正式 ACL 压测开关。以同一源码、引擎和经过校验的八份数据重新启动，已取得正式入口的冷 32K 预热命令，仍待第一组正式指标。[运行回执](xllm-v41-windowed-dp-moe-formal-rearm.json)
+
+DeepInfer 原生 BF16 显式索引在 512 行、16384 key 的固定合成样本上重试了物理页顺序与批切分，18 个采样行的最大误差约 0.000346。该次复验未复现旧误差，原反例继续保留，实际服务保持原算子。[设备回执](deepinfer-prefill-native-layout-device.json) · [对照探针](probe_deepinfer_prefill_native_layout.py)

@@ -1,0 +1,29 @@
+--- a/qli_query_parallel.py
++++ b/qli_query_parallel.py
+@@ -25,9 +25,10 @@
+ 
+ class PartitionedQli:
+     """Original QLI callable ABI around tested local operator + stock gather."""
+-    def __init__(self, bindings, plan, metadata, tp_rank):
++    def __init__(self, bindings, plan, metadata, tp_rank, virtual_pages=None):
+         self.bindings, self.plan, self.metadata = bindings, plan, metadata
+         self.tp_rank = tp_rank
++        self.virtual_pages = virtual_pages
+ 
+     def run_local_preparation(self, query, weights, positions, key, key_scale, block_table, **options):
+         from sglang.srt.layers.dp_attention import attn_tp_all_gather_into_tensor
+@@ -100,11 +101,13 @@
+         return None
+     # In ordinary non-CP/SP EXTEND bs1, positions are the consecutive suffix
+     # ending at the CPU final length; no per-layer device scalar reads occur.
++    from qli_virtual_pages import VirtualPageReuse
++    virtual_pages = VirtualPageReuse()
+     wrappers = {}
+     for ratio in (1, 2):
+         plan = plan_query_rows(rows, global_end, parallel.attn_tp_rank, 4, ratio)
+         metadata = build_local_qli_metadata(bindings, plan, fb.positions.device)
+-        wrappers[ratio] = PartitionedQli(bindings, plan, metadata, parallel.tp_rank)
++        wrappers[ratio] = PartitionedQli(bindings, plan, metadata, parallel.tp_rank, virtual_pages)
+     key_log = (parallel.tp_rank, 'enabled')
+     if key_log not in _LOGGED:
+         _LOGGED.add(key_log)
