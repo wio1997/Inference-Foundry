@@ -28,6 +28,8 @@ Engram 哈希文件由当前引擎的 `build_engram_hash_state` 在 CPU 容器�
 
 固定版 ACLGraph 的准入检查要求每个 token 对应一行元数据。用五行输入和一行请求块表在 CPU 重现拒绝。独立候选的四提案实机诊断仅允许单机共置的 Python/Ascend 入口、eager 和 auto 索引，必须显式设置 `XLLM_V41_DSPARK_EAGER_TRIAL=1`。启动校验已通过 Arm64/CANN 语法检查。隔离构建初次缺 TorchNPU 头文件别名，其后已在构建容器补回。图路径和完整真机验证仍待完成。 [准入探针](probe_xllm_v41_verify_acl_layout.py) · [诊断补丁](draft-eager-trial-admission.patch) · [构建脚本](build_xllm_v41_eager_candidate.sh) · [准入和语法回执](xllm-v41-acl-layout-and-eager-admission.json)
 
+独立 eager 候选于 10:05:42 完成原生链接和 CPU 入口检查。随后独立图候选把每个请求的五行验证输入和每组 KV 块表分开保存。固定镜像的 CPU 夹具覆盖四个 DP rank、空闲 rank、混合批拒绝以及原地刷新槽位。图形状的 60 组 C1/C2 回退对照通过，最大绝对差为 1.1921e-7。图候选于 10:15:34 原生链接和 CPU 入口检查通过。两份引擎在试验节点按 eager、ACL 的顺序等待真实短生成。ACL 入口通过请求绑定的四提案计数和 16 个 rank 的目标图重放记录验收。 [eager 构建回执](xllm-v41-eager-native-build.json) · [图布局补丁](draft-csa2-acl-request-layout.patch) · [图诊断准入](draft-csa2-acl-trial-admission.patch) · [CPU 布局探针](probe_xllm_v41_grouped_acl_metadata.py) · [图构建回执](xllm-v41-grouped-acl-cpu-layout.json)
+
 挂载混合投影补丁后，16 个 rank 越过原权重 scale 失败点，随后在 MoE INT8 权重布局转换报 `cce.product_init` 缺失。单卡对照中，仅用 CANN 时转换逐值一致。先导入 TileLang 会复现 CANN 错误，先执行 CANN 转换则在导入 TileLang 时缺失 TVM 类型符号。固定镜像内两套 TVM 使用相同 SONAME，文件摘要不同。 [三组设备对照](xllm-a3-cann-tilelang-linkage.json) · [顺序探针](probe_xllm_cann_tilelang_order.py)
 
 CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN TVM 的条件下，使用局部符号绑定已经能加载 TileLang 动态库。带 `RTLD_DEEPBIND` 的对照在分配器处退出。Python TVM 模块隔离、同进程设备算子和整模生成仍待验证。 [ELF 复现脚本](probe_xllm_tilelang_tvm_linkage.py)
@@ -84,6 +86,8 @@ DeepInfer 64K 完成 C16 下全部 32 条计分请求，实际输入匹配冻结
 DeepInfer 128K 同样完成 32 条冻结输入、C16、每条 1024 输出的正式请求，计分期间无编译产物变化或日志标记。输出吞吐 30.2345 token/s。平均及 P99 TTFT 为 191.2628、383.3187 秒，平均及 P99 TPOT 为 331.6、656.9 ms/token。 [128K 稳态回执](deepinfer-pr285-formal-128k-qualified.json)
 
 DeepInfer 256K 的 16 条预热通过。正式客户端到达 1200 秒时限并退出 124，保留 11 条实际 262144 输入、1024 输出的成功中间记录。32K 编译影响和 256K 超时已纳入同机补测，客户端每阶段允许 5400 秒。两档仍执行输入、时钟及编译稳态检查，并在 SGLang 消融后接续。 [原轮超时证据](deepinfer-pr285-256k-phase-timeout.json) · [补测入口](queue_deepinfer_steady_retest.sh)
+
+主计分 910C 的 SGLang 256K Engram-off 消融通过正式 32/32 请求，输出为 97.0437 token/s。双供体同时启用时为 93.3139 token/s，原版为 101.4954 token/s。相较双供体组合，关闭 Engram 预取使等待和流式输出并行的区间减少 15.22 秒，平均及 P99 TPOT 从 106.9、243.4 降到 97.2、210.0 ms/token。平均 TTFT 从 55.62 增至 57.64 秒。反向 FuseEP-off 消融已排在 DeepInfer 的两档补测之后。 [消融正式与 SQLite 复核回执](sglang-256k-engram-off-audited.json)
 
 DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
 

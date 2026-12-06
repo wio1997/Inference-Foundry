@@ -1,0 +1,44 @@
+--- a/xllm/core/common/options.cpp
++++ b/xllm/core/common/options.cpp
+@@ -135,24 +135,32 @@
+            "restore for the grouped KV (C1/C2) is not implemented.";
+     if (num_speculative_tokens() > 0) {
+       const char* eager_trial = std::getenv("XLLM_V41_DSPARK_EAGER_TRIAL");
+-      CHECK(eager_trial && std::string_view(eager_trial) == "1")
+-          << "DeepSeek-V4.1 speculative decoding requires an explicit "
+-             "XLLM_V41_DSPARK_EAGER_TRIAL=1.";
++      const char* acl_trial = std::getenv("XLLM_V41_DSPARK_ACL_TRIAL");
++      const bool use_eager = eager_trial && std::string_view(eager_trial) == "1";
++      const bool use_acl = acl_trial && std::string_view(acl_trial) == "1";
++      CHECK_NE(use_eager, use_acl)
++          << "DeepSeek-V4.1 DSpark requires one explicit trial mode.";
+       const auto& execution = ExecutionConfig::get_instance();
+       const auto graph_backend =
+           boost::algorithm::to_lower_copy(execution.python_graph_backend());
+-      CHECK(!execution.enable_graph() &&
+-            (graph_backend.empty() || graph_backend == "off" ||
+-             graph_backend == "none" || graph_backend == "0"))
+-          << "DeepSeek-V4.1 DSpark verify requires eager execution until "
+-             "ACL graph accepts grouped request rows.";
++      const bool default_backend = graph_backend.empty() ||
++          graph_backend == "off" || graph_backend == "none" ||
++          graph_backend == "0";
++      if (use_acl) {
++        CHECK(execution.enable_graph() && execution.disable_graph_warmup() &&
++              (default_backend || graph_backend == "aclgraph"))
++            << "DeepSeek-V4.1 grouped ACL trial requires lazy NPU graph capture.";
++      } else {
++        CHECK(!execution.enable_graph() && default_backend)
++            << "DeepSeek-V4.1 eager trial requires graph execution to be disabled.";
++      }
+       CHECK(Platform::is_npu() &&
+             ModelConfig::is_python_model_impl(model_impl) &&
+             SpeculativeConfig::is_dspark_algorithm(algorithm) &&
+             num_speculative_tokens() == 4 && cp_size() == 1 &&
+             layerwise_split_size == 1 && !enable_disagg_pd() &&
+             instance_role() == InstanceRole::DEFAULT)
+-          << "DeepSeek-V4.1 eager trial requires four DSpark proposals "
++          << "DeepSeek-V4.1 trial requires four DSpark proposals "
+              "on the Python NPU engine in a co-located service.";
+       CHECK_EQ(KVCacheConfig::get_instance().indexer_cache_dtype(), "auto")
+           << "DeepSeek-V4.1 grouped C1/C2 stores index rows in model dtype.";

@@ -1,0 +1,241 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -208,7 +208,9 @@
+         max_model_len: int = 0,
+         quant_mode: str = V41_QUANT_NONE,
+         graph_backend: str = "off",
++        grouped_target_verify: bool = False,
+     ) -> None:
++        self.grouped_target_verify = grouped_target_verify
+         self.caches_info, self.group_infos = build_deepseek_v41_cache_config(
+             compress_ratios,
+             kv_source_layer_ids,
+@@ -356,14 +358,9 @@
+         ctx = layer._csa2_ctx
+         if ctx is None:
+             raise RuntimeError(f"DeepSeek-V4.1 layer {layer_id} ran without its CSA2 context")
+-        if dsa.is_acl_graph:
+-            # Decode-graph contract: one token row per sequence. The host list
+-            # is a capture-stable constant, so never sync-read the device
+-            # tensor inside the captured stream (aclrtMemcpy on a captured
+-            # stream fails with 107030).
+-            q_lens = [1] * dsa.seq_lens_q.numel()
+-        else:
+-            q_lens = dsa.seq_lens_q_host
++        # A graph bucket fixes the query width. Use the capture-time host
++        # sizes for both single-token decode and complete verify blocks.
++        q_lens = dsa.seq_lens_q_host
+         ctx_lens = dsa.seq_lens
+ 
+         if self._v41_shared is None:
+--- a/xllm/python/model_executor/executor.py
++++ b/xllm/python/model_executor/executor.py
+@@ -136,6 +136,9 @@
+                 max_model_len=serving_len,
+                 quant_mode=cast("DeepseekV41Attention", first_attention).quant_mode,
+                 graph_backend=graph_backend,
++                grouped_target_verify=(
++                    model_type == "deepseek_v41" and int(config.get("num_decode_tokens_per_req", 1)) > 1
++                ),
+             )
+         from xllm.python.attention.dsa_attention import DsaAttentionBackend
+ 
+--- a/xllm/python/model_executor/runners/decode_acl_graph.py
++++ b/xllm/python/model_executor/runners/decode_acl_graph.py
+@@ -108,6 +108,7 @@
+     page_capacity: int = 0
+     padded_num_requests: int | None = None
+     kpool_query_lens: tuple[int, ...] = ()
++    dsa_request_layout: bool = False
+ 
+ 
+ def _same_npu_stream(lhs: object, rhs: object) -> bool:
+@@ -369,6 +370,10 @@
+                 return self._prepare_request_execution(batch_size, metadata)
+         if not getattr(self.attention_backend, "moe_graph_capturable", True):
+             return None
++        if getattr(self.attention_backend, "grouped_target_verify", False):
++            if input_embedding is not None or mtp_topk_indices is not None:
++                return None
++            return self._prepare_dsa_request_decode(batch_size, metadata)
+         metadata = self._normalize_dsa_metadata(metadata)
+         if group_infos is not None and len(getattr(metadata, "multi_block_tables", ()) or ()) < len(group_infos):
+             return None
+@@ -475,6 +480,66 @@
+             page_capacity=page_capacity,
+             padded_num_requests=padded_num_requests,
+             kpool_query_lens=kpool_query_lens,
++        )
++
++    def _prepare_dsa_request_decode(
++        self, batch_size: int, metadata: AttentionMetadata
++    ) -> DecodeAclGraphPreparation | None:
++        width = self.num_decode_tokens_per_req
++        dummy = bool(getattr(metadata, "is_dummy", False))
++        if self.dp_size > 1:
++            phases = tuple(metadata.dp_is_decode)
++            if len(phases) != self.dp_size or not all(phases):
++                return None
++            counts = tuple(metadata.raw_dp_execution_token_counts)
++            kv_lengths = tuple(metadata.dp_global_kv_max_seq_lens)
++            if len(counts) != self.dp_size or any(count < 0 or count % width for count in counts):
++                raise RuntimeError("DSA verify DP counts must contain whole request blocks")
++            if len(kv_lengths) != self.dp_size:
++                return None
++            local_count = counts[self.dp_rank]
++            max_kv = max(kv_lengths) + width - 1
++        else:
++            if dummy:
++                return None
++            counts = (batch_size,)
++            local_count = batch_size
++            max_kv = max(metadata.kv_seq_lens_host_values or (), default=0)
++
++        # Native idle workers can carry one synthetic block. Only the raw
++        # execution count determines whether its rows own request cache.
++        if local_count:
++            if dummy:
++                raise RuntimeError("An idle DSA rank cannot own a live verify block")
++            query_lens = metadata.q_seq_lens_host
++            if (local_count != batch_size or batch_size % width or query_lens is None
++                or query_lens.device.type != "cpu" or query_lens.tolist() != [width] * (batch_size // width)):
++                raise RuntimeError("DSA verify must preserve one complete query block per request")
++            tables = metadata.multi_block_tables
++            if len(tables) < len(self.attention_backend.group_infos):
++                raise RuntimeError("DSA verify is missing a cache manager's block table")
++            if any(table is None or table.ndim != 2 or table.size(0) != batch_size // width
++                   for table in tables[:len(self.attention_backend.group_infos)]):
++                raise RuntimeError("DSA verify block tables must contain one row per request")
++
++        max_requests = max(counts) // width
++        if not 0 < max_requests <= self.max_batch // width or max_kv <= 0:
++            return None
++        padded_requests = max_requests if self._enable_decode_no_padding else min(
++            _decode_bucket(max_requests), self.max_batch // width
++        )
++        padded_tokens = padded_requests * width
++        if self._max_capture_tokens is not None and padded_tokens > self._max_capture_tokens:
++            return None
++        granularity = self.attention_backend.graph_token_capacity_granularity
++        token_capacity = ((max_kv + granularity - 1) // granularity) * granularity
++        page_capacity = (token_capacity + self._logical_page_size - 1) // self._logical_page_size
++        return DecodeAclGraphPreparation(
++            metadata=metadata,
++            padded_batch_size=padded_tokens,
++            page_capacity=page_capacity,
++            padded_num_requests=padded_requests,
++            dsa_request_layout=True,
+         )
+ 
+     def _normalize_dsa_metadata(
+@@ -1083,7 +1148,9 @@
+                 entry.static_metadata.num_accepted_tokens_host_values = (1,) * accepted.numel()
+ 
+         self._bind_graph_input_batch(entry, input_batch)
+-        self._prepare_attention(entry, replay=not uses_request_page_layout and not first_capture)
++        self._prepare_attention(
++            entry, replay=(not uses_request_page_layout or preparation.dsa_request_layout) and not first_capture
++        )
+         if first_capture:
+             self._capture(entry)
+             if capture_linear_state:
+@@ -1312,7 +1379,8 @@
+             q_seq_lens_host=(
+                 torch.tensor(request_query_lens or graph_query_lens, dtype=torch.int32)
+                 if graph_query_lens
+-                and (not uses_request_page_layout or getattr(metadata, "q_seq_lens_host", None) is not None)
++                and (preparation.dsa_request_layout or not uses_request_page_layout
++                     or getattr(metadata, "q_seq_lens_host", None) is not None)
+                 else None
+             ),
+             linear_state_indices=(
+@@ -1371,6 +1439,16 @@
+                 else torch.arange(padded_batch_size + 1, dtype=torch.int32, device=device)
+             )
+         entry.static_metadata.kv_seq_lens = entry.kv_seq_lens_delta
++        if preparation.dsa_request_layout:
++            static = entry.static_metadata
++            static.multi_block_tables = self.attention_backend.create_graph_block_tables(
++                padded_num_kv_sequences, kv_bound, page_capacity
++            )
++            static.new_cache_slots_host_values = []
++            static.dsa_graph_block_table_cols = page_capacity
++            static.dsa_graph_token_capacity = kv_bound
++            static.dsa_graph_mode = True
++            return entry
+         if uses_request_page_layout:
+             backend = cast("NpuPagedAttentionBackend", self.attention_backend)
+             entry.static_metadata.prepared_attention_state = backend.prepare_metadata(
+@@ -1403,6 +1481,9 @@
+         padded_batch_size = entry.batch_size
+         static_metadata = entry.static_metadata
+         if decode_metadata is None:
++            if static_metadata.dsa_graph_mode:
++                self._fill_dsa_request_entry(entry, input_ids, positions, metadata)
++                return
+             block_table = cast("torch.Tensor", metadata.block_table)
+             static_table = cast("torch.Tensor", static_metadata.block_table)
+             kv_lens = cast("torch.Tensor", metadata.kv_seq_lens)
+@@ -1664,6 +1745,45 @@
+             accepted_host + (1,) * (accepted_buffer.numel() - sequence_count) if accepted_host else ()
+         )
+ 
++    def _fill_dsa_request_entry(
++        self,
++        entry: AclGraphEntry,
++        input_ids: torch.Tensor,
++        positions: torch.Tensor,
++        metadata: AttentionMetadata,
++    ) -> None:
++        static = entry.static_metadata
++        width = static.max_query_len
++        tokens = (
++            metadata.raw_dp_execution_token_counts[self.dp_rank] if self.dp_size > 1 else input_ids.numel()
++        )
++        requests = tokens // width
++        lengths = tuple(metadata.kv_seq_lens_host_values or ()) if requests else ()
++        if len(lengths) != requests or any(not width <= length <= static.dsa_graph_token_capacity for length in lengths):
++            raise RuntimeError("DSA graph requires valid KV lengths for the live requests")
++        entry.static_input_ids.zero_()
++        entry.static_positions.zero_()
++        entry.static_input_ids[:tokens].copy_(input_ids[:tokens])
++        entry.static_positions[:tokens].copy_(positions[:tokens])
++        self._fill_graph_dsa_positions(entry, positions[:tokens])
++        source_slots = tuple(metadata.new_cache_slots_host_values or ()) if requests else ()
++        if source_slots and len(source_slots) != tokens:
++            raise RuntimeError("DSA graph cache slots must cover every live query row")
++        static.new_cache_slots_host_values = (
++            list(source_slots) + [-1] * (entry.batch_size - tokens) if source_slots else []
++        )
++        static.slot_mapping.fill_(-1)
++        if source_slots:
++            static.slot_mapping[:tokens].copy_(
++                torch.tensor(source_slots, dtype=static.slot_mapping.dtype, device=static.slot_mapping.device)
++            )
++        static.kv_seq_lens_host_values = list(lengths) + [0] * (static.num_requests - requests)
++        if requests:
++            self._fill_dsa_block_tables(static, metadata, requests)
++        else:
++            for table in static.multi_block_tables:
++                table.zero_()
++
+     def _fill_dsa_block_tables(
+         self,
+         static_metadata: StaticGraphAttentionMetadata,
+@@ -1845,7 +1965,7 @@
+         padded_num_tokens = preparation.padded_batch_size
+         local_pages = preparation.page_capacity
+         tiers: tuple[int, ...] = ()
+-        if is_graph_warmup and self._windowed_page_capacity() is None:
++        if is_graph_warmup and not preparation.dsa_request_layout and self._windowed_page_capacity() is None:
+             max_pages = self._request_decode_page_capacity(padded_num_tokens, num_requests, self.max_model_len)
+             tiers = request_decode_kv_capacity_buckets(
+                 self._logical_page_size, max_pages, padded_num_tokens, num_requests
+@@ -1876,5 +1996,5 @@
+             input_ids.dtype,
+             input_ids.device,
+             getattr(preparation.metadata, "is_causal", True),
+-            "request",
+-        )
++            "dsa-request" if preparation.dsa_request_layout else "request",
++        )

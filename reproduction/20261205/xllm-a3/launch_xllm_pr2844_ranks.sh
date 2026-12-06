@@ -53,12 +53,16 @@ python3 "$XLLM_TASK_ROOT/prepare_xllm_context.py" /model "$model" "${context_arg
 model_id=Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8
 indexer_cache_dtype=int8
 enable_graph=true
-case "${XLLM_V41_DSPARK_EAGER_TRIAL:-0}" in
-  0) ;;
-  1)
+case "${XLLM_V41_DSPARK_EAGER_TRIAL:-0}:${XLLM_V41_DSPARK_ACL_TRIAL:-0}" in
+  0:0) ;;
+  1:0)
     [[ "$profile" == current && "${XLLM_SMOKE_NO_DRAFT:-0}" == 0 ]]
     indexer_cache_dtype=auto
     enable_graph=false
+    ;;
+  0:1)
+    [[ "$profile" == current && "${XLLM_SMOKE_NO_DRAFT:-0}" == 0 ]]
+    indexer_cache_dtype=auto
     ;;
   *) exit 64 ;;
 esac
@@ -116,6 +120,9 @@ case "${XLLM_SMOKE_LAZY_GRAPH:-0}" in
     ;;
   *) exit 64 ;;
 esac
+if [[ "${XLLM_V41_DSPARK_ACL_TRIAL:-0}" == 1 ]]; then
+  common+=(--disable_graph_warmup=true)
+fi
 if [[ "$profile" == current ]]; then
   current=()
   for flag in "${common[@]}"; do

@@ -17,19 +17,26 @@ smoke_auto_indexer=${TASK18_XLLM_SMOKE_AUTO_INDEXER:-0}
 [[ "$smoke_auto_indexer" == 0 || ( "$smoke_auto_indexer" == 1 && "$smoke_no_draft" == 1 ) ]]
 smoke_lazy_graph=${TASK18_XLLM_SMOKE_LAZY_GRAPH:-0}
 [[ "$smoke_lazy_graph" == 0 || ( "$smoke_lazy_graph" == 1 && "$smoke_no_draft" == 1 ) ]]
-eager_trial_stage=${TASK18_XLLM_EAGER_TRIAL_STAGE:-}
+trial_stage=${TASK18_XLLM_EAGER_TRIAL_STAGE:-${TASK18_XLLM_ACL_TRIAL_STAGE:-}}
 eager_trial=0
-if [[ -n "$eager_trial_stage" ]]; then
-  eager_trial_stage=$(realpath -- "$eager_trial_stage")
-  [[ -n "$local_smoke_stage" && "$smoke_no_draft" == 0 && "$eager_trial_stage" == "$root/log/v41-eager-candidate."* ]]
-  eager_trial=1
+acl_trial=0
+if [[ -n "$trial_stage" ]]; then
+  trial_stage=$(realpath -- "$trial_stage")
+  [[ -n "$local_smoke_stage" && "$smoke_no_draft" == 0 ]]
+  if [[ "$trial_stage" == "$root/log/v41-eager-candidate."* && -z "${TASK18_XLLM_ACL_TRIAL_STAGE:-}" ]]; then
+    eager_trial=1
+  elif [[ "$trial_stage" == "$root/log/v41-acl-candidate."* && -z "${TASK18_XLLM_EAGER_TRIAL_STAGE:-}" ]]; then
+    acl_trial=1
+  else
+    exit 64
+  fi
 fi
 engram_hash_state=${TASK18_XLLM_ENGRAM_HASH_STATE:-}
 if [[ -n "$engram_hash_state" ]]; then
   engram_hash_state=$(realpath -- "$engram_hash_state")
   [[ "$runtime_profile" == current && "$engram_hash_state" == "$root/"* && -s "$engram_hash_state" ]]
 fi
-[[ "$eager_trial" == 0 || -n "$engram_hash_state" ]]
+[[ -z "$trial_stage" || -n "$engram_hash_state" ]]
 projection_overlay=${TASK18_XLLM_PROJECTION_OVERLAY:-}
 if [[ -n "$projection_overlay" ]]; then
   projection_overlay=$(realpath -- "$projection_overlay")
@@ -85,12 +92,12 @@ if [[ -n "$local_smoke_stage" ]]; then
   staged=$(realpath -- "$local_smoke_stage")
   [[ "$staged" == "$root" ]]
   image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
-  if [[ "$eager_trial" == 1 ]]; then
-    [[ $(cat "$eager_trial_stage/build.exit") == 0 ]]
-    candidate="$eager_trial_stage/source"
-    package=$(realpath -- "$(cat "$eager_trial_stage/package-ready.txt")")
+  if [[ -n "$trial_stage" ]]; then
+    [[ $(cat "$trial_stage/build.exit") == 0 ]]
+    candidate="$trial_stage/source"
+    package=$(realpath -- "$(cat "$trial_stage/package-ready.txt")")
     [[ "$package" == "$candidate/build/lib.linux-aarch64-"* ]]
-    [[ $(sha256sum "$package/xllm/xllm" | cut -d ' ' -f 1) == "$(cat "$eager_trial_stage/engine.sha256")" ]]
+    [[ $(sha256sum "$package/xllm/xllm" | cut -d ' ' -f 1) == "$(cat "$trial_stage/engine.sha256")" ]]
     [[ $(git -C "$candidate" rev-parse HEAD) == 2437a395e2840fe7bed127babf34f5817d3fe5d6 ]]
     legacy_env=(-e XLLM_PREPARE_OPTIONAL_TILELANG=0)
   elif [[ -s "$staged/log/relay-verified.txt" ]]; then
@@ -165,9 +172,11 @@ if [[ -n "$csa2_query_tile_overlay" ]]; then
   python_overlays+=(-v "$csa2_query_tile_overlay:$csa2_attention:ro")
 fi
 
-if [[ "$eager_trial" == 1 ]]; then
-  run=$(mktemp -d -- "$root/xllm-v41-eager-trial.XXXXXX")
-  pointer=log/active-xllm-v41-eager-trial.txt
+if [[ -n "$trial_stage" ]]; then
+  trial_profile=eager
+  [[ "$acl_trial" == 0 ]] || trial_profile=acl
+  run=$(mktemp -d -- "$root/xllm-v41-$trial_profile-trial.XXXXXX")
+  pointer="log/active-xllm-v41-$trial_profile-trial.txt"
 elif [[ -n "$local_smoke_stage" ]]; then
   run=$(mktemp -d -- "$root/xllm-a3-current-peer-smoke.XXXXXX")
   pointer=log/active-xllm-a3-current-peer-smoke.txt
@@ -232,6 +241,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -e "XLLM_SMOKE_AUTO_INDEXER=$smoke_auto_indexer" \
   -e "XLLM_SMOKE_LAZY_GRAPH=$smoke_lazy_graph" \
   -e "XLLM_V41_DSPARK_EAGER_TRIAL=$eager_trial" \
+  -e "XLLM_V41_DSPARK_ACL_TRIAL=$acl_trial" \
   -e "XLLM_ENGRAM_HASH_STATE=$engram_hash_state" \
   -e XLLM_MAX_CACHE_SIZE=6442450944 -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
   -e XLLM_API_ADMISSION_LIMIT=32 "${legacy_env[@]}" \
@@ -255,15 +265,15 @@ done
 mv -- "$run/models.json.next" "$run/models.json"
 trial_request_id=
 request_headers=()
-if [[ "$eager_trial" == 1 ]]; then
-  trial_request_id="task18-eager-${run##*.}"
+if [[ -n "$trial_stage" ]]; then
+  trial_request_id="task18-$trial_profile-${run##*.}"
   request_headers=(-H "x-request-id: $trial_request_id")
 fi
 curl --noproxy '*' --fail-with-body -sS --max-time 180 http://127.0.0.1:18518/v1/completions \
   -H 'Content-Type: application/json' "${request_headers[@]}" \
   -d '{"model":"Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8","prompt":"Continue with a sentence about arithmetic: two plus two equals","max_tokens":16,"min_tokens":16,"temperature":0,"ignore_eos":true}' \
   >"$run/generation.json"
-python3 - "$run/generation.json" "$trial_request_id" <<'PY'
+python3 - "$run/generation.json" "$trial_request_id" "$acl_trial" <<'PY'
 import json
 from pathlib import Path
 import re
@@ -285,10 +295,17 @@ if request_id:
     [(accepted, proposed, rounds)] = stats
     accepted, proposed, rounds = map(int, (accepted, proposed, rounds))
     assert rounds > 0 and proposed == 4 * rounds and 0 <= accepted <= proposed
+    graph_replays = [
+        rank.name for rank in generation.parent.glob('rank-*.log')
+        if 'Python serving ACL graph replay: model=DeepseekV41ForCausalLM ' in rank.read_text()
+    ]
     (generation.parent / 'draft-verification.json').write_text(json.dumps({
         'request_id': request_id, 'verified_rounds': rounds,
         'proposed_tokens': proposed, 'accepted_tokens': accepted,
+        'target_graph_replay_ranks': len(graph_replays),
     }, indent=2) + '\n')
+    if sys.argv[3] == '1':
+        assert len(graph_replays) == 16
 PY
 date -Iseconds >"$run/smoke-passed"
 [[ -z "$local_smoke_stage" ]] || exit 0

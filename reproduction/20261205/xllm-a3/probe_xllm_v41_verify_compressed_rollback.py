@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check actual CSA2 eager C1/C2 visibility and cache writes after partial verification."""
 
+import argparse
 import json
 import sys
 from types import ModuleType, SimpleNamespace
@@ -58,14 +59,17 @@ class TestExecution:
             indexer_weights=lambda x: torch.ones((x.size(0), 1), dtype=x.dtype),
         )
 
-    def step(self, start, values):
+    def step(self, start, values, *, graph_layout=False):
         length = values.size(0)
         end = start + length
         pos = torch.arange(start, end)
         dsa = self.backend._builder.build(
             [SWA_TABLE, COMPRESSED_TABLE], [end], [length], pos,
             is_prefill=start == 0, is_chunked_prefill=length > 1 and start > 0,
+            enable_graph=graph_layout,
         )
+        if graph_layout:
+            dsa.graph_token_capacity = 64
         metadata = SimpleNamespace()
         self.backend.reset_forward(metadata)
         metadata.dsa_metadata = dsa
@@ -102,6 +106,9 @@ class TestExecution:
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--graph-layout", action="store_true")
+    args = parser.parse_args()
     torch.set_num_threads(1)
     generator = torch.Generator().manual_seed(32401)
     prefix_tokens = torch.randn(24, DIM, generator=generator)
@@ -116,7 +123,7 @@ def main():
                 clean = TestExecution(ratio)
                 dirty.step(0, prefix_tokens[:prefix])
                 clean.step(0, prefix_tokens[:prefix])
-                original = dirty.step(prefix, proposals)
+                original = dirty.step(prefix, proposals, graph_layout=args.graph_layout)
                 expected = torch.cat([
                     clean.step(prefix + offset, proposals[offset : offset + 1])
                     for offset in range(accepted)
@@ -124,7 +131,7 @@ def main():
                 torch.testing.assert_close(original[:accepted], expected, rtol=1e-5, atol=1e-6)
                 end = prefix + accepted
                 dirty.assert_current_cache_equals(clean, end)
-                actual = dirty.step(end, revised)
+                actual = dirty.step(end, revised, graph_layout=args.graph_layout)
                 expected = torch.cat([
                     clean.step(end + offset, revised[offset : offset + 1])
                     for offset in range(VERIFY_WIDTH)
@@ -135,6 +142,7 @@ def main():
                 comparisons.append({"compression": ratio, "prefix": prefix, "accepted": accepted})
     print(json.dumps({
         "device": "cpu", "verification_width": VERIFY_WIDTH,
+        "graph_metadata_mode": args.graph_layout,
         "comparisons": comparisons, "max_output_absolute_error": max_abs_error,
         "visible_caches_and_partial_C2_state_exact": True,
         "graph_allocator_and_device_tested": False,

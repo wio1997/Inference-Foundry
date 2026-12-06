@@ -8,10 +8,20 @@ pool=$(realpath -- "$4")
 legacy=$(realpath -- "$5")
 stage=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
-[[ "$candidate" == "$root/log/v41-eager-candidate."* ]]
 [[ "$stage" == "$candidate/trial-driver" ]]
-exec {guard_fd}>"$root/log/xllm-v41-eager-trial.queue.lock"
-flock -n "$guard_fd"
+case "$candidate" in
+    "$root/log/v41-eager-candidate."*)
+        trial_env=("TASK18_XLLM_EAGER_TRIAL_STAGE=$candidate")
+        predecessor=
+        ;;
+    "$root/log/v41-acl-candidate."*)
+        trial_env=("TASK18_XLLM_ACL_TRIAL_STAGE=$candidate")
+        eager=$(cat "$root/log/active-v41-eager-candidate.txt")
+        [[ "$eager" == "$root/log/v41-eager-candidate."* ]]
+        predecessor="$eager/trial-driver/trial.exit"
+        ;;
+    *) exit 64 ;;
+esac
 finish() {
     local code=$?
     printf '%s\n' "$code" >"$stage/trial.exit.next"
@@ -26,6 +36,15 @@ while [[ ! -s "$candidate/build.exit" ]]; do
     sleep 15
 done
 [[ $(cat "$candidate/build.exit") == 0 ]]
+if [[ -n "$predecessor" ]]; then
+    deadline=$((SECONDS+21600))
+    until [[ -s "$predecessor" ]]; do
+        (( SECONDS < deadline )) || exit 75
+        sleep 30
+    done
+fi
+exec {guard_fd}>"$root/log/xllm-v41-eager-trial.queue.lock"
+flock -n "$guard_fd"
 [[ -s "$candidate/engine.sha256" && -s "$candidate/package-ready.txt" ]]
 hash_state=$(cat "$candidate/trial-engram-state.path")
 [[ "$hash_state" == "$candidate/engram-state."*"/engram_hash_state.bin" ]]
@@ -49,7 +68,6 @@ for helper in run_xllm_cann93_bench.sh launch_xllm_pr2844_ranks.sh prepare_xllm_
     mv -f -- "$root/$helper.next" "$root/$helper"
 done
 touch -- "$stage/bench.lock"
-XLLM_RUNTIME_PROFILE=current TASK18_XLLM_LOCAL_SMOKE_STAGE="$root" \
-    TASK18_XLLM_EAGER_TRIAL_STAGE="$candidate" TASK18_XLLM_ENGRAM_HASH_STATE="$hash_state" \
-    TASK18_LEGACY_NPU_LOCK_DIR="$legacy" TASK18_XLLM_DEVICE_WAIT_SECONDS=14400 \
-    bash "$root/run_xllm_cann93_bench.sh" "$model" "$pool" "$stage/bench.lock"
+env "${trial_env[@]}" XLLM_RUNTIME_PROFILE=current TASK18_XLLM_LOCAL_SMOKE_STAGE="$root" \
+    TASK18_XLLM_ENGRAM_HASH_STATE="$hash_state" TASK18_LEGACY_NPU_LOCK_DIR="$legacy" \
+    TASK18_XLLM_DEVICE_WAIT_SECONDS=14400 bash "$root/run_xllm_cann93_bench.sh" "$model" "$pool" "$stage/bench.lock"
