@@ -664,3 +664,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 同镜像单卡按实际窗口、因果边界、重复索引和生效分块对照。8192 行、32768 压缩键时，DeepInfer 在线稀疏的设备中位为 243.56 ms，现有有界稠密为 779.55 ms，额外峰值约从 420 降到 196 MiB。16384 键时分别为 246.16 与 181.76 ms。32768 键档的 BF16 最大绝对差 0.000244。FIAS 在相同的 32 行分块下比选键 Torch 快约 7%，仍慢于在线稀疏。
 
 组合候选在新开关打开且 8192 行、32768 压缩键起的 eager BF16 Prefill 复用 DeepInfer 内核。上下文边界、宽度、头数、窗口和索引宽度均由入口检查。应用滑窗补丁后应用本补丁，并从此前的迁移补丁只提取 `csa2_prefill_triton.py`。真实四档按现有分段诊断的终态接续，性能和生成质量尚待验证。 [设备回执](xllm-v41-csa2-prefill-backends-device.json) · [探针](probe_xllm_csa2_prefill_backends.py) · [接入补丁](xllm-v41-csa2-prefill-donor.patch) · [迁移内核原补丁](xllm-csa2-triton-donor-integration.patch) · [整机接续脚本](queue_xllm_after_diagnostic.sh)
+
+### DeepInfer 冷 32K DP 请求分发
+
+原入口轮询分发。32K/C16 的最快合格控制为 normalize-once-head32 的 116.7942 token/s。其正式窗口 8 次四组同步采样中，2 次出现满组积压和另一组留空。原注意力的分段诊断也有 2/8 次。样本来自原始 StatsLogger，无法换算该现象占用的墙钟比例。
+
+候选按在途请求数选择 DP，同数时按轮询优先。CPU 夹具验证初始 16 条均分、两条完成并取消一条后的 3 次改派、请求参数和回传。同一 head32、原冻结 32K／1024／C16 条件已经入队，依赖现有 packed 对照终态。吞吐、TTFT、TPOT、生成质量及其余三档待测。 [采样和夹具回执](deepinfer-inflight-routing/deepinfer-pr285-inflight-routing-occupancy.json) · [路由补丁](deepinfer-inflight-routing/task18_deepinfer_pr285.py.patch) · [启动补丁](deepinfer-inflight-routing/run_deepinfer_pr285_single.patch) · [接续脚本](deepinfer-inflight-routing/queue_deepinfer_inflight_routing.sh) · [CPU 探针](deepinfer-inflight-routing/probe_deepinfer_inflight_routing.py) · [日志复算](summarize_deepinfer_dp_occupancy.py)
