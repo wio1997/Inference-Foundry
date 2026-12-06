@@ -1,0 +1,104 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -56,6 +56,7 @@
+ _MIN_SELECTED_PREFILL_KEYS = 65536
+ # Tile query rows to bound FP32 indexer scores without changing per-row top-k.
+ _INDEXER_QUERY_TILE = 256
++_INDEXER_SCORE_TILE_ELEMENTS = 1 << 25  # 128 MiB with FP32 scores
+ 
+ 
+ def _csa2_prefill_tile_rows(heads: int, key_rows: int) -> int:
+@@ -171,13 +172,24 @@
+     return torch.cat((x[..., : dim - 2 * half], rotated), dim=-1)
+ 
+ 
++def _indexer_prefill_tile_rows(heads: int, key_rows: int) -> int:
++    return max(1, min(_INDEXER_QUERY_TILE, _INDEXER_SCORE_TILE_ELEMENTS // (heads * key_rows)))
++
++
+ def _indexer_score(
+     q: torch.Tensor,
+     index_k: torch.Tensor,
+     weights: torch.Tensor,
++    *,
++    reuse_score: bool = False,
+ ) -> torch.Tensor:
+     score = torch.einsum("shd,td->sht", q.float(), index_k.float())
+-    score = score.relu_() * weights.float().unsqueeze(-1)
++    weight = weights.float().unsqueeze(-1)
++    score.relu_()
++    if reuse_score:
++        score.mul_(weight)
++    else:
++        score = score * weight
+     return score.sum(dim=1)
+ 
+ 
+@@ -186,6 +198,8 @@
+     compress_lens: torch.Tensor,
+     topk_blocks: int,
+     block_size: int,
++    *,
++    packed: bool = False,
+ ) -> torch.Tensor:
+     width = score.size(-1)
+     padded = torch.nn.functional.pad(score, (0, -width % block_size), value=float("-inf"))
+@@ -198,7 +212,18 @@
+         float("inf"),
+     )
+     top = blocks.topk(min(topk_blocks, num_blocks), dim=-1)
+-    keep = torch.zeros_like(blocks, dtype=torch.bool).scatter_(-1, top.indices, top.values > float("-inf"))
++    valid = top.values > float("-inf")
++    if packed:
++        return torch.where(valid, top.indices, -1).to(torch.int32)
++    keep = torch.zeros_like(blocks, dtype=torch.bool).scatter_(-1, top.indices, valid)
++    return keep.repeat_interleave(block_size, dim=-1)[..., :width]
++
++
++def _expand_candidate_pool(pool: torch.Tensor, width: int, block_size: int) -> torch.Tensor:
++    if pool.dtype == torch.bool:
++        return pool
++    num_blocks = (width + block_size - 1) // block_size
++    keep = _picked_row_mask(pool.long(), num_blocks)
+     return keep.repeat_interleave(block_size, dim=-1)[..., :width]
+ 
+ 
+@@ -650,9 +675,15 @@
+             offset = self.sliding_window + q_len
+             row_tiles: list[torch.Tensor] = []
+             pool_tiles: list[torch.Tensor] = []
+-            for tile_start in range(0, q_len, _INDEXER_QUERY_TILE):
+-                tile_end = min(tile_start + _INDEXER_QUERY_TILE, q_len)
+-                score = _indexer_score(q_seq[tile_start:tile_end], index_k, w_seq[tile_start:tile_end])
++            eager = not bool(getattr(dsa, "is_acl_graph", False))
++            tile_rows = _indexer_prefill_tile_rows(q_seq.size(1), capacity) if eager else _INDEXER_QUERY_TILE
++            bounded = tile_rows < min(q_len, _INDEXER_QUERY_TILE)
++            packed_pool = eager and q_len >= _INDEXER_QUERY_TILE
++            for tile_start in range(0, q_len, tile_rows):
++                tile_end = min(tile_start + tile_rows, q_len)
++                score = _indexer_score(
++                    q_seq[tile_start:tile_end], index_k, w_seq[tile_start:tile_end], reuse_score=bounded,
++                )
+                 tile_visible = visible[tile_start:tile_end]
+                 num_visible_groups = torch.minimum(tile_visible, committed)
+                 score.masked_fill_(compressed_indices >= num_visible_groups.unsqueeze(-1), float("-inf"))
+@@ -663,6 +694,7 @@
+                             tile_visible,
+                             self.candidate_topk_blocks,
+                             self.candidate_block_size,
++                            packed=packed_pool,
+                         )
+                     )
+                 elif 0 <= self.candidate_source_layer_id < layer_id:
+@@ -676,7 +708,10 @@
+                         raise RuntimeError(
+                             f"DeepSeek-V4.1 reindex layer {layer_id} has no candidate pool for sequence {seq}"
+                         )
+-                    score.masked_fill_(~pool[tile_start:tile_end], float("-inf"))
++                    keep = _expand_candidate_pool(
++                        pool[tile_start:tile_end], capacity, self.candidate_block_size,
++                    )
++                    score.masked_fill_(~keep, float("-inf"))
+                 topk = min(self.index_topk, score.size(-1))
+                 order = torch.argsort(score, dim=-1, descending=True, stable=True)
+                 idxs = order[..., :topk].sort(dim=-1).values

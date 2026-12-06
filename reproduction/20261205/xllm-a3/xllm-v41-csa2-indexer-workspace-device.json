@@ -1,0 +1,88 @@
+{
+  "scope": "CANN 9.3.0 fixed xLLM image on Ascend 910C, one logical device. Synthetic scores with the model index dimensions, compared against the preceding real code version.",
+  "runtime_config_sha256": "344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "failed_warmup": {
+    "input_tokens": 32768,
+    "concurrency": 16,
+    "exit": 1,
+    "rank": 0,
+    "request_mib": 770,
+    "frame": "csa2_attention.py:180 _indexer_score exponent-free weighted projection"
+  },
+  "source_before_sha256": "ca5f5b18c73ae8da0f3b6499a9917cfc44d219f86e202cd61e05aaa668922c03",
+  "source_workspace_sha256": "8f365084767bce58d0914e5de937ba9bbe028a865585a47d40307f91c9d355f7",
+  "source_empty_fix_sha256": "acb1a1c531a741e692f7b98a4006549c10ab26c00617e581426ddb06ef75e4ca",
+  "workspace_patch_sha256": "9c33c5a064bc79970c1accd9c5c6ed7459c666b1b326741841827c947b648f3f",
+  "empty_fix_patch_sha256": "60df206eef706ab7dc80e2e437e016500d5633ba6a3a4007bbf44387bb893963",
+  "workspace_change": "Cap FP32 score tiles at 128 MiB in eager execution and reuse the score buffer for multiplication. Encode candidate pools by int32 block index and restore exact boolean visibility at consumption.",
+  "empty_row_diagnostic": {
+    "key_width": 131073,
+    "block_count": 16385,
+    "rows": 41,
+    "topk": 2048,
+    "without_empty_row_exit": 0,
+    "with_empty_row_exit": 1,
+    "device_error": 507035,
+    "first_failing_operation": "TopK after synchronized pad, amax and newest-block mask",
+    "fix": "Supply finite placeholder for fully invisible rows and discard all their TopK results. Compare visible rows to the original selection and use an all-false mathematical reference for the empty row."
+  },
+  "results": {
+    "initial": {
+      "rows": 259,
+      "keys": 24640,
+      "index_query_tile": 42,
+      "max_abs_fp32_score_error": 0,
+      "packed_mask_equal": true,
+      "combined_sorted_topk_changed_entries": 0,
+      "full_pool_bytes": 6381760,
+      "packed_pool_bytes": 2121728,
+      "baseline": {
+        "extra_peak_bytes": 1640368640,
+        "device_ms": 5.068399906158447
+      },
+      "candidate": {
+        "extra_peak_bytes": 188055552,
+        "device_ms": 2.5279200077056885
+      }
+    },
+    "patched": [
+      {
+        "rows": 259,
+        "keys": 24640,
+        "index_query_tile": 42,
+        "max_abs_fp32_score_error": 0,
+        "packed_mask_equal": true,
+        "combined_sorted_topk_changed_entries": 0,
+        "full_pool_bytes": 6381760,
+        "packed_pool_bytes": 2121728,
+        "baseline": {
+          "extra_peak_bytes": 1640368640,
+          "device_ms": 5.040259838104248
+        },
+        "candidate": {
+          "extra_peak_bytes": 188055552,
+          "device_ms": 2.528899908065796
+        }
+      },
+      {
+        "rows": 41,
+        "keys": 131073,
+        "index_query_tile": 7,
+        "max_abs_fp32_score_error": 0,
+        "packed_mask_equal": true,
+        "combined_sorted_topk_changed_entries": 0,
+        "full_pool_bytes": 5373993,
+        "packed_pool_bytes": 335872,
+        "baseline": {
+          "extra_peak_bytes": 1397244928,
+          "device_ms": 7.387660026550293
+        },
+        "candidate": {
+          "extra_peak_bytes": 276945408,
+          "device_ms": 5.656760215759277
+        }
+      }
+    ]
+  },
+  "whole_node": "Basic workspace candidate was started. Empty-row fix has been staged separately and has not replaced the active candidate. Formal metrics pending."
+}

@@ -516,3 +516,9 @@ YoCo compact 保留 512 行的诊断计分窗口有 32 个成功请求，输出�
 ### xLLM 长 Prefill 的 DeepInfer Triton 实现
 
 在固定 xLLM CANN 9.3 镜像实际执行接入函数。8192 行、262144 压缩 key 的选中 BF16 Torch 路径为 574.74 ms，额外峰值约 188 MiB。DeepInfer 在线稀疏内核采用 1024 行分块时为 198.56 ms，额外峰值约 191 MiB。改用 2048 行只再少 1.59 ms，额外峰值升至约 251 MiB。四组最大 BF16 绝对差 0.00024414，覆盖重复候选、无效位、无 sink 和尾块。当前补丁为长档可选入口，默认关闭，整机结果待验证。[补丁](xllm-csa2-triton-donor-integration.patch) · [设备回执](xllm-csa2-triton-donor-integrated-device.json) · [探针](probe_xllm_csa2_triton_integration.py)
+
+### xLLM 索引器按行限制分数工作区
+
+整机 32K 通过共有专家下投影后，在索引器乘权重处申请 770 MiB 失败。新版让 FP32 分数块不超过 128 MiB，并跨层保存块索引。24640 key 实机样例额外显存峰值约 1564→179 MiB，分数、候选掩码和排序后 TopK 逐值相等。131073 key 的原 TopK 在一整行只有负无穷时出现 507035。空行改用有限占位、随后丢弃所有选择，长档样例的可见行和空行均已核对。基础分块版已启动整机，空行修复已作为后续独立候选。[设备与异常回执](xllm-v41-csa2-indexer-workspace-device.json) · [基础分块补丁](xllm-v41-csa2-indexer-workspace.patch) · [长档空行补丁](xllm-csa2-indexer-empty-long.patch) · [探针](probe_xllm_csa2_indexer_workspace.py)
+
+SGLang 后续针对 256K 最后一段的真实 QLI 候选采样，统计每个 Cube tile 的候选块密度。该轮只回答是否存在可跳过的工作，候选结果与正式性能均待验证。[采样部署回执](sglang-256k-qli-candidate-geometry-queue.json)
