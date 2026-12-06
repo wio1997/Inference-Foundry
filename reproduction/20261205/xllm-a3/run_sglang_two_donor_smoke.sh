@@ -69,17 +69,15 @@ argv = json.loads(Path(source).read_text())
 assert argv[:2] == ['docker', 'run'] and argv[argv.index('--entrypoint')+2] == image
 assert 'SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH=1' in argv and 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE=1' in argv
 if ablation:
+    # The 256K mixed-chunk control keeps Engram and disables FuseEP reuse.
+    flag = ('SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH' if ablation == 'engram-off'
+            else 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE')
+    position, = (i for i, value in enumerate(argv) if value == flag + '=1' and argv[i - 1] == '-e')
+    argv[position] = flag + '=0'
     if ablation == 'mixed-chunk':
         command = argv[-1]
         assert 'sglang.launch_server ' in command and '--enable-mixed-chunk' not in command
         argv[-1] = command + ' --enable-mixed-chunk'
-    else:
-        flag = {
-            'engram-off': 'SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH',
-            'fuseep-off': 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE',
-        }[ablation]
-        position, = (i for i, value in enumerate(argv) if value == flag + '=1' and argv[i - 1] == '-e')
-        argv[position] = flag + '=0'
     Path(launch).with_name('donor-ablation.txt').write_text(ablation + '\n')
 argv[argv.index('--name')+1] = name
 argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']

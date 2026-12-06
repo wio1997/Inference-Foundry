@@ -64,6 +64,12 @@ if [[ -n "$selected_prefill" ]]; then
   selected_inputs="$trial_stage/selected-prefill-driver/formal_input_262144.jsonl"
   [[ $(sha256sum "$selected_inputs" | cut -d ' ' -f 1) == 96800fc0904f5bee2cd90bd9f9ae9ad934123eeef616c52a0b2cd303a67becaf ]]
 fi
+local_acl_bench=${TASK18_XLLM_LOCAL_ACL_BENCH:-0}
+[[ "$local_acl_bench" == 0 || ( "$local_acl_bench" == 1 && "$acl_trial" == 1 && -z "$selected_prefill" ) ]]
+if [[ "$local_acl_bench" == 1 ]]; then
+  [[ $(cat "$root/log/data-contract.exit") == 0 && $(wc -l < "$root/log/datasets-verified.tsv") == 8 ]]
+  [[ $(docker image inspect --format '{{.Architecture}}' sha256:05358d58d23f2679c71e48d93797d5d2a28d72eedc7fb4900479c89955465d76) == arm64 ]]
+fi
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
   if [[ "$runtime_profile" == current ]]; then
@@ -353,6 +359,6 @@ if request_id:
         assert selected_prefill_ranks
 PY
 date -Iseconds >"$run/smoke-passed"
-[[ -z "$local_smoke_stage" ]] || exit 0
+[[ -z "$local_smoke_stage" || "$local_acl_bench" == 1 ]] || exit 0
 python3 "$root/run_xllm_aisbench.py" --engine xllm --run "$run" --model "$model" \
   --reference-tools "$root/aisbench-tools" --campaign-seconds 10800 --profiles "${profiles[@]}"

@@ -111,7 +111,7 @@ xLLM 的稳定 TopK 替代实现通过 12 个设备数值样例。256 query 行�
 
 DeepInfer 256K 第二次复验的客户端时限为 5400 秒，服务端仍为 1200 秒。正式请求中 28/32 条满足 262144→1024。其余四条在 1204.85–1219.51 秒结束且没有用量字段。下一轮统一为 5400 秒。CPU 夹具已确认服务端短超时和正常生成两条路径，真实四条尾部请求待复测。[时限证据](deepinfer-pr285-256k-server-deadline.json) · [补测入口](queue_deepinfer_256k_http_retry.sh)
 
-固定 SGLang 镜像的 DSPark 支持同轮混合 Prefill 和 Decode。256K 试验以双供体配方为基线，并只加 `--enable-mixed-chunk`，目的是移植 vLLM 配方中共用每轮 token 预算的调度机制。实际冻结启动命令的参数对照通过，性能和输出待实测。[启动入口](run_sglang_two_donor_smoke.sh) · [同机消融队列](queue_sglang_donor_ablation.sh)
+固定 SGLang 镜像的 DSPark 支持同轮混合 Prefill 和 Decode。256K 试验以实测 111.4364 token/s 的仅 Engram 配方为基线，并只加 `--enable-mixed-chunk`，目的是移植 vLLM 配方中共用每轮 token 预算的调度机制。实际冻结启动命令的参数对照通过，原队列在等待阶段已装载更新入口，性能和输出待实测。[启动参数回执](sglang-256k-engram-only-mixed-chunk-launch.json) · [启动入口](run_sglang_two_donor_smoke.sh) · [同机消融队列](queue_sglang_donor_ablation.sh)
 
 主计分 910C 的 SGLang 256K Engram-off 消融通过正式 32/32 请求，输出为 97.0437 token/s。双供体同时启用时为 93.3139 token/s，原版为 101.4954 token/s。相较双供体组合，关闭 Engram 预取使等待和流式输出并行的区间减少 15.22 秒，平均及 P99 TPOT 从 106.9、243.4 降到 97.2、210.0 ms/token。平均 TTFT 从 55.62 增至 57.64 秒。FuseEP-off 稳态正式对照已完成，见下方四组比较。 [消融正式与 SQLite 复核回执](sglang-256k-engram-off-audited.json)
 
@@ -403,3 +403,10 @@ Engram 修复后，协调候选实际推进到低比率稀疏注意力的 token-
 另一台候选 910C 的历史故障发生在 W8A8 MoE 权重分配阶段。当时尽管进程列表为空，启动前单路 HBM 占用最高 55339 MiB。最新已按整机 HBM 条件复核并更新 copy-ready collector，后续卡位重新被占用，未启动诊断。真实 GNU tar 夹具还复现了备用双层包入口的多余参数，已修复并用完整入口验证三份外层助手继续有效。 后续的 copy-ready 诊断由已预置候选的常驻队列接续，按整机快照和现有双锁申请。[备用节点复核](sglang-diagnostic-peer-lease-recheck.json)
 
 核对两处诊断日志时发现，旧卡位助手缺少整机就绪判断函数，备用节点的内层归档还覆盖了更新的启动脚本。已恢复现行助手与启动脚本，接续原等待任务。预置入口保留外层三份现行助手，队列在等待前校验所需函数，缺失时记录退出 66。固定 SGLang 镜像中，单卡 NPU Event 采样已实测读到未登记、已登记待完成和完成三种状态。真实 256K 调度采样仍待整机。[接续回执](sglang-diagnostic-standby-receipt.json) · [单卡探针](probe_sglang_a3_copy_ready.py) · [诊断回执](sglang-256k-decode-publication-wait.json)
+
+
+## xLLM 四提案实机启动与草稿层读取
+
+固定 910C ARM64/CANN 9.3.0 开发镜像、1017 W8A8 权重索引和 142 份模型分片已核对。候选转移后校验 6642 个文件，8 张物理卡、16 个逻辑设备在原双锁入口启动。首轮在 rank 0 的 DSpark 草稿初始化退出。实际配置有 `text_config.num_nextn_predict_layers=3`，V4.1 元数据装载没有填入该项。DSpark 适配器沿用 `ModelArgs` 默认值 0，触发检查。
+
+修复仅在 V4.1 草稿适配器按 checkpoint 读草稿层数，并填入原属性。第一次重链因参数候选类型重载不明确而退出，显式指定候选字段容器后，eager 和 ACL 均通过同镜像原生链接及 CPU 入口检查。修订版已接入设备复验队列。目标节点的 8 份冻结数据与 ARM64 AISBench 镜像已核对。ACL 入口要实际返回 16 token、每轮提出四个 token 且 16 个 rank 均触发图重放，才进入四档测量。[草稿层数补丁](xllm-v41-dspark-checkpoint-draft-layers.patch) · [首轮失败和重链回执](xllm-v41-dspark-draft-layer-relink.json) · [打包](export_xllm_v41_candidate.sh) · [收包校验](verify_xllm_v41_candidate_payload.sh)

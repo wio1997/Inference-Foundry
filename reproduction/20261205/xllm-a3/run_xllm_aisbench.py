@@ -188,6 +188,12 @@ def main() -> None:
     }
     if args.engine == 'xllm':
         scope['runtime_profile'] = server_env.get('XLLM_RUNTIME_PROFILE', 'pr2844')
+        draft_receipt = run / 'draft-verification.json'
+        if draft_receipt.is_file():
+            draft = json.loads(draft_receipt.read_bytes())
+            scope['smoke_draft_verification'] = {key: draft[key] for key in (
+                'verified_rounds', 'proposed_tokens', 'accepted_tokens', 'target_graph_replay_ranks',
+            )}
     else:
         scope['deepinfer_revision'] = args.deepinfer_revision
         if 'TASK18_DEEPINFER_PHASE_SECONDS' in server_env:
