@@ -748,3 +748,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 32K head32 候选已测 116.79 token/s。在保留其首 token 后的平均耗时时，即使首 token 等待归零，C16 的吞吐上限仍为 156.36 token/s，低于同机 vLLM 的 369.07。另一轮带模式探针的旧调度对照中，每 rank 的前向总计数与已标注模式计数有缺口，原探针排除了占位批次。按模式匹配前保留这部分未归因时间。 [时长复算与取舍](deepinfer-prefill-coalescing/deepinfer-32k-prefill-coalescing-motivation.json)
 
 候选复用现有全组统一步型的投票和二次非空检查。仅在启用新调度时，两个可接纳的 DP 组可立即一起 Prefill。只剩一个组时有有限次数的等待，已开始的续片和终止请求可立即通过。ARM64 原生扩展和四进程 Gloo 调度验证通过。用原服务目录及固定镜像核对了关闭和启用两种配置，原 ANY 投票间隔仍为 1。独立启动包已预置，未启动 NPU 服务，实际等待、质量及端到端收益待复验。 [原生与加载回执](deepinfer-prefill-coalescing/deepinfer-prefill-coalescing-native.json) · [调度补丁](deepinfer-prefill-coalescing/prefill-coalescing.patch) · [启动入口补丁](deepinfer-prefill-coalescing/launcher-prefill-coalescing.patch)
+
+### 1P1D 两侧匹配配方预检
+
+单机运行包中的 23 项 SGLang 算子有 22 项符合双机归档。剩余的 `libsglang_v41_a3_opapi.so` 已从历史运行目录找回，并按原 SHA 校验后装入独立双机运行包。两侧分别复核了全部 23 项、固定 Mooncake 依赖和补丁、六份模型控制文件以及索引中的 142 份权重分片。Prefill 节点另从已核对的客户端输入复用八份冻结数据。
+
+两侧已生成 SGLang 轮询 Prefill 和 vLLM DP4×TP4 匹配启动参数，核对节点接口以及每节点两套各 16 份的原有设备锁文件。SGLang 的 `--chunked-prefill-size` 声明沿用归档，启动后还需读取实际生效的 chunk 大小。两侧均未取得设备锁，未起角色服务或执行 KV 交接，保留单机优先顺序。 [双机准备回执](pd-sglang-reference-preflight/pd-sglang-matched-role-preflight.json) · [角色准备](pd-sglang-reference-preflight/stage_sglang_pd_reference_role.sh) · [匹配角色核对](pd-sglang-reference-preflight/check_matched_pd_pair_role.py)
