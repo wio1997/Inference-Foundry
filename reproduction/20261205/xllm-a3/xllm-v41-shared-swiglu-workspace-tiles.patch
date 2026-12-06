@@ -1,0 +1,36 @@
+--- a/xllm/python/models/deepseek_v32.py
++++ b/xllm/python/models/deepseek_v32.py
+@@ -659,13 +659,28 @@
+         )
+ 
+ 
++def _swiglu_clamp_float(gate: torch.Tensor, up: torch.Tensor, limit: float) -> torch.Tensor:
++    dtype = gate.dtype
++    gate = gate.float().clamp_max(limit)
++    up = up.float().clamp(min=-limit, max=limit)
++    return (torch.nn.functional.silu(gate) * up).to(dtype)
++
++
+ def _swiglu_with_clamp(x: torch.Tensor, limit: float) -> torch.Tensor:
++    if not 0.0 < limit < 1_000_000.0:
++        return kernels.silu_and_mul(x)
++
+     gate, up = x.chunk(2, dim=-1)
+-    if 0.0 < limit < 1_000_000.0:
+-        gate = gate.float().clamp_max(limit)
+-        up = up.float().clamp(min=-limit, max=limit)
+-        return (torch.nn.functional.silu(gate) * up).to(x.dtype)
+-    return kernels.silu_and_mul(x)
++    tile_elements = 1 << 20
++    if x.ndim < 2 or gate.numel() <= tile_elements:
++        return _swiglu_clamp_float(gate, up, limit)
++
++    tile_rows = max(1, tile_elements // gate[0].numel())
++    output = torch.empty_like(gate, memory_format=torch.contiguous_format)
++    for start in range(0, x.size(0), tile_rows):
++        end = start + tile_rows
++        output[start:end].copy_(_swiglu_clamp_float(gate[start:end], up[start:end], limit))
++    return output
+ 
+ 
+ class DeepseekV3MLP(nn.Module):

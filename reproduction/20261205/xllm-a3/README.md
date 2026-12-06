@@ -474,3 +474,7 @@ YoCo compact 保留 512 行的 32K 诊断排在 SGLang Prefill delay 之后。�
 前两次计分各产生 2 组 `alloc_extend_kernel` 新二进制及元数据，按协议排除。补丁改为按实际完整页数循环，保留原调用签名。固定镜像下单张 910C 页索引逐值相等，只改 token 预算时额外二进制由 1 个降至 0 个。同口径挂载复验已排队。上游文件为 CRLF，对原镜像源码应用补丁时令 Git 保留 CRLF 并使用 `-c core.whitespace=cr-at-eol`。[正式结果与编译复核](sglang-256k-prefill-delay-allocator-receipt.json) · [补丁](sglang-a3-allocator-dynamic-loop.patch) · [单卡检查](probe_sglang_a3_allocator_dynamic_loop.py) · [整机复验入口](queue_sglang_prefill_delay_allocator.sh)
 
 已核对 SGLang 运行时启用的 A3 兼容后端及其源文件指纹。现有 CUDA Decoder bounded replay 依赖独立的尾段元数据切换，A3 自定义类当前只提供全行源写入入口。A3 移植需重新验证索引、SWA 元数据及连续 8192 行的 QLI 分行快路，暂未开启。[实际运行版源码检查](sglang-a3-replay-tail-source-contract.json)
+
+### xLLM 共有专家的 SwiGLU 工作区
+
+mHC 分块后的 32K/C16 预热进入共有专家路径，两个 rank 在 FP32 SwiGLU clamp 处申请 290 MiB 失败。候选只给带 clamp 的分支增加前导行分块，保留 FP32 算术和原输出 dtype。固定镜像 ARM64 CPU 的四组对照逐值一致，涵盖 BF16、FP32、尾块和非连续输入。同机整机复验已由双锁入口接续，设备端长负载待验证。[补丁](xllm-v41-shared-swiglu-workspace-tiles.patch) · [逐值检查](probe_xllm_v41_shared_swiglu_tiles.py) · [退出与数值回执](xllm-v41-shared-swiglu-workspace-receipt.json)
