@@ -1,0 +1,84 @@
+{
+  "scope": "固定 CANN 9.2.1 ARM64 A3 镜像，单个 Ascend 910C 逻辑设备，DeepInfer packed Prefill 的合成 BF16 kernel 对照。",
+  "failed_runtime": {
+    "id": "deepinfer-packed-service.source-overlay.hYiaq6",
+    "container_started": true,
+    "exit_code": 76,
+    "stage": "ModelRunner.profile_run → execute_main_model → packed Prefill",
+    "error": "full.nonzero() raised RuntimeError: called a synchronizing NPU operation"
+  },
+  "fix": "固定页形状内用设备端前缀计数压紧有效槽，并将实际非空长度传给 native MLA。空页参与静态布局并在归一化前屏蔽，空行 LSE 保留 stock 的正无穷。未关闭同步保护。",
+  "evidence": {
+    "probe_exit": 0,
+    "physical_card": 3,
+    "log_sha256": "9f50c7003ca38fa12f5140b71792b20ae24c91bff97700d6e390cc05f970a139",
+    "measured": [
+      {
+        "case": "complete",
+        "rows": 2048,
+        "sink": true,
+        "strict_sync_guard": "passed",
+        "bf16_max_abs": 0.00048828125,
+        "lse_max_abs": 9.5367431640625e-7,
+        "empty_lse_sign_preserved": true,
+        "repeat_bitwise_equal": true,
+        "stock": {
+          "median_ms": 80.6401596069336,
+          "peak_extra_bytes": 475138560
+        },
+        "packed": {
+          "median_ms": 29.65758991241455,
+          "peak_extra_bytes": 366261248
+        }
+      },
+      {
+        "case": "mixed",
+        "rows": 512,
+        "sink": true,
+        "strict_sync_guard": "passed",
+        "bf16_max_abs": 0.00048828125,
+        "lse_max_abs": 9.5367431640625e-7,
+        "empty_lse_sign_preserved": true,
+        "repeat_bitwise_equal": true,
+        "stock": {
+          "median_ms": 74.84319305419922,
+          "peak_extra_bytes": 122030592
+        },
+        "packed": {
+          "median_ms": 9.163410186767578,
+          "peak_extra_bytes": 265204736
+        }
+      },
+      {
+        "case": "mixed",
+        "rows": 512,
+        "sink": false,
+        "strict_sync_guard": "passed",
+        "bf16_max_abs": 0.00048828125,
+        "lse_max_abs": 9.5367431640625e-7,
+        "empty_lse_sign_preserved": true,
+        "repeat_bitwise_equal": true,
+        "stock": {
+          "median_ms": 75.19762802124023,
+          "peak_extra_bytes": 122030592
+        },
+        "packed": {
+          "median_ms": 9.113580226898193,
+          "peak_extra_bytes": 265204736
+        }
+      }
+    ],
+    "source_sha256": {
+      "attention_backend.py": "ce46d7e7819fbf620716167adde5c9224e01277899d03f1f60dc880879d08d4b",
+      "attention_prefill_packed.py": "d1e41aac53d3bd9e63010b151022b8728e0db0b3ba58f962a478d013c6254d51",
+      "probe_deepinfer_packed_device_mask.py": "7bf4cb004f2ca71f308c7e39b562c99adb6164ea5dde9f0467cd495f3d27a83a"
+    }
+  },
+  "numerical_and_perf_scope": "每个形状先在 NPU 同步保护开启时执行并核对输出，然后独立计时。混合形状额外峰值字节有增加，服务端端到端耗时、显存及内容质量待测。",
+  "primary_runtime": {
+    "isolated_readonly_source_mounted": true,
+    "original_pinned_image_cpu_preflight_exit": 0,
+    "current_waiter_verified_alive": true,
+    "model_serving_result_available": false
+  }
+}

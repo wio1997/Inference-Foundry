@@ -836,3 +836,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### xLLM CANN 9.3 冷 32K 正式成绩
 
 单机 C16 的 32 条各完成 1024 token，冷前缀、冻结数据、编译稳态与设备归属均通过。正式 8.9799 TPS，平均 TTFT 326.20 秒，平均 TPOT 1425.3 ms/token。独立 SQLite 重算确认客户端墙时 3649.04 秒，其中 2570.71 秒同时存在等待首 token 和流式输出。最长全局停顿 164.38 秒，反事实删除后约 9.40 TPS。原作业进入 64K 预热。同机备机的独立分页候选完成清单和加载检查，1787 项资产中仅 attention 文件变化。 [正式回执与独立复算](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-formal-32k-qualified.json)
+
+### DeepInfer packed 使用设备端掩码通过同步保护
+
+修复挂载后的首次启动，在真实 model profile 的 packed Prefill 调用处因 `nonzero` 触发 NPU 同步保护，质量入口退出 76。新候选用设备端前缀计数整理固定页并传递有效长度，空页在合并时屏蔽。固定 ARM64 镜像的单卡测试保留同步保护，完整和混合 3 种用例均等值通过。2048 行算子中位从 80.64 降到 29.66 ms，BF16 最大绝对差 0.000488281。512 行混合用例增加额外显存峰值，后续整机确认容量和实际性能。新私有运行包复验通过并进入等待。 [验证回执](deepinfer-packed-service/packed-prefill-device-mask-validated.json) · [增量补丁](deepinfer-packed-service/packed-prefill-device-mask.patch) · [单卡探针](probe_deepinfer_packed_device_mask.py)
