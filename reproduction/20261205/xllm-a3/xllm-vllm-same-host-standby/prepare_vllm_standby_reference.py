@@ -60,10 +60,11 @@ def prepare(runtime, data_source, model, pool, legacy, engine="vllm"):
         original = (data_source / name).resolve(strict=True)
         assert sha(original) == row["sha256"], name
         destination = runtime / "datasets" / name
-        try:
-            os.link(original, destination)
-        except OSError:
-            shutil.copyfile(original, destination)
+        if not destination.exists():
+            try:
+                os.link(original, destination)
+            except OSError:
+                shutil.copyfile(original, destination)
         assert sha(destination) == row["sha256"], name
         profile_file = runtime / "configs" / f"aisbench_{engine}_{profile}.py"
         compile(profile_file.read_bytes(), profile_file.name, "exec")

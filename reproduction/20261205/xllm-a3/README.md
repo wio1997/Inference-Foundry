@@ -778,3 +778,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### DSpark 混部回退候选恢复 ACL 构建基线
 
 旧回退包同样链接到了上游基础树。新候选使用已通过实际短生成的 ACL 构建树重编 DSpark 的隐藏态处理及 Worker 文件，继承主队列的 Prefill 调度归档。ARM64 CPU 夹具确认跨组 Prefill 时的两份隐藏态及 cache 顺序，覆盖空组、普通验算和草稿输出。链接后核验实际 ELF、回退符号和四提案标记。设备路径和端到端收益待测。主队列若再次出现缺少 `selected_embeddings`，可按相同口径复测此候选。 [重链入口](xllm-colocated-dp-budget/dspark-dp-fallback/run-dspark-fallback-on-acl.sh) · [结果回执](xllm-colocated-dp-budget/dspark-dp-fallback/xllm-v41-dspark-fallback-on-acl.json)
+
+### xLLM 主机补齐四框架同机对照
+
+主机复用四个固定 ARM64 镜像和 vLLM 的冻结输入。SGLang 原版、双供体两臂各核对 305 项资产、8 份数据和 8 条干运行命令。DeepInfer 核对原生扩展和 FlashMLA 的 CPU 加载。两者与现有 vLLM 跟随使用同一模型及两套设备锁。SGLang 首次预检拒绝了有效的同名模型路径，改为核对容器挂载目标及实际路径后通过。原版对照跟随现有 xLLM、vLLM 队列，本轮只完成预检与入队。 [主机回执](matched-four-framework-standby-preflight/matched-four-framework-primary-preflight.json) · [参考队列入口](matched-four-framework-standby-preflight/queue_matched_primary_follow.sh)

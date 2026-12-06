@@ -35,21 +35,24 @@ def rewrite(runtime, model, arm):
     original = {parts[1]: Path(parts[0]) for v in static if (parts := v.split(":"))}
     old_runtime, old_model = original["/task"], original["/model"]
     translated = []
+    translated_mounts = {}
     for index, value in enumerate(args):
         previous = args[index - 1] if index else None
         if previous == "--name":
             value = f"task18-sglang-standby-{arm}-preflight"
         elif previous == "-v":
-            source, tail = value.split(":", 1)
+            source, destination, *options = value.split(":")
             path = Path(source)
             if path == old_runtime or old_runtime in path.parents:
                 path = runtime / path.relative_to(old_runtime)
             elif path == old_model or old_model in path.parents:
                 path = model / path.relative_to(old_model)
             assert path.exists(), path.name
-            value = f"{path}:{tail}"
+            translated_mounts[destination] = path
+            value = ":".join((str(path), destination, *options))
         translated.append(value)
-    assert all(str(old_runtime) not in item and str(old_model) not in item for item in translated)
+    assert translated_mounts["/task"] == runtime
+    assert translated_mounts["/model"] == model
     command = shlex.split(translated[-1].split("exec python3 -m sglang.launch_server", 1)[1])
     for flag, want in (("--tp-size", "16"), ("--dp-size", "4"), ("--ep-size", "16"),
                        ("--max-running-requests", "16"), ("--context-length", "270336"),
