@@ -538,3 +538,7 @@ SGLang 后续针对 256K 最后一段的真实 QLI 候选采样，统计每个 C
 ### xLLM 复用候选时只计算选中的索引评分
 
 保留候选源和因果边界，消费者按原始块号排序，再只计算这些块的 QK 得分。4096 key 的 ARM64 对照与有界稠密的有效 TopK 集合逐值相等，覆盖空行及并列分数。两次单卡队列在设备门禁等待期内未取得设备。当前可选入口保持关闭，NPU 结果待验。[补丁](xllm-csa2-selected-indexer.patch) · [回执](xllm-selected-indexer-cpu-and-device-queue.json) · [CPU 对照](probe_xllm_csa2_selected_indexer_cpu.py) · [NPU 对照](probe_xllm_csa2_selected_indexer.py)
+
+### DeepInfer 质量对照按 1017 官方 Chat 编码重测
+
+原始补全文本方式下，原版在 16 条已知答案上为 0/16，这组结果无法区分头分块的影响。重测使用官方单轮 Chat 编码，两臂使用相同的短阳性对照和 16 条长检索输入，生成上限为 64。实际 tokenizer 再次核对每条长输入为 32768 token，位置、前缀及角色标记均符合构造。重跑已排在 SGLang QLI 诊断之后，未取得新质量结论。[官方编码](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/blob/main/encoding/README.md) · [重测证据](deepinfer-head32-quality-chat-retest-queue.json) · [探针](probe_deepinfer_head32_quality.py)
