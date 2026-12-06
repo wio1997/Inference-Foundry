@@ -1,0 +1,37 @@
+{
+  "scope": "xLLM single-node cold 32K C16 warmup on 16 Ascend 910C ranks, frozen 1017 W8A8 and ACL four proposals.",
+  "candidate_before_failure": {
+    "gate_rows_per_tile": 512,
+    "kv_budget_bytes": 6308233216,
+    "tested_dp_gather_windows": true,
+    "warmup_command_observed": true,
+    "trial_exit": 1,
+    "qualifying_32k_score": null,
+    "failure": {
+      "allocation_mib": 42.0,
+      "operation": "deepseek_v41_engram.py:_apply_gate",
+      "ranks": [
+        {
+          "rank": 8,
+          "line": 738,
+          "reported_free_mib": 132.04
+        },
+        {
+          "rank": 10,
+          "line": 739,
+          "reported_free_mib": 113.46
+        }
+      ]
+    },
+    "engram_source_sha256": "23edb7fde6f6f5e7afa18b329b3b6549bf2b6366bd8aa6ab86879a6d61fe635c"
+  },
+  "prepared_successor": {
+    "gate_rows_per_tile": 256,
+    "operation": "same row-local FP32 gate and unchanged staged projection",
+    "frozen_dataset_manifest_rows": 8,
+    "local_acl_benchmark_enabled": true,
+    "actual_trial_run_created": true,
+    "qualifying_32k_score": null,
+    "work_space_expectation": "Half the row-linear gate allocation at the same hidden width. Cache, projection and other concurrent allocations are unchanged."
+  }
+}

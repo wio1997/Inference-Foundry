@@ -588,3 +588,5 @@ xLLM 首个窗口版通过了真实页容量，但固定镜像的 `AttentionMeta
 窗口版本修复运行时可选字段后，910C 真实容量及短生成通过，16 个 rank 都完成目标图重放，五轮验证提出 20 个 token。该轮启动器未收到正式 ACL 压测开关。以同一源码、引擎和经过校验的八份数据重新启动，已取得正式入口的冷 32K 预热命令，仍待第一组正式指标。[运行回执](xllm-v41-windowed-dp-moe-formal-rearm.json)
 
 DeepInfer 原生 BF16 显式索引在 512 行、16384 key 的固定合成样本上重试了物理页顺序与批切分，18 个采样行的最大误差约 0.000346。该次复验未复现旧误差，原反例继续保留，实际服务保持原算子。[设备回执](deepinfer-prefill-native-layout-device.json) · [对照探针](probe_deepinfer_prefill_native_layout.py)
+
+正式 32K 冷态预热的窗口收集修正版进入 Engram 门控，rank 8 和 10 均在申请 42 MiB 时失败，退出 1。下一轮沿用同一模型、KV 上限和正式数据，将既有 Engram 门控分块 512→256 行，实机运行目录已创建。[失败与接续回执](xllm-v41-engram-gate-256-formal-queue.json)
