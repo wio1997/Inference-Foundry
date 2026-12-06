@@ -790,3 +790,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### 旧 xLLM 三档最长出帧停顿复算
 
 从合格的 32K、64K 和 128K SQLite 逐请求时间戳复算最长全局无帧间隔，分别为 44.37、76.68 和 105.94 秒。保持其他区间不变时，删除这一个间隔后 32K 和 64K 仍分别比 vLLM 参考多用 150.48 和 120.56 秒。128K 追平参考需压缩 46.84 秒，短于观察到的停顿。该计算用于判断哪一档优先检查同步调度，当前 CANN 9.3 实测仍待整机。 [复算脚本](analyze_xllm_longest_stream_gap.py) · [原件摘要与结果](xllm-pr2844-longest-stream-gap.json)
+
+### 重链后的 xLLM 候选完成 16-rank 真机短生成
+
+完整单机租约下启动 CANN 9.3 正式候选 `9a2913e8…`。11-token 请求真实生成 16 token，所有 16 个 rank 都回放目标 ACLGraph。8 轮验证实际提出 32 个草稿 token，接受 9 个。每个 DP 组的预填预算为 8192 token。冷 32K 预热实测进入并发 16，采样点前缀命中为 0。此回执覆盖短生成与预热起步。 [真机短生成回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-acl-correct-base-live-smoke.json)
