@@ -36,6 +36,19 @@ CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN
 
 07:26 正式计分节点的新版 xLLM 四提案启动已退出。启动器生成 16 份 rank 命令，其中 12 份日志记录相同的分组 KV 投机校验失败。该轮未进入 AISBench。 [正式节点启动回执](xllm-a3-current-real-launch-receipt.json)
 
+### SGLang 双供体融合正式结果
+
+同一 910C 主计分节点、冻结输入、C16、1024 输出，每档预热 16 条并计分 32 条。原配方与融合运行的 192 条客户端时钟均已从实际请求和 SQLite 结果复核。融合版启用 xLLM 独立流 Engram 查表和 DeepInfer FuseEP 路由缓冲区复用。下表显示原配方与融合版的单批次差异。 [融合验收回执](sglang-two-donor-fusion-4tier-audited-receipt.json) · [全指标与区间复算](sglang-two-donor-fusion-4tier-comparison.json)
+
+| 输入 | 原配方 → 融合 TPS | TPS 变化 | 平均 TTFT（ms） | 平均 TPOT（ms/token） |
+| ---: | ---: | ---: | ---: | ---: |
+| 32K | 346.55 → 360.60 | +4.05% | 6954.8 → 7979.2 | 33.4 → 31.2 |
+| 64K | 257.36 → 274.77 | +6.77% | 15215.2 → 15350.4 | 39.9 → 39.6 |
+| 128K | 164.61 → 177.63 | +7.91% | 27269.0 → 26035.3 | 62.7 → 57.6 |
+| 256K | 101.50 → 93.31 | −8.06% | 55316.5 → 55618.7 | 94.5 → 106.9 |
+
+256K 整批增加 28.31 秒。等待首 token 与流式输出重叠的客户端区间增加 40.35 秒，只有流式输出的区间缩短 12.62 秒。256K P99 TPOT 从 166.4 增至 243.4 ms/token。融合版保留为待消融候选，当前无法归因到某一项改动。正式三框架分母待另外两套同口径成绩。 [时间分区复算入口](compare_sglang_fusion_receipts.py)
+
 DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
 
 DeepInfer 的 [PR #285](https://github.com/deepseek-ai/DeepInfer/pull/285) 已在 910C 报告主模型图、草稿图和推测解码验证，公开数据覆盖 W4A8、CP16、DP1 和两条长上下文请求。固定源码还有 ModelSlim W8A8 读取与 MoE 路径，任务权重的三个草稿层、置信度头和 Markov 权重均在索引中。本任务已经用 CANN 9.2.0 ARM64 镜像编译并导入该分支宿主扩展，三个关键依赖补丁通过固定版本的适用性检查。设备运行仍需与已记录环境配套的 CANN 9.2.1、MC2 Python 和 packed SMLA/QLI 扩展，以及 W8A8 整模校验。DP 分配、EOS 控制和流式计时需在计分前核对。[910C 图与 W8A8 适配回执](deepinfer-pr285-a3-compatibility.json)
