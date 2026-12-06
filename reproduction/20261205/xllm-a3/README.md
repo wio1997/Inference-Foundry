@@ -770,3 +770,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### xLLM 四提案候选启动退出
 
 复核 Quay 的 A3 ARM64 开发标签和镜像配置，固定底座仍为 CANN 9.3.0。DP Prefill 延迟候选在 910C 主机上启动后，实际二进制与收包摘要一致，16 个 rank 都在选项校验拒绝 `--num_speculative_tokens=4`。当前引擎的 V4.1 grouped-KV 路径要求零提案，服务未进入预热，无法据此判断 Prefill 调度修复或四档性能。 [镜像与启动回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-four-proposal-startup-rejection.json)
+
+### 从实机验证过的 ACL 构建树恢复四提案候选
+
+之前跑过四提案短生成的引擎从 ACL 候选树读取缓存。后续重链漏掉该目录的只读挂载，链接到上游基础树的 `libcommon.a`，将零提案限制带回发布包，另一个混部回退候选也受影响。修复后读取原 ACL 构建树，只替换已验证的 Prefill 策略对象，保留 DP 预算对象与四提案支持库。ARM64 重链、ELF 检查及帮助入口均通过。实际 16 rank 启动及四档成绩仍须实机确认。 [重链回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-acl-correct-base-relink.json) · [隔离启动脚本](xllm-colocated-dp-budget/dp-prefill-deferral/run-acl-relink.sh) · [重链代码](xllm-colocated-dp-budget/dp-prefill-deferral/relink_acl_scheduler_candidate.py)
