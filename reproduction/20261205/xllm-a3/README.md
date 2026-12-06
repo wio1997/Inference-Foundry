@@ -714,3 +714,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 在固定的 SGLang CANN 9.2.0 单卡组件容器中，对照同一 INT8 构造输入解量化后的 xLLM 评分与原生 QLI。8192 行、32768 键的生成模式计算为 14.23 ms，PyTorch 参考为 283.44 ms。1651 行词元索引集合和 2615 行候选块集合不同。按参考分数检查，分别有 1649 行和 2614 行低于参考截断分数，词元最大差为 0.00178。原生端保持了当前夹具的因果边界和目标数量。
 
 把词元候选扩大至 1024 后覆盖该夹具的参考 Top512。已核对原生候选块上限为 2048，扩大到 2560 被内核拒绝。词元候选按 FP32 重新评分和稳定排序后全部匹配，但独立对照中 PyTorch 取键再评分为 254.01 ms，拆开昇腾点积和头归约后为 229.45 ms，参考词元选取为 142.93 ms。保留单内核发生向量缓冲区对齐失败的记录。模型服务仍沿用原选择。 [设备回执](xllm-native-qli-cutoff/xllm-v41-native-qli-cutoff-and-rerank.json) · [对照探针](xllm-native-qli-cutoff/probe_qli_mode1_exact_inputs.py) · [候选精排](xllm-native-qli-cutoff/xllm_indexer_shortlist_rescore.py)
+
+### 单机 xLLM 的 DP Prefill 预算
+
+双分配修复版的冷 32K/C16 预热运行了 799.35 秒，随后 rank 8 在 attention 的 `hc_post` 申请 642 MiB 时退出，原 SQLite 完成记录为 0。原启动为 DP4、EP16、全局 16 序列和 32768 token，每次 Prefill 切片 8192 token。现有按 DP 组记账的预算在独立 Prefill 角色生效。
+
+独立候选通过可选环境开关在混部启用同一预算规则。当前配置计算出每组每轮最多 8192 个 Prefill token，保留原全局上限。续片和新到 Prefill 走同一记账入口。实际 ARM64 容器已完成调度对象重编译、隔离引擎链接和 CPU 帮助入口验证。主机与备机已验证新引擎摘要，主机接续原四档。实际运行时预算日志、内存和正式吞吐待后续回执。 [失败与构建记录](xllm-colocated-dp-budget/xllm-v41-colocated-dp-budget-recovery.json) · [调度补丁](xllm-colocated-dp-budget/continuous-scheduler.patch) · [隔离构建](xllm-colocated-dp-budget/build_xllm_colocated_dp_offline.sh) · [编译链接入口](xllm-colocated-dp-budget/build_xllm_scheduler_overlay.py)

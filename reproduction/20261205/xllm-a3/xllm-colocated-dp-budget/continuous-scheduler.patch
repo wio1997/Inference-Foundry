@@ -1,0 +1,46 @@
+--- a/xllm/core/scheduler/continuous_scheduler.cpp
++++ b/xllm/core/scheduler/continuous_scheduler.cpp
+@@ -23,6 +23,7 @@
+ #include <algorithm>
+ #include <chrono>
+ #include <cstdint>
++#include <cstdlib>
+ #include <iterator>
+ #include <limits>
+ #include <memory>
+@@ -381,18 +382,31 @@
+   budget.remaining_seq_budget = std::max(options_.max_seqs_per_batch(), 1);
+   budget.latency_budget = options_.max_global_tpot_ms();
+   budget.num_preempted_requests = 0;
+-  if (options_.enable_dp_fair_token_budget() && options_.dp_size() > 1 &&
++  static const bool enable_colocated_prefill_budget = [] {
++    const char* flag = std::getenv("XLLM_COLOCATED_DP_PREFILL_BUDGET");
++    return flag != nullptr && flag[0] == '1' && flag[1] == '\0';
++  }();
++  const bool disaggregated_prefill =
+       options_.instance_role().has_value() &&
+-      options_.instance_role().value() == InstanceRole::PREFILL) {
++      options_.instance_role().value() == InstanceRole::PREFILL;
++  const bool colocated_prefill =
++      enable_colocated_prefill_budget && !options_.enable_disagg_pd();
++  if (options_.enable_dp_fair_token_budget() && options_.dp_size() > 1 &&
++      (disaggregated_prefill || colocated_prefill)) {
+     const int32_t dp_size = options_.dp_size();
+-    int64_t per_group_cap = prefill_policy_.per_dp_group(
+-        options_.dp_size(), options_.instance_role().value());
++    int64_t per_group_cap =
++        prefill_policy_.per_dp_group(dp_size, InstanceRole::PREFILL);
+     per_group_cap =
+         std::min(std::max<int64_t>(1, per_group_cap),
+                  static_cast<int64_t>(budget.remaining_token_budget));
+     budget.dp_group_token_caps.assign(static_cast<size_t>(dp_size),
+                                       static_cast<size_t>(per_group_cap));
+     budget.dp_group_token_used.assign(static_cast<size_t>(dp_size), 0);
++    if (colocated_prefill && !disaggregated_prefill) {
++      LOG_FIRST_N(INFO, 1)
++          << "Colocated prefill DP token budget enabled, tokens_per_group="
++          << per_group_cap;
++    }
+   }
+ 
+   // Strategy-driven scheduling
