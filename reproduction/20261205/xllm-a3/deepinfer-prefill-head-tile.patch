@@ -1,0 +1,76 @@
+--- a/deepinfer/ascend_910c/ops/attention_prefill.py
++++ b/deepinfer/ascend_910c/ops/attention_prefill.py
+@@ -19,18 +19,19 @@
+ def _prefill_qk(Q, KV, IDX, LENGTH, SCORES,
+                 H: tl.constexpr, D: tl.constexpr, SK, TOPK: tl.constexpr, N,
+                 Q0: tl.constexpr, Q1: tl.constexpr, K0: tl.constexpr, I0: tl.constexpr,
+-                SCALE: tl.constexpr, HAS_LENGTH: tl.constexpr, HAS_KV: tl.constexpr):
+-    head_tiles = tl.cdiv(H, 16)
++                SCALE: tl.constexpr, HAS_LENGTH: tl.constexpr, HAS_KV: tl.constexpr,
++                HEAD_TILE: tl.constexpr):
++    head_tiles = tl.cdiv(H, HEAD_TILE)
+     key_tiles = tl.cdiv(TOPK, 64)
+     for task in range(tl.program_id(0), N * head_tiles * key_tiles, tl.num_programs(0)):
+         row = task // (head_tiles * key_tiles)
+-        head = (task // key_tiles % head_tiles) * 16 + tl.arange(0, 16)
++        head = (task // key_tiles % head_tiles) * HEAD_TILE + tl.arange(0, HEAD_TILE)
+         lane = (task % key_tiles) * 64 + tl.arange(0, 64)
+         dim = tl.arange(0, 128)
+         length = tl.load(LENGTH + row) if HAS_LENGTH else TOPK
+         index = tl.load(IDX + row * I0 + lane, lane < TOPK, other=-1)
+         valid = (lane < TOPK) & (lane < length) & (index >= 0) & (index < SK)
+-        scores = tl.full((16, 64), 0., tl.float32)
++        scores = tl.full((HEAD_TILE, 64), 0., tl.float32)
+         if HAS_KV:
+             # Ascend discrete-gather lowering can apply a load mask after the GM
+             # access. Form only in-range addresses before loading, then zero the
+@@ -75,17 +76,17 @@
+ @triton.jit(do_not_specialize=["SK", "N"])
+ def _prefill_pv(KV, IDX, LENGTH, SCORES, OUT, H: tl.constexpr,
+                 D: tl.constexpr, SK, TOPK: tl.constexpr, N, K0: tl.constexpr, I0: tl.constexpr,
+-                HAS_LENGTH: tl.constexpr, HAS_KV: tl.constexpr):
+-    head_tiles = tl.cdiv(H, 16)
++                HAS_LENGTH: tl.constexpr, HAS_KV: tl.constexpr, HEAD_TILE: tl.constexpr):
++    head_tiles = tl.cdiv(H, HEAD_TILE)
+     fragments = tl.cdiv(D, 128)
+     for task in range(tl.program_id(0), N * head_tiles * fragments, tl.num_programs(0)):
+         row = task // (head_tiles * fragments)
+-        head = (task // fragments % head_tiles) * 16 + tl.arange(0, 16)
++        head = (task // fragments % head_tiles) * HEAD_TILE + tl.arange(0, HEAD_TILE)
+         fragment = task % fragments
+         column = fragment * 128 + tl.arange(0, 128)
+         lane = tl.arange(0, 64)
+         length = tl.load(LENGTH + row) if HAS_LENGTH else TOPK
+-        accumulator = tl.full((16, 128), 0., tl.float32)
++        accumulator = tl.full((HEAD_TILE, 128), 0., tl.float32)
+         for block in range(tl.cdiv(TOPK, 64)):
+             position = block * 64 + lane
+             index = tl.load(IDX + row * I0 + position, position < TOPK, other=-1)
+@@ -112,7 +113,8 @@
+     lse = torch.empty_like(maxlog)
+     if sq:
+         cores = device_cube_cores(q.device)
+-        head_tiles = triton.cdiv(heads, 16)
++        head_tile = 32 if heads >= 32 else 16
++        head_tiles = triton.cdiv(heads, head_tile)
+         scores = torch.empty((sq, heads, topk), dtype=torch.float32, device=q.device)
+         length = topk_length if topk_length is not None else indices
+         sink = attn_sink if attn_sink is not None else q
+@@ -120,7 +122,7 @@
+             _prefill_qk[(min(cores, sq * head_tiles * triton.cdiv(topk, 64)),)](
+                 q, kv, indices, length, scores, heads, dim, kv.shape[0], topk, sq,
+                 q.stride(0), q.stride(1), kv.stride(0), indices.stride(0), sm_scale, topk_length is not None,
+-                kv.shape[0] > 0,
++                kv.shape[0] > 0, head_tile,
+             )
+             _prefill_normalize[(min(cores, sq * heads),)](
+                 scores, sink, maxlog, lse, heads, topk, sq,
+@@ -128,7 +130,7 @@
+             )
+             _prefill_pv[(min(cores, sq * head_tiles * triton.cdiv(dim, 128)),)](
+                 kv, indices, length, scores, out, heads, dim, kv.shape[0],
+-                topk, sq, kv.stride(0), indices.stride(0), topk_length is not None, kv.shape[0] > 0,
++                topk, sq, kv.stride(0), indices.stride(0), topk_length is not None, kv.shape[0] > 0, head_tile,
+             )
+         else:
+             out.zero_()

@@ -123,6 +123,7 @@ def main():
     parser.add_argument("--timing", action="store_true")
     parser.add_argument("--singleton-requests", action="store_true")
     parser.add_argument("--sorted-unique", action="store_true")
+    parser.add_argument("--long-keys", action="store_true")
     args = parser.parse_args()
     import torch_npu
 
@@ -202,8 +203,8 @@ def main():
               "correctness": cases}
     if args.timing:
         measurements = []
-        for rows in (512, 2048):
-            values = case(rows, 64, 640, 16384, False, device, 41, sorted_unique=args.sorted_unique)
+        for rows, key_rows in ((512, 16384), (2048, 65536 if args.long_keys else 16384)):
+            values = case(rows, 64, 640, key_rows, False, device, 41, sorted_unique=args.sorted_unique)
             new, _ = native_prefill(*values)
             reference, _ = triton(*values)
             error_by_row = (new.float() - reference.float()).abs().flatten(1).amax(dim=-1)
@@ -216,8 +217,11 @@ def main():
                 "triton_max_abs_error": (reference.index_select(0, worst).cpu().float() - expected).abs().max().item(),
             }), flush=True)
             torch.testing.assert_close(new, reference, atol=0.002, rtol=0.015)
+            for _ in range(3):
+                repeated, _ = native_prefill(*values)
+                torch.testing.assert_close(repeated, new, atol=0, rtol=0)
             measurements.append({
-                "rows": rows, "heads": 64, "key_rows": 16384, "topk": 640,
+                "rows": rows, "heads": 64, "key_rows": key_rows, "topk": 640,
                 "native": timing(native_prefill, values, 3),
                 "current": timing(triton, values, 3),
             })

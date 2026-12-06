@@ -1,0 +1,45 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -120,6 +120,28 @@
+     return score.sum(dim=1)
+ 
+ 
++def _stable_topk_indices(scores: torch.Tensor, topk: int) -> torch.Tensor:
++    """Select score/index order without sorting every column of a finite score tile."""
++    # Match the reference path for unexpected NaNs before doing threshold
++    # selection. This path is eager-only and can read the status on the host.
++    if torch.isnan(scores).any().item():
++        return torch.argsort(scores, dim=-1, descending=True, stable=True)[..., :topk].sort(dim=-1).values
++    width = scores.size(-1)
++    top_scores, candidates = torch.topk(scores, topk, dim=-1, sorted=False)
++    threshold = top_scores.amin(dim=-1, keepdim=True)
++    strictly_higher = top_scores > threshold
++    selected = torch.where(strictly_higher, candidates.to(torch.int32), width)
++    # When scores tie at the cut, the reference stable sort takes the lower
++    # original indices first, including ties among masked negative infinities.
++    column = torch.arange(width, dtype=torch.int32, device=scores.device)
++    tied = torch.where(scores == threshold, column, width)
++    first_ties = torch.topk(tied, topk, dim=-1, largest=False, sorted=True).values
++    required = topk - strictly_higher.sum(dim=-1, keepdim=True)
++    take = torch.arange(topk, device=scores.device) < required
++    selected_ties = torch.where(take, first_ties, width)
++    return torch.cat((selected, selected_ties), dim=-1).sort(dim=-1).values[..., :topk].long()
++
++
+ def _select_candidate_blocks(
+     score: torch.Tensor,
+     compress_lens: torch.Tensor,
+@@ -618,8 +640,11 @@
+                         )
+                     score.masked_fill_(~pool[tile_start:tile_end], float("-inf"))
+                 topk = min(self.index_topk, score.size(-1))
+-                order = torch.argsort(score, dim=-1, descending=True, stable=True)
+-                idxs = order[..., :topk].sort(dim=-1).values
++                if not dsa.is_acl_graph and capacity >= _MIN_SELECTED_KEY_ROWS:
++                    idxs = _stable_topk_indices(score, topk)
++                else:
++                    order = torch.argsort(score, dim=-1, descending=True, stable=True)
++                    idxs = order[..., :topk].sort(dim=-1).values
+                 finite = torch.isfinite(score.gather(-1, idxs))
+                 row_tiles.append(torch.where(finite, idxs + offset, -1).to(torch.int32))
+             if pool_tiles and candidates_per_seq is not None:

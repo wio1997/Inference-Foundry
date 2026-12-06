@@ -13,7 +13,7 @@ ablation=${6:?Choose the donor ablation}
 prior=${7:?Current same-node campaign terminal file is required}
 [[ "$source_runtime" == "$root/sglang-fusion-inputs/two-donor-runtime."* ]]
 [[ "$prior" == log/*.exit && -f "$benchmark_lock" ]]
-[[ "$ablation" == engram-off || "$ablation" == fuseep-off ]]
+[[ "$ablation" == engram-off || "$ablation" == fuseep-off || "$ablation" == mixed-chunk ]]
 phase="log/sglang-256k-$ablation"
 exec {queue_fd}>"$phase.lock"
 flock -n "$queue_fd"

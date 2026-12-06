@@ -10,7 +10,7 @@ numeric_summary=${4:-}
 ablation=${TASK18_SGLANG_DONOR_ABLATION:-}
 case "$ablation" in
   '') profile_args=() ;;
-  engram-off|fuseep-off)
+  engram-off|fuseep-off|mixed-chunk)
     [[ -n "$benchmark_lock" ]]
     profile_args=(--profiles 262144)
     ;;
@@ -69,12 +69,17 @@ argv = json.loads(Path(source).read_text())
 assert argv[:2] == ['docker', 'run'] and argv[argv.index('--entrypoint')+2] == image
 assert 'SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH=1' in argv and 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE=1' in argv
 if ablation:
-    flag = {
-        'engram-off': 'SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH',
-        'fuseep-off': 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE',
-    }[ablation]
-    position, = (i for i, value in enumerate(argv) if value == flag + '=1' and argv[i - 1] == '-e')
-    argv[position] = flag + '=0'
+    if ablation == 'mixed-chunk':
+        command = argv[-1]
+        assert 'sglang.launch_server ' in command and '--enable-mixed-chunk' not in command
+        argv[-1] = command + ' --enable-mixed-chunk'
+    else:
+        flag = {
+            'engram-off': 'SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH',
+            'fuseep-off': 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE',
+        }[ablation]
+        position, = (i for i, value in enumerate(argv) if value == flag + '=1' and argv[i - 1] == '-e')
+        argv[position] = flag + '=0'
     Path(launch).with_name('donor-ablation.txt').write_text(ablation + '\n')
 argv[argv.index('--name')+1] = name
 argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']
@@ -101,6 +106,9 @@ until curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:18167/v1/models > "$
 done
 mv -- "$out/models.json.next" "$out/models.json"
 mv -- "$out/health.txt.next" "$out/health.txt"
+if [[ "$ablation" == mixed-chunk ]]; then
+  curl -fsS --noproxy '*' --max-time 15 http://127.0.0.1:18167/server_info >"$out/mixed-chunk-server-info.json"
+fi
 python3 "$recipe/check_ready.py" --engine sglang --container "$name" > "$out/ready.json"
 python3 "$root/probe_sglang_fusion_prefill.py" "$out/models.json" "$out/prefill-smoke.json"
 if [[ -n "$benchmark_lock" ]]; then

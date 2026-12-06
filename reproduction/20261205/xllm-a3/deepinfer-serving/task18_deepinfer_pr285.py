@@ -158,7 +158,10 @@ def worker(dp_size, engine_rank, args):
             service = CompletionService(tokenizer, args.model_id, vocab_size=engine.model_config.get_vocab_size(),
                                         max_length=engine.model_config.max_model_len, max_pending=32,
                                         eos_token_ids=(engine.eos_id,))
-            server = make_http_server(service, "127.0.0.1", args.port, request_timeout=1200, max_body_bytes=8 << 20)
+            server = make_http_server(
+                service, "127.0.0.1", args.port,
+                request_timeout=args.request_timeout, max_body_bytes=8 << 20,
+            )
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             for sig in (signal.SIGINT, signal.SIGTERM):
@@ -181,6 +184,8 @@ def main():
     parser.add_argument("--model", required=True)
     parser.add_argument("--model-id", default="Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8")
     parser.add_argument("--port", type=int, default=18538)
+    parser.add_argument("--request-timeout", type=int, default=1200,
+                        help="Maximum time to serve a request after it enters the queue")
     parser.add_argument("--ep", type=int, default=16)
     parser.add_argument("--cp", type=int, default=4)
     parser.add_argument("--max-num-seqs", type=int, default=4)
@@ -191,6 +196,8 @@ def main():
     args = parser.parse_args()
     if args.cp < 1 or args.ep < args.cp or args.ep % args.cp:
         parser.error("EP must be a positive multiple of CP")
+    if args.request_timeout <= 0:
+        parser.error("Request timeout must be positive")
 
     from examples._launch import launch_dp
 

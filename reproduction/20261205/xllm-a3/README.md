@@ -91,7 +91,21 @@ DeepInfer 256K 的 16 条预热通过。正式客户端到达 1200 秒时限并�
 
 历史分支 `deepinfer-dsv41-910c` 确认 10 月 30 日同机两轮 DeepInfer 为 608.90、605.91 token/s，分别比当时 vLLM 高 31.6%、15.4%。历史测试为 32K、C8、DP2×TP8、约 90% KV 命中。当前 C16 冷前缀的 DeepInfer 32K 编译稳态补测完成 32/32，输出 68.1311 token/s，平均及 P99 TTFT 64.1818、125.5922 秒，平均及 P99 TPOT 162.5、287.7 ms/token。同档 vLLM 冷前缀实测为 369.0704 token/s。 [历史来源与当前冷测差距](deepinfer-historical-win-current-cold-gap.json) · [32K 稳态回执](deepinfer-pr285-formal-32k-qualified.json)
 
-当前 DeepInfer A3 Prefill 使用拆分的 Triton QK/PV。将历史分页 BF16 SparseFlashMla 绑定应用于当前显式索引，在 512 行的独立 FP32 抽查发现显著输出偏差。BF16 概率高低位双点积通过数值检查，512 和 2048 行耗时均增加。只归一化一次的 Triton 候选复用原 score 缓冲并保留 FP32 PV，在单卡 512 和 2048 行减少约 38.7% 和 36.5% 的算子耗时。冻结 32K C16 的端到端对照已排队。 [原生核拒绝证据](deepinfer-pr285-native-prefill-device-rejection.json) · [双点积设备对照](deepinfer-pr285-prefill-pv-hilo-device.json) · [单次归一化设备回执](deepinfer-pr285-prefill-pv-normalize-once-device.json) · [单次归一化补丁](deepinfer-prefill-pv-normalize-once.patch) · [冷测队列](queue_deepinfer_prefill_candidate.sh)
+当前 DeepInfer A3 Prefill 使用拆分的 Triton QK/PV。将历史分页 BF16 SparseFlashMla 绑定应用于当前显式索引，在 512 行的独立 FP32 抽查发现显著输出偏差。BF16 概率高低位双点积通过数值检查，512 和 2048 行耗时均增加。只归一化一次的 Triton 候选复用原 score 缓冲并保留 FP32 PV，在单卡 512 和 2048 行减少约 38.7% 和 36.5% 的算子耗时。冻结 32K C16 的正式对照结果和阶段耗时见本节后文。 [原生核拒绝证据](deepinfer-pr285-native-prefill-device-rejection.json) · [双点积设备对照](deepinfer-pr285-prefill-pv-hilo-device.json) · [单次归一化设备回执](deepinfer-pr285-prefill-pv-normalize-once-device.json) · [单次归一化补丁](deepinfer-prefill-pv-normalize-once.patch) · [冷测队列](queue_deepinfer_prefill_candidate.sh)
+
+### 32K 单次归一化正式对照与下一轮测量
+
+同一台 910C 使用固定权重、32K 冷前缀、C16、16 条预热和 32 条 1024-token 正式请求。单次归一化全部通过长度及编译稳态检查。吞吐由 68.1311 降至 67.6039 token/s，平均 TTFT 由 64.1818 降至 62.9252 秒，P99 由 125.5922 升至 135.2900 秒。平均/P99 TPOT 由 162.5/287.7 升至 171.7/316.7 ms/token。两臂各测一批，未标定自然波动，保留原配方。[原基线回执](deepinfer-pr285-formal-32k-qualified.json) · [候选回执](deepinfer-pr285-prefill-normalize-cold-32k-qualified.json)
+
+基线从首 token 到响应结束平均 166.22 秒，占平均请求时延的 72.1%。如果这部分耗时维持不变，即使首 token 等待为零，C16 下的理论输出吞吐也至多为 98.57 token/s。vLLM 参考为 369.07 token/s。四个 DP 驱动进程的 NPU 前向计时均值约为 393 ms，覆盖 Prefill 和 Decode 两种轮次。现有数据支持优先定位 Decode 前向。主模型图重放、前向区间的设备活动及异步轮次归属还需单独核对。[实际阶段耗时及计算假设](deepinfer-pr285-cold-32k-host-decode-attribution.json) · [复算脚本](summarize_deepinfer_32k_decode.py)
+
+32-head 分块在单卡 512 和 2048 query 行与单次归一化基线逐值相等。2048 行、65536 key 时，四次交错对照中位从 50.747 降到 28.4595 ms，正式对照仍在队列。独立的原生 SparseFlashMla 对有序、无重复的显式索引才得到有效结果。2048 行、65536 key、有序满行的三次计时中位为原 Triton 80.168 ms、原生路径 22.549 ms。原生路径尚需核对线上索引顺序及运行成本，在部分或空行沿用 Triton。[32-head 补丁](deepinfer-prefill-head-tile.patch) · [32-head 设备回执](deepinfer-pr285-prefill-head-tile-device.json) · [有序满行设备回执](deepinfer-pr285-prefill-native-sorted-long-device.json)
+
+xLLM 的稳定 TopK 替代实现通过 12 个设备数值样例。256 query 行、131072 key、Top-512 的中位耗时从 12.396 增至 30.099 ms，另外两档也退化，因此停用。[实现补丁](xllm-csa2-stable-topk.patch) · [设备回执](xllm-csa2-stable-topk-device.json)
+
+DeepInfer 256K 第二次复验的客户端时限为 5400 秒，服务端仍为 1200 秒。正式请求中 28/32 条满足 262144→1024。其余四条在 1204.85–1219.51 秒结束且没有用量字段。下一轮统一为 5400 秒。CPU 夹具已确认服务端短超时和正常生成两条路径，真实四条尾部请求待复测。[时限证据](deepinfer-pr285-256k-server-deadline.json) · [补测入口](queue_deepinfer_256k_http_retry.sh)
+
+固定 SGLang 镜像的 DSPark 支持同轮混合 Prefill 和 Decode。256K 试验以双供体配方为基线，并只加 `--enable-mixed-chunk`，目的是移植 vLLM 配方中共用每轮 token 预算的调度机制。实际冻结启动命令的参数对照通过，性能和输出待实测。[启动入口](run_sglang_two_donor_smoke.sh) · [同机消融队列](queue_sglang_donor_ablation.sh)
 
 主计分 910C 的 SGLang 256K Engram-off 消融通过正式 32/32 请求，输出为 97.0437 token/s。双供体同时启用时为 93.3139 token/s，原版为 101.4954 token/s。相较双供体组合，关闭 Engram 预取使等待和流式输出并行的区间减少 15.22 秒，平均及 P99 TPOT 从 106.9、243.4 降到 97.2、210.0 ms/token。平均 TTFT 从 55.62 增至 57.64 秒。反向 FuseEP-off 消融已排在 DeepInfer 的两档补测之后。 [消融正式与 SQLite 复核回执](sglang-256k-engram-off-audited.json)
 

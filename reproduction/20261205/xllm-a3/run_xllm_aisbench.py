@@ -189,6 +189,8 @@ def main() -> None:
         scope['runtime_profile'] = server_env.get('XLLM_RUNTIME_PROFILE', 'pr2844')
     else:
         scope['deepinfer_revision'] = args.deepinfer_revision
+        if 'TASK18_DEEPINFER_PHASE_SECONDS' in server_env:
+            scope['server_request_timeout_seconds'] = int(server_env['TASK18_DEEPINFER_PHASE_SECONDS'])
         if 'DEEPINFER_TASK18_PREFILL_VARIANT' in server_env:
             scope['prefill_variant'] = server_env['DEEPINFER_TASK18_PREFILL_VARIANT']
             scope['prefill_source_sha256'] = (run / 'prefill-overlay.sha256').read_text().split()[0]

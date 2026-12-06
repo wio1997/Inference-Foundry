@@ -349,6 +349,9 @@ def make_http_server(
                         return
             except RequestError as exc:
                 completion.cancel()
+                if exc.status == 504:
+                    logger.warning("Streaming request %s reached its %.3f s deadline",
+                                   completion.identifier, request_timeout)
                 try:
                     emit(exc.response())
                     emit("[DONE]")

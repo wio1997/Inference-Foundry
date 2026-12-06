@@ -7,6 +7,8 @@ model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
 mode=${3:-formal}
 [[ "$mode" == formal || "$mode" == smoke ]]
+phase_seconds=${TASK18_DEEPINFER_PHASE_SECONDS:-1200}
+[[ "$phase_seconds" =~ ^[1-9][0-9]*$ ]]
 profile_args=()
 profiles=${TASK18_DEEPINFER_RETRY_PROFILES:-}
 if [[ -n "$profiles" ]]; then
@@ -68,9 +70,14 @@ if [[ -n "$prefill_overlay" ]]; then
   prefill_target=deepinfer/ascend_910c/ops/attention_prefill.py
   [[ "$prefill_overlay" == "$root/"* && "$mode" == formal ]]
   [[ $(sha256sum "$host_runtime/source/$prefill_target" | cut -d ' ' -f 1) == 16d67f98e5f2de5b56ee5942ac1ea8c34809760f71081f68afff32abd2d6b662 ]]
-  [[ $(sha256sum "$prefill_overlay" | cut -d ' ' -f 1) == 78873115d4cf70fb4fe5c3aefdbfdd11971c20f5c18534542e1791d4f7b75a35 ]]
+  prefill_sha=$(sha256sum "$prefill_overlay" | cut -d ' ' -f 1)
+  case "$prefill_sha" in
+    78873115d4cf70fb4fe5c3aefdbfdd11971c20f5c18534542e1791d4f7b75a35) prefill_variant=normalize-once ;;
+    2cd0f6d0341ea8aad8cd31c8e878c1b8376da7a06e05c789699ab5dc08157e4b) prefill_variant=normalize-once-head32 ;;
+    *) printf 'Unverified DeepInfer Prefill overlay\n' >&2; exit 64 ;;
+  esac
   prefill_mount=(-v "$prefill_overlay:/deepinfer-source/$prefill_target:ro"
-    -e DEEPINFER_TASK18_PREFILL_VARIANT=normalize-once)
+    -e "DEEPINFER_TASK18_PREFILL_VARIANT=$prefill_variant")
 fi
 
 out=$(mktemp -d "$work/single-run.XXXXXX")
@@ -112,6 +119,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -e MASTER_ADDR=127.0.0.1 -e MASTER_PORT=18690 -e DEEPINFER_USE_NEXTN_DECODE=4 \
   -e "DEEPINFER_910C_CPU_WV_LAYOUT=$wv_layout" -e "DEEPINFER_910C_CPU_MOE_LAYOUT=$moe_layout" \
   -e "TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION=$gpu_memory_utilization" \
+  -e "TASK18_DEEPINFER_PHASE_SECONDS=$phase_seconds" \
   -e DEEPINFER_ENABLE_MTP_VARLEN=0 -e VLLM_BATCH_INVARIANT=0 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
   -e OMP_NUM_THREADS=4 -e OPENBLAS_NUM_THREADS=1 -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
   -e TRITON_CACHE_DIR=/run-task/triton -e ASCEND_PROCESS_LOG_PATH=/run-task/ascend \
@@ -132,7 +140,8 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
     mkdir -p /run-task/triton /run-task/ascend
     exec python3 -u /benchmark-adapter/task18_deepinfer_pr285.py --model /model \
       --ep 16 --cp 4 --max-num-seqs 4 --max-num-batched-tokens 8192 --max-model-len 270336 \
-      --gpu-memory-utilization "$TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION"
+      --gpu-memory-utilization "$TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION" \
+      --request-timeout "$TASK18_DEEPINFER_PHASE_SECONDS"
   ' >"$out/container.id"
 docker logs -f "$name" >"$out/engine.log" 2>&1 &
 
@@ -151,4 +160,4 @@ date -Iseconds >"$out/smoke-passed"
 [[ "$mode" != smoke ]] || exit 0
 python3 "$root/run_xllm_aisbench.py" --engine deepinfer --deepinfer-revision pr285 \
   --run "$out" --model "$model" --reference-tools "$root/aisbench-tools" --campaign-seconds 10500 \
-  --phase-seconds "${TASK18_DEEPINFER_PHASE_SECONDS:-1200}" "${profile_args[@]}"
+  --phase-seconds "$phase_seconds" "${profile_args[@]}"
