@@ -852,3 +852,11 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### xLLM DSA 目标图的跨 DP 主机等待探针
 
 已按当前实机安装指纹确认，DSA request-layout 在线回放先同步各 DP 的图签名，再同步图缓存存在位，命中缓存时也进入两次同步。独立诊断包加入默认关闭的主机计时。开启后按 rank 与 bucket 每 16 步采一条，每 runner 最多 32 条，记录是否重捕获以及两段耗时。CPU 调用夹具和备用运行包预检通过。正式运行保持原包，真实设备时间与端到端分解待测。 [探针回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-acl-dp-graph-communication-probe-preflight.json) · [增量补丁](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-acl-dp-graph-communication-probe.patch)
+
+### DeepInfer 权重分块实际命中与整机并用证据
+
+整机启动记录 10 条大型 MTP 权重分块装载、8 条完整 HF 装载日志，随后其他 rank 在参数物化阶段退出。下一轮通过主机 PID 与容器 cgroup 核对，另一个容器在全部 16 逻辑设备并发分配显存，单设备采样达 43450 MiB。DeepInfer 此轮在创建 542 MiB 的专家权重失败。新入口在已有双锁和空闲快照上核对近 90 秒新启动的 Ascend 容器，继续采集进程归属。整机质量和正式成绩待隔离复验。 [实测回执](deepinfer-packed-service/packed-weight-startup-resource-overlap.json) · [归属采样](deepinfer-packed-service/observe_deepinfer_startup.py) · [启动核对](deepinfer-packed-service/check_recent_ascend_containers.py)
+
+### xLLM 缓存图一致时合并两次跨 DP 通信
+
+在同一次 all-gather 中，各 rank 声明已缓存的完整图签名。所有 rank 的声明都与当前签名逐值匹配时，跳过后续 presence all-reduce。任一 rank 未命中、布局改变或声明过期时沿用原同步。四个 910C 逻辑设备的真实 HCCL 探针，各 rank 通过 9 种状态，稳定缓存中位耗时约 0.701→0.387 ms。此结果测量通信本身，目标模型复验待测。 [设备回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-acl-dp-graph-cached-presence-device.json) · [补丁](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-acl-dp-graph-cached-presence.patch) · [设备探针](probe_xllm_acl_dp_graph_cached_presence.py)

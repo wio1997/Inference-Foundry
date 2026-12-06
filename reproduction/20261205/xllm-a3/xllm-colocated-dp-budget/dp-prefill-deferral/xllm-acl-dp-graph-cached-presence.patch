@@ -1,0 +1,106 @@
+--- a/xllm/python/model_executor/runners/decode_acl_graph.py
++++ b/xllm/python/model_executor/runners/decode_acl_graph.py
+@@ -34,6 +34,7 @@
+ from collections.abc import Callable, Sequence
+ from dataclasses import dataclass, replace
+ from operator import eq
++import os
+ from typing import Literal, cast
+ 
+ import torch
+@@ -198,6 +199,8 @@
+         self._graphs: dict[_GraphKey | int, AclGraphEntry] = {}
+         self._startup_batch_shapes: set[tuple[int, int | None]] = set()
+         self._dp_graph_variants: dict[_GraphKey, int] = {}
++        self._fuse_dp_graph_presence = os.getenv("XLLM_V41_ACL_DP_GRAPH_CACHED_PRESENCE") == "1"
++        self._previous_dp_graph_variants: tuple[int, ...] | None = None
+         self._enable_mega_moe_token_mask = enable_mega_moe_token_mask
+         self._paged_kv_indices_buffer: torch.Tensor | None = None
+         self._max_blocks_per_sequence: int = 0
+@@ -799,7 +802,7 @@
+         )
+         if preparation.page_capacity:
+             graph_key = (*graph_key, preparation.page_capacity)
+-        return self._synchronize_dp_graph_key(graph_key, input_ids)
++        return self._synchronize_dp_graph_key(graph_key, input_ids)[0]
+ 
+     def _capacity_page_limit(self) -> int:
+         page_size = self._logical_page_size
+@@ -933,23 +936,38 @@
+         self,
+         local_key: _GraphKey,
+         input_ids: torch.Tensor,
+-    ) -> _GraphKey:
+-        """Keep graphs captured with different peer variants in separate entries.
+-
+-        Empty DP ranks omit MTP embeddings and top-k inputs. A local variant
+-        can therefore participate in several distinct collective captures.
+-        Local cache presence alone cannot establish that the peers are about
+-        to replay graphs captured together: both entries can exist but belong
+-        to different captures. Include every DP rank's variant in the key.
+-        """
++        *,
++        allow_cached_presence: bool = False,
++    ) -> tuple[_GraphKey, bool]:
++        """Exchange capture variants and, when available, exact cached-graph endorsements."""
+         if self.dp_size <= 1 or not dist.is_initialized():
+-            return local_key
++            return local_key, False
++
++        from xllm.python import distributed
++
+         variant = self._dp_graph_variants.setdefault(local_key, len(self._dp_graph_variants) + 1)
+-        local_variant = torch.tensor([variant], dtype=torch.int32, device=input_ids.device)
+-        from xllm.python import distributed
+-
+-        variants = distributed.all_gather(local_variant, dim=0, world_size=self.dp_size, group_name="dp")
+-        return (*local_key, tuple(variants.cpu().tolist()))
++        if not self._fuse_dp_graph_presence:
++            local_variant = torch.tensor([variant], dtype=torch.int32, device=input_ids.device)
++            variants = distributed.all_gather(local_variant, dim=0, world_size=self.dp_size, group_name="dp")
++            return (*local_key, tuple(variants.cpu().tolist())), False
++
++        # Use the same exchange width for every call in the DP group. A peer
++        # may endorse its cached entry only for the full vector it sends, so
++        # an arbitrary cache difference or a variant change takes the old
++        # presence-reduction path. Send the vector itself to avoid collisions.
++        previous = self._previous_dp_graph_variants
++        endorsement = (0,) * (self.dp_size + 1)
++        if allow_cached_presence and previous is not None and (*local_key, previous) in self._graphs:
++            endorsement = (*previous, 1)
++        local = torch.tensor([variant, *endorsement], dtype=torch.int32, device=input_ids.device)
++        gathered = distributed.all_gather(local, dim=0, world_size=self.dp_size, group_name="dp")
++        peers = gathered.cpu().reshape(self.dp_size, self.dp_size + 2).tolist()
++        variants = tuple(peer[0] for peer in peers)
++        self._previous_dp_graph_variants = variants
++        # Every rank sees the same exchange and therefore makes the same
++        # decision about entering the second collective.
++        agreed = all(peer[-1] and tuple(peer[1:-1]) == variants for peer in peers)
++        return (*local_key, variants), agreed
+ 
+     def _synchronize_dp_graph_presence(
+         self,
+@@ -1076,7 +1094,9 @@
+         capacity_graph = not uses_request_page_layout and self._kv_capacity_graphs
+         if graph_key is None:
+             if uses_request_page_layout:
+-                graph_key = self._synchronize_dp_graph_key(self._request_graph_key(input_ids, preparation), input_ids)
++                graph_key, _ = self._synchronize_dp_graph_key(
++                    self._request_graph_key(input_ids, preparation), input_ids
++                )
+             else:
+                 graph_key = self._resolve_graph_key(
+                     input_ids,
+@@ -1974,8 +1994,10 @@
+             # warm up the same number of variants in the same order.
+         for pages in (*tiers, local_pages):
+             capacity_key = (*local_key[:2], pages, *local_key[3:])
+-            graph_key = self._synchronize_dp_graph_key(capacity_key, input_ids)
+-            if self._synchronize_dp_graph_presence(graph_key, input_ids):
++            graph_key, cached_on_all_ranks = self._synchronize_dp_graph_key(
++                capacity_key, input_ids, allow_cached_presence=preparation.dsa_request_layout and not is_graph_warmup
++            )
++            if not cached_on_all_ranks and self._synchronize_dp_graph_presence(graph_key, input_ids):
+                 self._graphs.pop(graph_key, None)
+                 self._prepare_graph_entry(
+                     input_ids,
