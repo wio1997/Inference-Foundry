@@ -754,3 +754,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 单机运行包中的 23 项 SGLang 算子有 22 项符合双机归档。剩余的 `libsglang_v41_a3_opapi.so` 已从历史运行目录找回，并按原 SHA 校验后装入独立双机运行包。两侧分别复核了全部 23 项、固定 Mooncake 依赖和补丁、六份模型控制文件以及索引中的 142 份权重分片。Prefill 节点另从已核对的客户端输入复用八份冻结数据。
 
 两侧已生成 SGLang 轮询 Prefill 和 vLLM DP4×TP4 匹配启动参数，核对节点接口以及每节点两套各 16 份的原有设备锁文件。SGLang 的 `--chunked-prefill-size` 声明沿用归档，启动后还需读取实际生效的 chunk 大小。两侧均未取得设备锁，未起角色服务或执行 KV 交接，保留单机优先顺序。 [双机准备回执](pd-sglang-reference-preflight/pd-sglang-matched-role-preflight.json) · [角色准备](pd-sglang-reference-preflight/stage_sglang_pd_reference_role.sh) · [匹配角色核对](pd-sglang-reference-preflight/check_matched_pd_pair_role.py)
+
+### xLLM 主备的同机 vLLM 单机对照
+
+主机待执行的 vLLM 对照缺少压测入口要求的 `datasets/manifest.json`。按 Foundry 归档核对 8 份现有输入、6 份模型控制文件及配置指纹后补入原清单。备机同样通过数据核对，vLLM 启动参数经路径替换后与归档一致，四档各有独立预热和正式命令。两处预检均未启动压测，主队列保持原先的整机等待和同机复测顺序。 [主备预检回执](xllm-vllm-same-host-standby/vllm-same-host-standby-preflight.json) · [输入与命令核对](xllm-vllm-same-host-standby/verify_vllm_reference_runtime.py) · [备机准备](xllm-vllm-same-host-standby/stage_vllm_same_host_standby.sh)
