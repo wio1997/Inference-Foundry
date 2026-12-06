@@ -1,0 +1,28 @@
+--- a/csa2_attention.py
++++ b/csa2_attention.py
+@@ -61,6 +61,7 @@
+ _SELECTED_INDEXER_QUERY_TILE = 4
+ _ENABLE_SELECTED_INDEXER = os.environ.get("XLLM_V41_SELECTED_INDEXER") == "1"
+ _ENABLE_PAGED_DECODE = os.environ.get("XLLM_V41_CSA2_PAGED_DECODE") == "1"
++_ENABLE_SHORT_VERIFY_PAGED_DECODE = os.environ.get("XLLM_V41_CSA2_SHORT_VERIFY_PAGED_DECODE") == "1"
+ _ENABLE_PAGED_GRAPH_INDEXER = os.environ.get("XLLM_V41_CSA2_PAGED_GRAPH_INDEXER") == "1"
+ _ENABLE_LOCAL_SWA_PREFILL = os.environ.get("XLLM_V41_CSA2_LOCAL_SWA_PREFILL") == "1"
+ _ENABLE_TRITON_SELECTED_PREFILL = os.environ.get("XLLM_V41_TRITON_SELECTED_PREFILL") == "1"
+@@ -946,7 +947,16 @@
+         paged_decode = (
+             _ENABLE_PAGED_DECODE
+             and dsa.is_acl_graph
+-            and capacity >= 131072
++            and (
++                capacity >= 131072
++                or (
++                    _ENABLE_SHORT_VERIFY_PAGED_DECODE
++                    and ratio == 1
++                    and capacity == 34816
++                    and len(q_lens) == 4
++                    and all(rows == 5 for rows in q_lens)
++                )
++            )
+             and shared.key_cache is not None
+             and shared.key_block_table is not None
+             and shared.key_block_table.numel() > 0

@@ -824,3 +824,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### DeepInfer packed 由取得整机租约的节点接续
 
 两次准备期间均出现空闲卡从 8 张降到 7 张的情况。新的独立等待入口在原主机取得两套设备锁并通过闲卡检查后，才核实备机 packed 进程仍只有一个等待子进程。验证其终态后进入原样的 quality 和 formal 路径。备机已进入实际测试时由它继续执行。部署预检通过，两端在已采样时刻仍处于等待，当前无 packed 正式分数。 [等待移交回执](matched-four-framework-standby-preflight/deepinfer-packed-lease-gated-handoff.json) · [租约后移交的入口差异](matched-four-framework-standby-preflight/lease-gated-backup-handoff.patch)
+
+### xLLM 32K 四提案验证的分页键回放
+
+用正式运行包的 CSA2 attention 源码测了 34816 容量、每请求 5 行、四个请求槽位。四条均活跃时，单卡 ACLGraph 回放中位从 6.03 降到 3.78 ms；只有一条活跃时从 6.04 降到 3.58 ms。两个页表布局上的 BF16 最大绝对差不超过 0.000244141。独立候选仅在该容量、C1、四个 5 行槽位和显式开关均匹配时走分页，旧长档分支保持原门槛。真机服务的正式收益仍待测。 [探针](probe_xllm_csa2_short_verify.py) · [单卡回执](xllm-v41-csa2-short-verify-paged-device.json) · [独立候选补丁](xllm-v41-csa2-short-verify-paged.patch)
