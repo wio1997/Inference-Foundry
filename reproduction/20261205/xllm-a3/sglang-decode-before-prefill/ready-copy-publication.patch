@@ -1,0 +1,176 @@
+--- a/scheduler.py
++++ b/scheduler.py
+@@ -2195,7 +2195,7 @@
+     def event_loop_overlap(self):
+         """A scheduler loop that overlaps the CPU processing and GPU computation."""
+         self.enable_skip_finishing_decode = True
+-        publish_before_prefill = os.environ.get("SGLANG_PUBLISH_DECODE_BEFORE_PREFILL") == "1"
++        publication_mode = os.environ.get("SGLANG_PUBLISH_DECODE_BEFORE_PREFILL")
+         reported_early_publication = False
+         self.result_queue: Deque[
+             Tuple[ScheduleBatch, Union[GenerationBatchResult, EmbeddingBatchResult]]
+@@ -2239,9 +2239,10 @@
+             self.cur_batch_for_debug = batch
+ 
+             if (
+-                publish_before_prefill
++                publication_mode in ("1", "ready")
+                 and not process_last_batch_early
+                 and self.can_publish_decode_before_prefill(self.last_batch, batch)
++                and (publication_mode == "1" or self.pending_decode_copy_is_ready())
+             ):
+                 pop_and_process()
+                 process_last_batch_early = True
+@@ -2295,6 +2296,18 @@
+             return False
+         previous_requests = {req.rid for req in last_batch.reqs}
+         return previous_requests.isdisjoint(req.rid for req in batch.reqs)
++
++    def pending_decode_copy_is_ready(self) -> bool:
++        """Avoid moving a device synchronization ahead of the next forward."""
++        if not self.result_queue:
++            return False
++        _, result = self.result_queue[0]
++        try:
++            event = getattr(result, "copy_done", None)
++            # An unrecorded NPU event can report ready without a completed copy.
++            return bool(getattr(event, "npu_event", None)) and event.query() is True
++        except (AttributeError, RuntimeError, TypeError):
++            return False
+ 
+     def should_process_last_batch_early(
+         self, last_batch: Optional[ScheduleBatch]
+--- a/probe_sglang_decode_before_prefill.py
++++ b/probe_sglang_decode_before_prefill.py
+@@ -19,8 +19,8 @@
+         return self is Mode.DECODE
+ 
+ 
+-def load_loop(path, enabled, pipeline_size):
+-    wanted = {"event_loop_overlap", "can_publish_decode_before_prefill"}
++def load_loop(path, publication_mode, pipeline_size):
++    wanted = {"event_loop_overlap", "can_publish_decode_before_prefill", "pending_decode_copy_is_ready"}
+     cls = next(node for node in ast.parse(path.read_bytes()).body if isinstance(node, ast.ClassDef)
+                and any(isinstance(child, ast.FunctionDef) and child.name == "event_loop_overlap"
+                        for child in node.body))
+@@ -29,7 +29,7 @@
+         node.decorator_list.clear()
+     scope = dict(Deque=Deque, Tuple=Tuple, Union=Union, Optional=Optional, deque=deque,
+                  ScheduleBatch=object, GenerationBatchResult=object, EmbeddingBatchResult=object,
+-                 os=SimpleNamespace(environ={"SGLANG_PUBLISH_DECODE_BEFORE_PREFILL": str(int(enabled))}),
++                 os=SimpleNamespace(environ={"SGLANG_PUBLISH_DECODE_BEFORE_PREFILL": publication_mode}),
+                  ForwardMode=Mode, DisaggregationMode=SimpleNamespace(NULL=0), CheckPhase=SimpleNamespace(BUSY=0),
+                  get_parallel=lambda: SimpleNamespace(pp_size=pipeline_size),
+                  logger=SimpleNamespace(info=lambda msg: None))
+@@ -48,9 +48,9 @@
+         return self
+ 
+ 
+-def exercise(source, *, enabled=True, first_mode=Mode.DECODE, next_mode=Mode.EXTEND,
++def exercise(source, *, publication_mode="1", first_mode=Mode.DECODE, next_mode=Mode.EXTEND,
+              shared_request=False, global_extend=True, unified_memory=False, pipeline_size=1,
+-             disaggregation=0, mlp_sync=True, use_original_early_path=False):
++             disaggregation=0, mlp_sync=True, use_original_early_path=False, copy_state="ready"):
+     old = Batch("old", first_mode, False, ["first"])
+     pending = [] if next_mode is Mode.IDLE else ["first" if shared_request else "next"]
+     upcoming = Batch("next", next_mode, global_extend, pending)
+@@ -61,10 +61,11 @@
+                             last_batch=None, running_batch=None, require_mlp_sync=mlp_sync,
+                             disaggregation_mode=disaggregation, enable_unified_memory=unified_memory,
+                             is_generation=True)
+-    functions = load_loop(source, enabled, pipeline_size)
++    functions = load_loop(source, publication_mode, pipeline_size)
+     frame.can_publish_decode_before_prefill = lambda last, batch: functions["can_publish_decode_before_prefill"](
+         frame, last, batch
+     )
++    frame.pending_decode_copy_is_ready = lambda: functions["pending_decode_copy_is_ready"](frame)
+     frame.increment_scheduler_iterations = lambda: None
+     frame.ingest_requests = lambda: None
+     frame.should_process_last_batch_early = lambda batch: use_original_early_path and batch is old
+@@ -75,13 +76,24 @@
+         observed.append("prepared_" + (batch.name if batch else "idle"))
+         return SimpleNamespace(batch_to_run=batch, running_batch=None)
+ 
++    def query_copy():
++        observed.append("queried_copy")
++        if copy_state == "error":
++            raise RuntimeError("query failed")
++        if copy_state == "non_bool":
++            return 1
++        return copy_state == "ready"
++
+     def launch(batch):
+         observed.append("launched_" + batch.name)
+-        return batch.name
++        event = SimpleNamespace(npu_event=copy_state != "unrecorded")
++        if copy_state != "unsupported":
++            event.query = query_copy
++        return SimpleNamespace(name=batch.name, copy_done=None if copy_state == "missing" else event)
+ 
+     def publish(batch, result):
+-        assert result == batch.name
+-        processed.append(result)
++        assert result.name == batch.name
++        processed.append(result.name)
+         observed.append("published_" + batch.name)
+ 
+     def check(phase, batch):
+@@ -107,7 +119,7 @@
+         order = exercise(source, **kwargs)
+         assert order.index("prepared_next") < order.index("published_old") < order.index("launched_next")
+     for kwargs in (
+-        {"enabled": False}, {"first_mode": Mode.EXTEND}, {"next_mode": Mode.DECODE},
++        {"publication_mode": "0"}, {"first_mode": Mode.EXTEND}, {"next_mode": Mode.DECODE},
+         {"next_mode": Mode.MIXED}, {"shared_request": True}, {"global_extend": False},
+         {"unified_memory": True}, {"pipeline_size": 2}, {"disaggregation": 1}, {"mlp_sync": False},
+     ):
+@@ -115,4 +127,17 @@
+         assert order.index("launched_next") < order.index("published_old"), (kwargs, order)
+     order = exercise(source, use_original_early_path=True)
+     assert order.index("published_old") < order.index("prepared_next")
+-    print("13 scheduler overlap cases passed")
++
++    for next_mode in (Mode.EXTEND, Mode.IDLE):
++        order = exercise(source, publication_mode="ready", next_mode=next_mode)
++        assert order.index("prepared_next") < order.index("queried_copy")
++        assert order.index("queried_copy") < order.index("published_old") < order.index("launched_next")
++    for state in ("pending", "unrecorded", "unsupported", "error", "missing", "non_bool"):
++        order = exercise(source, publication_mode="ready", copy_state=state)
++        assert order.index("launched_next") < order.index("published_old"), (state, order)
++        assert ("queried_copy" in order) == (state in ("pending", "error", "non_bool")), (state, order)
++    for kwargs in ({"shared_request": True}, {"use_original_early_path": True}, {"global_extend": False}):
++        order = exercise(source, publication_mode="ready", **kwargs)
++        assert "queried_copy" not in order, (kwargs, order)
++    assert "queried_copy" not in exercise(source, copy_state="pending")
++    print("25 scheduler overlap cases passed")
+--- a/run_sglang_two_donor_smoke.sh
++++ b/run_sglang_two_donor_smoke.sh
+@@ -21,7 +21,7 @@
+ if [[ "$ablation" == decode-before-prefill ]]; then
+   scheduler_overlay="$launcher_dir/scheduler.py"
+   [[ "$launcher_dir" == "$root/log/sglang-decode-before-prefill."* ]]
+-  printf '%s  %s\n' cf71f00b8ed893da85e6f76ec19c2d4351e29d44a4f73449f7cc1d55797e9ec1 "$scheduler_overlay" | sha256sum --check --quiet
++  printf '%s  %s\n' e060cb89bc9b3326d1c484990b8a4166dc0c03c798bb07af773a8f7c14a953f3 "$scheduler_overlay" | sha256sum --check --quiet
+ fi
+ [[ "$runtime" == "$root/sglang-fusion-inputs/two-donor-runtime."* ]]
+ [[ -s "$runtime/fusion-launch-argv.json" && -s "$runtime/fusion-source-receipt.json" ]]
+@@ -96,7 +96,7 @@
+         digest = hashlib.sha256(Path(source_file).read_bytes()).hexdigest()
+         assert digest == '1855767c1c11cf866a602a9241016f9952f059e1bada0f5f7d9de4d911018990'
+         argv[mount] = f'{scheduler}:{destination}'
+-        argv[mount+1:mount+1] = ['-e', 'SGLANG_PUBLISH_DECODE_BEFORE_PREFILL=1']
++        argv[mount+1:mount+1] = ['-e', 'SGLANG_PUBLISH_DECODE_BEFORE_PREFILL=ready']
+     Path(launch).with_name('donor-ablation.txt').write_text(ablation + '\n')
+ argv[argv.index('--name')+1] = name
+ argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']
+--- a/verify_sglang_decode_before_prefill_launch.py
++++ b/verify_sglang_decode_before_prefill_launch.py
+@@ -9,7 +9,7 @@
+ import sys
+ 
+ 
+-FLAG = "SGLANG_PUBLISH_DECODE_BEFORE_PREFILL=1"
++FLAG = "SGLANG_PUBLISH_DECODE_BEFORE_PREFILL=ready"
+ SCHEDULER_TARGET = "/sglang/srt/managers/scheduler.py:ro"
+ 
+ 
