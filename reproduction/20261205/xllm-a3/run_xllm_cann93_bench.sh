@@ -23,6 +23,11 @@ if [[ -n "$projection_overlay" ]]; then
   projection_overlay=$(realpath -- "$projection_overlay")
   [[ -n "$local_smoke_stage" && "$projection_overlay" == "$root/"* && -s "$projection_overlay" ]]
 fi
+initializer_overlay=${TASK18_XLLM_OPTIONAL_TILELANG_OVERLAY:-}
+if [[ -n "$initializer_overlay" ]]; then
+  initializer_overlay=$(realpath -- "$initializer_overlay")
+  [[ -n "$local_smoke_stage" && "$initializer_overlay" == "$root/"* && -s "$initializer_overlay" ]]
+fi
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
   if [[ "$runtime_profile" == current ]]; then
@@ -103,12 +108,19 @@ else
 fi
 [[ -x "$package/xllm/xllm" && -s "$package/xllm/python/models/deepseek_v41.py" ]]
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
-projection_mount=()
+python_overlays=()
 if [[ -n "$projection_overlay" ]]; then
   projection_model="$package/xllm/python/models/deepseek_v41.py"
   baseline=$(sha256sum "$projection_model" | cut -d ' ' -f 1)
   [[ "$baseline" == 747bedd1bd9eacebd1cf3c2c51e96552b1b374d08e32c3c4cd1f2bc4988eec5e ]]
-  projection_mount=(-v "$projection_overlay:$projection_model:ro")
+  python_overlays+=(-v "$projection_overlay:$projection_model:ro")
+fi
+if [[ -n "$initializer_overlay" ]]; then
+  initializer="$package/xllm/python/__init__.py"
+  baseline=$(sha256sum "$initializer" | cut -d ' ' -f 1)
+  [[ "$baseline" == 6deccc7de8707a974595f7bcb8bec3a371fcb19a270e67786f3e6635d7f7219f ]]
+  [[ $(sha256sum "$initializer_overlay" | cut -d ' ' -f 1) == e9d201ec35315eb5361fca8d42b7cf5047691931e2d2dfd4c77e1a2b4468fb36 ]]
+  python_overlays+=(-v "$initializer_overlay:$initializer:ro" -e XLLM_PREPARE_OPTIONAL_TILELANG=0)
 fi
 
 if [[ -n "$local_smoke_stage" ]]; then
@@ -125,6 +137,9 @@ printf '%s\n' "$run" >"$pointer.next"
 mv -f -- "$pointer.next" "$pointer"
 if [[ -n "$projection_overlay" ]]; then
   sha256sum "$projection_overlay" >"$run/projection-overlay.sha256"
+fi
+if [[ -n "$initializer_overlay" ]]; then
+  sha256sum "$initializer_overlay" >"$run/optional-tilelang-overlay.sha256"
 fi
 source "$root/acquire_910c_node.sh"
 device_wait=${TASK18_XLLM_DEVICE_WAIT_SECONDS:-2700}
@@ -160,7 +175,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   --device /dev/davinci_manager --device /dev/devmm_svm --device /dev/hisi_hdc \
   -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro \
   -v /usr/local/dcmi:/usr/local/dcmi:ro -v /etc/ascend_install.info:/etc/ascend_install.info:ro \
-  -v "$root:$root:ro" -v "$run:$run" -v "$model:/model:ro" "${projection_mount[@]}" -w "$candidate" \
+  -v "$root:$root:ro" -v "$run:$run" -v "$model:/model:ro" "${python_overlays[@]}" -w "$candidate" \
   -e "XLLM_PACKAGE_DIR=$package" -e "XLLM_TASK_ROOT=$root" -e "XLLM_RUN_DIR=$run" -e "XLLM_RUNTIME_PROFILE=$runtime_profile" \
   -e "XLLM_SMOKE_NO_DRAFT=$smoke_no_draft" \
   -e "XLLM_ENGRAM_HASH_STATE=$engram_hash_state" \
