@@ -708,3 +708,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 64 行 Engram 版通过整机短测，32K/C16 预热运行 766.49 秒后退出。rank 8 在 Engram 全部输出分配处申请 642 MiB，rank 10 在 KV 的 FP8 舍入处申请 34 MiB，AISBench 暂存库的完成记录为 0。
 
 后继先保留 Engram 所需输出，再按 512 行执行投影和原 64 行门控，减少整批中间投影的驻留。KV 舍入在 eager 路径按 1024 行写回本轮独立的 KV 张量。真实形状的 910C 单卡夹具中，8192 行 Engram 额外峰值约 746→371 MiB，BF16 最大差 0.001953125，在夹具容差内。16512 行 KV 舍入逐值一致，额外峰值约 429→27 MiB。修复版沿用原模型、KV 预算和计分口径，主机已接续，备机完成同一模型包预检，真实四档待验。 [失败及设备回执](xllm-prefill-allocation-recovery/xllm-v41-prefill-allocation-warmup-recovery.json) · [Engram 补丁](xllm-prefill-allocation-recovery/deepseek_v41_engram.patch) · [KV 补丁](xllm-prefill-allocation-recovery/deepseek_v41.patch) · [设备探针](xllm-prefill-allocation-recovery/probe_xllm_prefill_allocation_recovery.py)
+
+### Ascend A3 原生 QLI 的索引集合与精排开销
+
+在固定的 SGLang CANN 9.2.0 单卡组件容器中，对照同一 INT8 构造输入解量化后的 xLLM 评分与原生 QLI。8192 行、32768 键的生成模式计算为 14.23 ms，PyTorch 参考为 283.44 ms。1651 行词元索引集合和 2615 行候选块集合不同。按参考分数检查，分别有 1649 行和 2614 行低于参考截断分数，词元最大差为 0.00178。原生端保持了当前夹具的因果边界和目标数量。
+
+把词元候选扩大至 1024 后覆盖该夹具的参考 Top512。已核对原生候选块上限为 2048，扩大到 2560 被内核拒绝。词元候选按 FP32 重新评分和稳定排序后全部匹配，但独立对照中 PyTorch 取键再评分为 254.01 ms，拆开昇腾点积和头归约后为 229.45 ms，参考词元选取为 142.93 ms。保留单内核发生向量缓冲区对齐失败的记录。模型服务仍沿用原选择。 [设备回执](xllm-native-qli-cutoff/xllm-v41-native-qli-cutoff-and-rerank.json) · [对照探针](xllm-native-qli-cutoff/probe_qli_mode1_exact_inputs.py) · [候选精排](xllm-native-qli-cutoff/xllm_indexer_shortlist_rescore.py)
