@@ -429,3 +429,8 @@ SGLang mixed chunk 入口会先核对固定镜像的服务器解析配置。混�
 DeepInfer 256K 双侧 5400 秒完成 16 条预热与 32 条 262144→1024 正式请求。无编译活动，SQLite 独立复算正式墙钟 1838.8189 秒，四条单请求超过旧 1200 秒上限，最长 1818.3509 秒。输出 17.8201 token/s，平均/P99 TTFT 为 339.0687/677.1394 秒，平均/P99 TPOT 为 535.6/1220.8 ms/token。原配方四档齐全，分别达到同机 vLLM 输出吞吐的 18.46%、20.15%、24.80% 和 26.99%。256K 已有约 547.87 秒平均耗时发生在首 token 之后。若这段时间保持不变，即使首 token 等待归零，C16 的条件吞吐上限也约为 29.91 token/s。当前方向仍优先验证实际 Decode 投影和 MoE。[正式回执](deepinfer-pr285-formal-256k-qualified.json) · [同机四档比较](deepinfer-pr285-vllm-standalone-four-tiers.json)
 
 SGLang 256K mixed chunk 在仅 Engram 基准上完成模型就绪，服务器解析的混合调度为真，chunk 大小 8192，算法为 DSPark。正式性能仍待采集。[运行配置回执](sglang-256k-mixed-chunk-resolved-gate.json)
+
+
+纯 SWA 修复后的 xLLM eager 实机通过模型就绪检查。第一条短生成触发分组草稿的空 DP 行数校验。DP0、2、3 的 12 个 rank 实际执行 4 行，通用 Python 传输层却把这些空组登记为目标验证宽度 5，活动 DP1 记录 4。修正只在 V4.1 DSpark 分组草稿路径将零计数填为实际草稿宽度，保留原始准入计数。固定实际源码的 CPU 用例通过，设备重验待测。[补丁与真实失败回执](xllm-v41-dspark-dp-draft-width-receipt.json) · [补丁](xllm-v41-dspark-grouped-dp-draft-width.patch)
+
+DeepInfer 256K 正式窗口中，四个 DP 驱动进程的设备前向事件均值为 1.192–1.196 秒，包含 Prefill 和 Decode。32K 原配方同类事件约为 0.393 秒。已有记录无法单独归因到 Decode 图内算子。独立单卡沿原 W8A8 Wq_b 与 BF16 Wo_a 路径比较 64 头投影与四路 16 头分片。5 行和 20 行均逐值一致，20 行两个算子合计中位由 0.0996 变为 0.0993 ms。测试覆盖两项投影本身，设备间通信、Wo_b 和整层前向仍需实测。下一项真机诊断侧重模型前向和 MoE。[256K 实际计时](deepinfer-pr285-cold-256k-host-decode-attribution.json) · [设备投影回执](deepinfer-pr285-decode-projection-shards-device.json) · [投影探针](probe_deepinfer_decode_projection_shards.py)

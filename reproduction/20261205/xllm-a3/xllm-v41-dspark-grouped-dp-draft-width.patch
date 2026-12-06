@@ -1,0 +1,29 @@
+--- a/xllm/core/runtime/dflash_worker_impl.cpp
++++ b/xllm/core/runtime/dflash_worker_impl.cpp
+@@ -54,7 +54,9 @@
+   params.attn_metadata.reset();
+   params.clear_linear_attention_state();
+   const auto& draft_args = draft_impl_->context_.get_model_args();
+-  if (draft_args.model_type() == kDeepseekV41DSparkModelType) {
++  const bool is_v41_dspark =
++      draft_args.model_type() == kDeepseekV41DSparkModelType;
++  if (is_v41_dspark) {
+     CHECK(!params.multi_block_tables.empty() || meta.num_sequences == 0)
+         << "DeepSeek-V4.1 DSpark requires the request's SWA block table.";
+     if (!params.multi_block_tables.empty()) {
+@@ -73,6 +75,15 @@
+        draft_impl_->kv_caches().front().get_swa_cache().defined());
+   meta.q_max_seq_len = grouped_kv ? 1 : num_decode_tokens_per_req;
+   if (grouped_kv) {
++    if (is_v41_dspark) {
++      // Empty DP ranks materialize a draft-width dummy block. Leave the raw
++      // token counts untouched so they still describe admission, not padding.
++      auto& execution_counts = params.parallel.dp_global_token_nums;
++      std::replace(execution_counts.begin(),
++                   execution_counts.end(),
++                   /*old_value=*/0,
++                   num_decode_tokens_per_req);
++    }
+     meta.actual_num_sequences *= num_decode_tokens_per_req;
+     return false;
+   }

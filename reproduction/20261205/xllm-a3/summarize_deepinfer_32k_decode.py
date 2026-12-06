@@ -21,12 +21,12 @@ COMPONENTS = (
 DEVICE_COMPONENTS = ("device_forward", "device_sample", "prefill_core_attn", "mlp")
 
 
-def summarize(run):
-    receipt = json.loads((run / "aisbench/formal_32768_validated.json").read_text())
+def summarize(run, input_tokens=32768):
+    receipt = json.loads((run / f"aisbench/formal_{input_tokens}_validated.json").read_text())
     request = receipt["request"]
     assert receipt["steady_activity_passed"] and request["exact_actual_inputs_match_shared_dataset"]
     assert (request["successful"], request["input_tokens"], request["output_tokens"], request["max_concurrency"]) == (
-        32, 32768, 1024, 16,
+        32, input_tokens, 1024, 16,
     )
     first = receipt["timing"]["SQLite_first_request_wall"]
     last = receipt["timing"]["SQLite_last_request_wall"]
