@@ -415,3 +415,10 @@ Engram 修复后，协调候选实际推进到低比率稀疏注意力的 token-
 原草稿层修复后的真实启动成功识别 3 层和 128-token KV 页。下一处失败来自 Markov 投影。实际权重两份 header 均为 `[129280, 256]`，Python 根据 C++ 参数分配了 `[129280, 0]`。当前补丁沿用统一草稿配置，把 `text_config.dspark_markov_rank` 读入现有 ModelArgs 的 Markov 维度，并显式拒绝无有效维度的 V4.1 草稿。原始 checkpoint 的三层、捕获层、Markov 矩阵与主模型投影已从 safetensors header 复核。修复后 eager、ACL 均通过原生重链，两份设备包含 6642、6655 个文件，已按摘要校验。生成和正式计分待测。[Markov 绑定补丁](xllm-v41-dspark-markov-rank.patch) · [实机与编译回执](xllm-v41-dspark-markov-rank-receipt.json) · [真实权重 header 核对](audit_xllm_v41_draft_checkpoint.py)
 
 vLLM 固定镜像和复现运行配置已准备在同一台备用 910C 上，启动检查通过 305 项资产、六份模型控制文件和八份输入。等待 xLLM ACL 的四档全部合格，再在同机串行复测 vLLM。入口核对实际计分引擎 SHA、四档输入输出、冷前缀和稳态条件。[同机预置回执](vllm032rc1-xllm-same-node-preflight.json) · [串行队列](queue_vllm_peer_reference_after_xllm.sh)
+
+
+Markov 修复版已经越过此前的权重形状错误。KV 初始化读到 SWA、C1、C2 三组，随即触发 V4 型 C4/C128 完整前缀恢复检查。分配器把可缓存的 SWA 误判为完整历史锚点。修正后，只有具备前缀恢复能力的非滑窗分组才满足条件，否则沿用无前缀复用路径。SWA 与 C1/C2 的 KV 分配照常，冷前缀计分仍要求复核实际零命中。七个 C++ 判断用例通过，两个引擎完成原生重链与接收核对。V4.1 温态前缀恢复仍待验证。[补丁](xllm-grouped-prefix-requires-history-anchor.patch) · [实际启动与重链](xllm-v41-grouped-swa-prefix-anchor-receipt.json)
+
+DeepInfer 双侧 5400 秒的 256K 正式轮继续执行。SQLite 中间核对得到 14 条 262144→1024，其中两条用量完整且单请求超过旧 1200 秒上限，最长 1378.28 秒。[真实中间回执](deepinfer-pr285-256k-extended-deadline-intermediate.json)
+
+SGLang mixed chunk 入口会先核对固定镜像的服务器解析配置。混合开关生效、chunk 大小为正且算法为 DSPark，才进入测量。将三项保存为可公开的精简回执。[解析验证契约](sglang-256k-mixed-chunk-resolved-gate.json)

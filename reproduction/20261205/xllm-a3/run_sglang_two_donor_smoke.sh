@@ -106,6 +106,21 @@ mv -- "$out/models.json.next" "$out/models.json"
 mv -- "$out/health.txt.next" "$out/health.txt"
 if [[ "$ablation" == mixed-chunk ]]; then
   curl -fsS --noproxy '*' --max-time 15 http://127.0.0.1:18167/server_info >"$out/mixed-chunk-server-info.json"
+  python3 - "$out/mixed-chunk-server-info.json" "$out/mixed-chunk-resolved.json" <<'PY'
+from pathlib import Path
+import json
+import sys
+
+source, receipt = map(Path, sys.argv[1:])
+info = json.loads(source.read_bytes())
+keys = ('enable_mixed_chunk', 'chunked_prefill_size', 'speculative_algorithm')
+resolved = {key: info[key] for key in keys}
+if (resolved['enable_mixed_chunk'] is not True
+        or resolved['chunked_prefill_size'] <= 0
+        or str(resolved['speculative_algorithm']).upper() != 'DSPARK'):
+    raise RuntimeError(f'The mixed-chunk DSPark configuration did not resolve as requested: {resolved}')
+receipt.write_text(json.dumps(resolved, indent=2) + '\n')
+PY
 fi
 python3 "$recipe/check_ready.py" --engine sglang --container "$name" > "$out/ready.json"
 python3 "$root/probe_sglang_fusion_prefill.py" "$out/models.json" "$out/prefill-smoke.json"

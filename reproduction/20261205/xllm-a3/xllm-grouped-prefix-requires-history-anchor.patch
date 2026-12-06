@@ -1,0 +1,12 @@
+--- a/xllm/core/kv_cache/block/composite_block_manager.cpp
++++ b/xllm/core/kv_cache/block/composite_block_manager.cpp
+@@ -253,7 +253,8 @@
+       continue;
+     }
+     has_token_group = true;
+-    grouped_anchor_participates |= partition.enable_prefix_cache();
++    grouped_anchor_participates |=
++        !partition.is_sliding_window() && partition.enable_prefix_cache();
+   }
+   if (prefix_cache_on && has_token_group && !grouped_anchor_participates) {
+     LOG(WARNING) << "grouped cache has no prefix-cache-capable group; "
