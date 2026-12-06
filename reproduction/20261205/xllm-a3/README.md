@@ -774,3 +774,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### 从实机验证过的 ACL 构建树恢复四提案候选
 
 之前跑过四提案短生成的引擎从 ACL 候选树读取缓存。后续重链漏掉该目录的只读挂载，链接到上游基础树的 `libcommon.a`，将零提案限制带回发布包，另一个混部回退候选也受影响。修复后读取原 ACL 构建树，只替换已验证的 Prefill 策略对象，保留 DP 预算对象与四提案支持库。ARM64 重链、ELF 检查及帮助入口均通过。实际 16 rank 启动及四档成绩仍须实机确认。 [重链回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-acl-correct-base-relink.json) · [隔离启动脚本](xllm-colocated-dp-budget/dp-prefill-deferral/run-acl-relink.sh) · [重链代码](xllm-colocated-dp-budget/dp-prefill-deferral/relink_acl_scheduler_candidate.py)
+
+### DSpark 混部回退候选恢复 ACL 构建基线
+
+旧回退包同样链接到了上游基础树。新候选使用已通过实际短生成的 ACL 构建树重编 DSpark 的隐藏态处理及 Worker 文件，继承主队列的 Prefill 调度归档。ARM64 CPU 夹具确认跨组 Prefill 时的两份隐藏态及 cache 顺序，覆盖空组、普通验算和草稿输出。链接后核验实际 ELF、回退符号和四提案标记。设备路径和端到端收益待测。主队列若再次出现缺少 `selected_embeddings`，可按相同口径复测此候选。 [重链入口](xllm-colocated-dp-budget/dspark-dp-fallback/run-dspark-fallback-on-acl.sh) · [结果回执](xllm-colocated-dp-budget/dspark-dp-fallback/xllm-v41-dspark-fallback-on-acl.json)
