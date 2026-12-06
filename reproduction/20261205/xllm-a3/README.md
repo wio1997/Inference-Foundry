@@ -410,3 +410,8 @@ Engram 修复后，协调候选实际推进到低比率稀疏注意力的 token-
 固定 910C ARM64/CANN 9.3.0 开发镜像、1017 W8A8 权重索引和 142 份模型分片已核对。候选转移后校验 6642 个文件，8 张物理卡、16 个逻辑设备在原双锁入口启动。首轮在 rank 0 的 DSpark 草稿初始化退出。实际配置有 `text_config.num_nextn_predict_layers=3`，V4.1 元数据装载没有填入该项。DSpark 适配器沿用 `ModelArgs` 默认值 0，触发检查。
 
 修复仅在 V4.1 草稿适配器按 checkpoint 读草稿层数，并填入原属性。第一次重链因参数候选类型重载不明确而退出，显式指定候选字段容器后，eager 和 ACL 均通过同镜像原生链接及 CPU 入口检查。修订版已接入设备复验队列。目标节点的 8 份冻结数据与 ARM64 AISBench 镜像已核对。ACL 入口要实际返回 16 token、每轮提出四个 token 且 16 个 rank 均触发图重放，才进入四档测量。[草稿层数补丁](xllm-v41-dspark-checkpoint-draft-layers.patch) · [首轮失败和重链回执](xllm-v41-dspark-draft-layer-relink.json) · [打包](export_xllm_v41_candidate.sh) · [收包校验](verify_xllm_v41_candidate_payload.sh)
+
+
+原草稿层修复后的真实启动成功识别 3 层和 128-token KV 页。下一处失败来自 Markov 投影。实际权重两份 header 均为 `[129280, 256]`，Python 根据 C++ 参数分配了 `[129280, 0]`。当前补丁沿用统一草稿配置，把 `text_config.dspark_markov_rank` 读入现有 ModelArgs 的 Markov 维度，并显式拒绝无有效维度的 V4.1 草稿。原始 checkpoint 的三层、捕获层、Markov 矩阵与主模型投影已从 safetensors header 复核。修复后 eager、ACL 均通过原生重链，两份设备包含 6642、6655 个文件，已按摘要校验。生成和正式计分待测。[Markov 绑定补丁](xllm-v41-dspark-markov-rank.patch) · [实机与编译回执](xllm-v41-dspark-markov-rank-receipt.json) · [真实权重 header 核对](audit_xllm_v41_draft_checkpoint.py)
+
+vLLM 固定镜像和复现运行配置已准备在同一台备用 910C 上，启动检查通过 305 项资产、六份模型控制文件和八份输入。等待 xLLM ACL 的四档全部合格，再在同机串行复测 vLLM。入口核对实际计分引擎 SHA、四档输入输出、冷前缀和稳态条件。[同机预置回执](vllm032rc1-xllm-same-node-preflight.json) · [串行队列](queue_vllm_peer_reference_after_xllm.sh)

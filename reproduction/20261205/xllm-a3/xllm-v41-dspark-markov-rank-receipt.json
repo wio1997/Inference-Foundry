@@ -1,0 +1,90 @@
+{
+  "model_geometry": {
+    "config_sha256": "43d3b2bc55626893d59275b32e04068c0fc916f5c382eb91de73bdbade9c88f7",
+    "index_sha256": "c32977056a3e8bb17d2330d566020f49ff65facb022c25035b8d3fcf5d2af3a2",
+    "draft_layers": 3,
+    "capture_layer_ids": [
+      37,
+      38,
+      39
+    ],
+    "markov_rank": 256,
+    "draft_block_size": 5,
+    "routed_experts": 128,
+    "experts_per_token": 3,
+    "tensor_headers": {
+      "mtp.0.main_proj.weight": {
+        "shape": [
+          5120,
+          15360
+        ],
+        "dtype": "BF16"
+      },
+      "mtp.0.main_norm.weight": {
+        "shape": [
+          5120
+        ],
+        "dtype": "BF16"
+      },
+      "mtp.0.embed.weight": {
+        "shape": [
+          129280,
+          5120
+        ],
+        "dtype": "BF16"
+      },
+      "mtp.2.norm.weight": {
+        "shape": [
+          5120
+        ],
+        "dtype": "BF16"
+      },
+      "mtp.2.head.weight": {
+        "shape": [
+          129280,
+          5120
+        ],
+        "dtype": "F32"
+      },
+      "mtp.2.markov_head.embed.weight": {
+        "shape": [
+          129280,
+          256
+        ],
+        "dtype": "BF16"
+      },
+      "mtp.2.markov_head.head.weight": {
+        "shape": [
+          129280,
+          256
+        ],
+        "dtype": "BF16"
+      }
+    }
+  },
+  "device_second_eager_revision": {
+    "startup_engine_sha256": "b3e13c2bf7dfdc5254ddbe77999149b44f578ed0ec22c0e2ca6f2ba92da87b36",
+    "draft_block_size_from_llm_engine": 128,
+    "draft_layers_from_llm_engine": 3,
+    "terminal_exit": 76,
+    "observed_markov_checkpoint_shape": [
+      129280,
+      256
+    ],
+    "observed_expected_shape": [
+      129280,
+      0
+    ]
+  },
+  "root_cause": "PyCausalLM serializes the C++ ModelArgs Markov rank, whose V4.1 draft default was 0. The checkpoint declares the rank in text_config.dspark_markov_rank.",
+  "fixed_revision": {
+    "draft_adapter_sha256": "a4749acbbc06980dc8c62ab227bcdcb13deb0a298469d2716363d3f6ed21e291",
+    "eager_engine_sha256": "a0ebc4017d45311efc31069ffbef4e556f2e4b524ca9dd78ff9c04a61872c361",
+    "acl_engine_sha256": "93a74c964aa35bd43ea19c39f88870debdd88af047d4a5176a849c3c7f7b5e62",
+    "native_relink_exit": 0,
+    "verified_eager_relay_files": 6642,
+    "verified_acl_relay_files": 6655,
+    "generated_output_verified": false,
+    "formal_performance_available": false
+  }
+}

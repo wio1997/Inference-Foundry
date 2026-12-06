@@ -11,6 +11,9 @@ image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
 
 deadline=$((SECONDS + 31500))
 image_ready() {
+  if [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image" 2>/dev/null || true) == "$image arm64" ]]; then
+    return 0
+  fi
   local marker
   for marker in log/vllm-reference-oci-stage.exit log/vllm-peer-import.exit; do
     if [[ -s "$marker" && $(cat "$marker") == 0 ]]; then
