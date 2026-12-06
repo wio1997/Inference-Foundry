@@ -1,0 +1,34 @@
+--- a/xllm/core/scheduler/scheduler_policy.cpp
++++ b/xllm/core/scheduler/scheduler_policy.cpp
+@@ -427,6 +427,7 @@
+   double allocated_estimate_latency = 0;
+   PrefillScheduleResult result = PrefillScheduleResult::SCHEDULED;
+   bool allocation_deferred = false;
++  bool dp_budget_deferred = false;
+   prefill_sequences.clear();
+   prefill_sequences_budget.clear();
+   prefill_sequences.reserve(request->sequences().size());
+@@ -470,6 +471,10 @@
+           << budget.dp_group_token_caps.size() << ")";
+       const size_t group_remaining = budget.dp_group_token_caps[dp_rank] -
+                                      budget.dp_group_token_used[dp_rank];
++      if (group_remaining == 0 && num_tokens != 0) {
++        dp_budget_deferred = true;
++        continue;
++      }
+       num_tokens = std::min(num_tokens, group_remaining);
+     }
+     if (num_tokens == 0) {
+@@ -556,6 +561,12 @@
+     return result;
+   }
+ 
++  if (dp_budget_deferred && prefill_sequences.empty()) {
++    // Leave the request in its prefill queue. The caller can try the other
++    // groups this round and restore the original queue order afterwards.
++    return PrefillScheduleResult::SCHEDULED;
++  }
++
+   // Best-of sequences can progress independently.
+   budget.remaining_token_budget -= allocated_tokens;
+   budget.remaining_seq_budget -= allocated_seqs;
