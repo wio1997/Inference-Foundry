@@ -1,0 +1,38 @@
+--- a/xllm/python/models/deepseek_v4.py
++++ b/xllm/python/models/deepseek_v4.py
+@@ -1443,6 +1443,8 @@
+                 out_flag=False,
+             )
+ 
++        del gate_input, logits
++
+         # 2) EP: zero out non-local expert weights (C++ fused_moe.cpp:843-850).
+         ep_size = self.cfg.ep_size if self.cfg.ep_size > 0 else self.cfg.tp_size
+         if ep_size > 1:
+@@ -1538,7 +1540,7 @@
+             # Bound the W8A8 gate/up temporary for V4.1's gathered prefill.
+             # Routing stays unchanged and the expert outputs are still
+             # reduced once, after all token slices.
+-            tile_rows = 8192
++            tile_rows = 4096
+             if (
+                 self.cfg.model_type in ("deepseek_v41", "deepseek_v41_dspark")
+                 and hidden.size(0) > tile_rows
+--- a/xllm/python/kernels_npu/moe.py
++++ b/xllm/python/kernels_npu/moe.py
+@@ -537,6 +537,7 @@
+     )
+ 
+     sorted_hidden_i8, pertoken_scale = _kernels.dynamic_quant(expanded_hidden)
++    del expanded_hidden
+     if pertoken_scale is None:
+         raise RuntimeError("dynamic_quant did not return a per-token scale")
+     if expert_tokens.numel() < local_expert_count:
+@@ -639,6 +640,7 @@
+         glu_alpha=1.0,
+         glu_bias=0.0,
+     )
++    del gemm1_out
+     return _group_gemm(
+         x=act_i8,
+         weight=w2,

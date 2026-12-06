@@ -210,6 +210,9 @@ def main() -> None:
                     name: hashlib.sha256((model_sources / name).read_bytes()).hexdigest()
                     for name in ('deepseek_v4.py', 'deepseek_v41.py') if (model_sources / name).is_file()
                 }
+                moe_source = package / 'xllm/python/kernels_npu/moe.py'
+                if moe_source.is_file():
+                    scope['python_moe_provider_sha256'] = hashlib.sha256(moe_source.read_bytes()).hexdigest()
         draft_receipt = run / 'draft-verification.json'
         if draft_receipt.is_file():
             draft = json.loads(draft_receipt.read_bytes())

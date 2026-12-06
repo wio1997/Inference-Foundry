@@ -441,3 +441,10 @@ DeepInfer 256K 正式窗口中，四个 DP 驱动进程的设备前向事件均�
 SGLang 256K 混合调度对照的启动参数除运行目录、容器名和唯一新增开关外完全相等。保留仅 Engram 的 111.4364 token/s，启用 mixed chunk 的完整稳态复测为 71.4233 token/s，下降 35.91%。平均 TTFT 55.6180→77.2397 秒，平均 TPOT 87.0→141.4 ms/token。客户端同时存在等待首 token 和流式输出的时段增加 166.48 秒。两组各一轮。下一对照仅启用有界 Prefill 延迟，在存在不齐的 DP 上等待下一次 Prefill 准入，保留 DSPark 与分离轮次。当前可计算的融合下限和具体时间预算见对照契约。[mixed 正式回执](sglang-256k-engram-only-mixed-chunk-audited.json) · [下一项启动核对](sglang-256k-engram-only-prefill-delayer-launch.json) · [验收下限](single-node-contract.md)
 
 DeepInfer Decode 分项设备诊断先行。head32 原队列在起服务前因缺少计分文件退出，已替换为绑定相应入口和计分脚本的独立运行包，在 Decode 完成后接续。[恢复前提及校验](deepinfer-head32-staged-retry.json)
+
+
+8192 行 MoE 版通过 ACL 短生成并进入 32K 预热。之前 3.38 GiB 的 gate/up 分配点已越过，随后第二次 W8A8 分组 GEMM 在申请 30 MiB 时退出，PyTorch 活跃占用约 56.51 GiB。缩为 4096 行，并在最后使用后释放 gate 输入、logits、展开 BF16 隐状态和 gate/up 结果。保留 C16、token 预算、MoE 路由和归约顺序。新容器已启动，预热结果待验证。独立 CANN 9.3 单卡数值检查覆盖混合路由、全远端、一片全远端、末尾余片，四组逐值相等。数值样例覆盖算子输入输出，同模型聚合质量待验。[本轮显存与修复](xllm-v41-moe-workspace-lifetime-32k-retry.json) · [补丁](xllm-v41-moe-prefill-workspace-lifetime.patch) · [原生数值探针](xllm-v41-grouped-moe-tile-native-numeric.json)
+
+DeepInfer 的 32K C16 诊断 32 条全部合格，计分范围显式标记为诊断。四个驱动 rank 的 5/10/15/20 行 Decode 图前向事件加权均值为 53.808/56.209/59.445/60.783 ms。同一批记录的 64 个 Prefill 前向事件均值为 7471.85 ms。此区间用于选择长 Prefill 和交错调度的干预，图内层级耗时仍未知。head32 候选已以已核对的补丁起容器。[Decode/Prefill 分项](deepinfer-pr285-cold-32k-decode-graph-split.json)
+
+进一步的 BF16 显式索引单卡实验将索引顺序和重复分开。新样例的排序且无重复 512 行形状出现约 0.2934 的原生最大绝对误差，Triton 约 0.000244。同集合置换在两种长度下均失配。此前通过的排序样例仍保留，不能把排序及无重复作为此版本部署的充分条件。[反例和复现探针](deepinfer-pr285-prefill-index-order-isolated-device.json) · [索引实验](probe_deepinfer_prefill_index_order.py)
