@@ -810,3 +810,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### DeepInfer 32K 在途路由同机对照
 
 固定 head32 Prefill、内存上限、运行镜像和输入的同机正式结果中，原调度为 116.79 TPS，在途路由为 98.17 TPS，下降 15.95%。在途路由的平均 TPOT 从 102.4 升到 125.4 ms/token，平均 TTFT 从 31.23 升到 34.40 秒。两臂各 8 个 DP 同步步进采样中，满组排队且别组有空位的情况由 2 次降为 0 次。这组样本支持机制指标改善，端到端结果支持保留原调度作为性能对照。 [32K 正式回执与采样](deepinfer-inflight-routing/deepinfer-pr285-inflight-routing-32k-qualified.json)
+
+DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode 步平均从 325.22 升到 382.19 ms，混合运行模式的设备前向从 293.48 升到 339.17 ms。计时区间可能重叠，供下一步检查前向与同步。 [DeepInfer 计时与原件指纹](deepinfer-inflight-routing/deepinfer-pr285-inflight-routing-32k-qualified.json)
+
+### SGLang 256K 提前发布的同机结果
+
+16 个 rank 的服务日志都记录了提前发布。正式 32 条各 1024 token，经独立 SQLite 核对通过，实际启动参数与仅 Engram 控制只差调度代码和开关。吞吐从 111.44 降到 97.15 TPS，平均 TPOT 从 87.0 升到 103.1 ms/token。保留仅 Engram 作为 256K 对照，并用短档跟踪区分上一轮拷贝何时完成。 [正式回执](sglang-decode-before-prefill/sglang-256k-decode-before-prefill-qualified.json)
