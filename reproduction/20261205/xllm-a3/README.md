@@ -680,3 +680,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### xLLM 四档计分备机准备
 
 备机已有 CANN 9.3.0 基础镜像、相同原生引擎和 1017 W8A8 权重。将正式组合候选的运行包清单与备机逐项核对，1787 项复用 1774 项，传输 13 项差异文件和冻结计分资产。重建后全部条目与原包校验一致。八份冻结输入、六份模型控制文件和 142 个分片均核对，原生引擎在固定镜像中通过 CPU 帮助入口，AISBench 客户端为原 ARM64 镜像。最后快照七张物理卡空闲，备机尚未启动整机计分。 [预检回执](xllm-formal-standby/xllm-a3-formal-standby-preflight.json) · [按内容复用运行包](xllm-formal-standby/stage_xllm_standby_package.py) · [备机校验](xllm-formal-standby/verify_xllm_standby_assets.sh) · [同口径四档入口](xllm-formal-standby/run_xllm_formal_standby.sh)
+
+### xLLM 真实冷 32K 的注意力分项
+
+原分段诊断已完成。单条冻结 32768 输入、8 输出的首个内容为 146.51 秒，整个响应为 151.91 秒。四个 TP rank 的采样第 20 层中位索引耗时随容量为 760.16／844.65／893.29／947.91 ms，稠密打分为 126.75／185.09／239.04／798.21 ms，KV 准备为 0.90～1.55 ms。第 39 层复用索引，最后一块稠密打分中位为 789.99 ms。计时含诊断设备同步，仅用于定位。组合正式候选已接续到整机等待阶段，冻结四档成绩待验证。 [真实分段回执](xllm-v41-csa2-cold-stage-split-measured.json) · [解析入口](summarize_xllm_csa2_stage_split.py)
