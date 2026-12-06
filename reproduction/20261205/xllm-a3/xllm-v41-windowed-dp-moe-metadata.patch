@@ -1,0 +1,11 @@
+--- a/xllm/python/models/deepseek_v4.py
++++ b/xllm/python/models/deepseek_v4.py
+@@ -1400,7 +1400,7 @@
+         ):
+             metadata = get_forward_context().metadata
+             counts = tuple(metadata.dp_execution_token_counts)
+-            if not metadata.is_target_verify and max(counts, default=0) > 2048:
++            if max(counts, default=0) > 2048 and not getattr(metadata, "is_target_verify", False):
+                 return self._forward_dp_windows(hidden, ids_for_gate, counts)
+ 
+         hidden, scatter_state = dp_gather_tokens(hidden, self.dp_size, self.dp_rank)

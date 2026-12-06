@@ -53,14 +53,15 @@ def fixture(source, counts, hash_routing=False, graph=False, target_verify=False
             start = sum(counts[:rank])
             return torch.cat(full), SimpleNamespace(scatter=lambda x: x.narrow(0, start, rows))
 
+        metadata = SimpleNamespace(dp_execution_token_counts=counts)
+        if target_verify is not None:
+            metadata.is_target_verify = target_verify
         namespace = dict(
             torch=torch,
             distributed=SimpleNamespace(dp_all_gather=dp_all_gather),
             dp_gather_tokens=dp_gather_tokens,
             in_acl_graph=lambda: graph,
-            get_forward_context=lambda: SimpleNamespace(metadata=SimpleNamespace(
-                dp_execution_token_counts=counts, is_target_verify=target_verify
-            )),
+            get_forward_context=lambda: SimpleNamespace(metadata=metadata),
         )
         methods = functions_from(source, namespace)
         model = SimpleNamespace(
@@ -92,8 +93,8 @@ if __name__ == "__main__":
     source = sys.argv[1]
     print(json.dumps([
         fixture(source, [8242, 8192, 1872, 2], hash_routing=True),
-        fixture(source, [4098, 4098, 4098, 4098]),
-        fixture(source, [2048, 1024, 6, 2], hash_routing=True),
+        fixture(source, [4098, 4098, 4098, 4098], target_verify=None),
+        fixture(source, [2048, 1024, 6, 2], hash_routing=True, target_verify=None),
         fixture(source, [4096, 4, 2048, 8], graph=True),
         fixture(source, [4096, 4, 2048, 8], target_verify=True),
     ]), flush=True)

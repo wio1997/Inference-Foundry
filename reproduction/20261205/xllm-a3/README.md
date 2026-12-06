@@ -572,3 +572,9 @@ SGLang 后续针对 256K 最后一段的真实 QLI 候选采样，统计每个 C
 ### SGLang INT8 评分与有序 TopK 独立比对
 
 重跑保留 FP32 实际差异并单独核对 TopK。12 个查询共 15565 个有效评分，21 个 FP32 值有差异，最大绝对差 3.58e-7。FP64 累加参考评分与 FP32 有序 TopK 均通过各自的逐值检查，覆盖空行、并列分数和乱序物理页。位图编码后交给原生 masked-select 的新打包探针已准备，设备开销待测。[CPU 回执](sglang-qli-compact-int8-score-cpu.json) · [CPU 探针](probe_sglang_qli_compacted_score_cpu.py) · [设备探针](probe_sglang_qli_bitmap_csr.py)
+
+### SGLang 原生 masked-select 设备对照
+
+在 910C 固定 CANN 9.2.0 镜像中，原生 masked-select 对 2048 查询行、262144 key 的合成样本保留了 2614089 个按组排序的候选块和逐行掩码。准备阶段中位数为 15.03 ms，端到端探针墙钟为 15.17 ms。旧的独立打包探针约为 133 ms。本候选额外峰值约 324 MiB，仍需验证 paged KV 实际评分与服务显存余量。[设备回执](sglang-qli-bitmap-csr-device.json) · [探针](probe_sglang_qli_bitmap_csr.py)
+
+xLLM 首个窗口版通过了真实页容量，但固定镜像的 `AttentionMetadataView` 缺少 `is_target_verify`，短请求退出 52。修正版先判断跨 DP 行数，再按运行时属性决定是否应用窗口。ACL 图路径沿用原行序；CPU 补测两组缺少该属性的模型输入，五组回归均通过，已重新提交 16-rank 设备验证。[兼容回执](xllm-v41-windowed-dp-moe-metadata-receipt.json) · [增量补丁](xllm-v41-windowed-dp-moe-metadata.patch)
