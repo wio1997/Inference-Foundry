@@ -690,3 +690,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 第 20 层的实机索引耗时为冷 32K 的主要分项。候选融合 BF16 QK 与 FP32 头归约，每个查询块只计算因果上可能可见的压缩键，补齐屏蔽列后复用原排序与候选块选择。初次矩阵拼接版的索引不一致，保留失败数据。逐查询归约、扩大分数分块后，四个 8192 行对照的词元索引和候选块集合一致。候选块原始顺序有少量变化，消费者使用集合掩码或先按原块号排序。
 
 按容量选择通过验证的分块后，8192／16384／24576／32768 个压缩键的设备中位约为 463.48→444.83、533.17→512.76、591.99→572.58、643.18→611.94 ms。首档额外分配约 206→137 MiB，末档约 261→240 MiB。更大的分块在后两档提高额外显存，组合阶段沿用 128 行。候选只启用同形状的 C1 生产层，原正式四档入口不变。本补丁应用于既有稀疏 Prefill 候选，运行时模块文件名为 `csa2_indexer_triton.py`。实机单卡为合成输入，整机收益待测。 [对照回执](xllm-csa2-fused-indexer/xllm-v41-csa2-fused-indexer-device.json) · [实现](xllm-csa2-fused-indexer/xllm_csa2_fused_indexer.py) · [接入补丁](xllm-csa2-fused-indexer/csa2-score-integration.patch) · [探针](xllm-csa2-fused-indexer/probe_xllm_csa2_fused_indexer.py) · [Ascend Cube 指南](https://github.com/Ascend/triton-ascend/blob/main/docs/en/programming_guide/cube_operator.md)
+
+### xLLM 32K 预热的输出投影工作区
+
+原组合通过 16 rank ACLGraph 重放和四提案短测。32K C16 预热在第 0 rank 的 `o_a` 分组投影申请 258 MiB 时退出。从源码回读实际失败点后，候选在长 eager BF16 路径按 1024 token 行完成同一个分组 einsum。8192 行单卡夹具逐值一致，额外峰值约 160→52 MiB。16512 行的额外峰值约 323→84 MiB，最大 BF16 差为 0.00049，设备时间 1.40→1.94 ms。短尾测试首次逐值校验失败，保留数值差异及容差结果。替换版在主机已接续原四档，备机同步同一模型文件和启动开关。正式吞吐、TTFT、TPOT 与质量待验证。 [失败和修复回执](xllm-v41-tiled-o-a/xllm-v41-tiled-o-a-warmup-recovery.json) · [补丁](xllm-v41-tiled-o-a/deepseek-v41-tiled-o-a.patch) · [单卡入口](xllm-v41-tiled-o-a/probe_xllm_grouped_output_projection.py)
