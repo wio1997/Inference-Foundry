@@ -600,3 +600,13 @@ DeepInfer 原生 BF16 显式索引在 512 行、16384 key 的固定合成样本�
 256 行 Engram 候选进入冷 32K/C16 的查询 RoPE，两个 rank 在拼接新查询时申请 226 MiB 失败。真实模型的 5120×5120 FP32 QuaRot 经核对由 160 个完全相同的 32×32 对角块组成。小块表示的驻留矩阵少约 100 MiB。固定 910C 单卡对实际张量的三种 Engram mask、草稿嵌入和共享输出头逐值一致，CPU Engram 夹具留有最大 0.00390625 的差异记录。[QuaRot 回执](xllm-v41-quarot-compact-and-rope-frontier.json) · [旋转补丁](xllm-v41-quarot-repeated-32.patch)
 
 保留原 RoPE 数学运算，按行分块直接写回新的查询张量。910C 14464×16×512 合成对照逐值一致，额外峰值约 512→6.2 MiB，设备耗时 1.60→7.42 ms。另一个融合核在 FP32 角表产生了小差异，当前整机使用逐值一致的分块候选。紧凑 QuaRot 与查询 RoPE 的组合已用原四档入口正式提交。[RoPE 回执](xllm-v41-query-rope-inplace-device.json) · [模型入口补丁](xllm-v41-eager-query-rope-inplace.patch)
+
+### xLLM 逆 RoPE 与分页解码候选
+
+紧凑 QuaRot 和查询原位 RoPE 版通过短请求，正式冷 32K 预热随后在注意力输出的逆 RoPE 拼接申请 226 MiB 时退出。CSA2 后端返回新分配的输出，允许在 eager 分块中沿用原函数的逆向计算并直接写回。ARM64 CPU 的 513／1025／2051 行正向与逆向对照全部逐值一致。整机候选已提交，仍待冷态分数。[重启回执](xllm-v41-inverse-rope-formal-rearm.json) · [逆向补丁](xllm-v41-eager-inverse-rope.patch) · [对照](inverse-rope/probe_xllm_v41_inverse_rope.py)
+
+旧 CSA2 的短 ACL 路径也会展开全部压缩 KV。候选仅读窗口和最终选中分页行，保持已有的重复列合并、committed padding 和 sink 计算。CPU 的 1／5／5 查询行夹具逐值一致，包括空上下文。设备及图重放仍待验证，当前整机采用旧解码路径。[候选与队列](xllm-v41-csa2-paged-decode-cpu-and-queue.json) · [补丁](xllm-v41-csa2-paged-decode.patch)
+
+### DeepInfer 原生显式索引重复检查
+
+同一固定 provider 的排序去重夹具复现 512 行与 2048 行误差。重复调用最大输出差达 0.463，原 Triton 在 CPU 参考样本上的误差小于 0.00025。导入顺序和绕过显式索引的有界密集分页试验已经准备，设备复验尚未完成。[重复对照回执](deepinfer-native-repeat-device.json) · [重复探针](probe_deepinfer_native_repeat.py)
