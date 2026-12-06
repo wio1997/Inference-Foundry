@@ -66,15 +66,25 @@ def build_engine(build, target, output):
         else token
         for token in link_args
     ]
+    link_args = [
+        token.replace(r"\$ORIGIN", "$ORIGIN")
+        if token.startswith(("-Wl,-rpath,", "-Wl,-rpath="))
+        else token
+        for token in link_args
+    ]
     engine = output / "xllm"
     replace_option(link_args, "-o", engine)
     subprocess.run(link_args, cwd=build, check=True)
     with engine.open("rb") as handle:
         assert handle.read(4) == b"\x7fELF"
+    dynamic = subprocess.check_output(["readelf", "-d", engine], text=True)
+    rpaths = [line for line in dynamic.splitlines() if "RPATH" in line or "RUNPATH" in line]
+    assert rpaths and any("$ORIGIN" in line for line in rpaths)
+    assert all(r"\$ORIGIN" not in line for line in rpaths)
     assert digest(archive) == original_hash
     return {"compiled_source_sha256": digest(source), "scheduler_object_sha256": digest(local_object),
             "scheduler_archive_sha256": digest(local_archive), "engine_sha256": digest(engine),
-            "scheduler_archive_link_references": len(duplicates)}
+            "scheduler_archive_link_references": len(duplicates), "origin_relative_rpath_verified": True}
 
 
 def main():

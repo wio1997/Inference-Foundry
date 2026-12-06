@@ -720,3 +720,5 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 双分配修复版的冷 32K/C16 预热运行了 799.35 秒，随后 rank 8 在 attention 的 `hc_post` 申请 642 MiB 时退出，原 SQLite 完成记录为 0。原启动为 DP4、EP16、全局 16 序列和 32768 token，每次 Prefill 切片 8192 token。现有按 DP 组记账的预算在独立 Prefill 角色生效。
 
 独立候选通过可选环境开关在混部启用同一预算规则。当前配置计算出每组每轮最多 8192 个 Prefill token，保留原全局上限。续片和新到 Prefill 走同一记账入口。实际 ARM64 容器已完成调度对象重编译、隔离引擎链接和 CPU 帮助入口验证。主机与备机已验证新引擎摘要，主机接续原四档。实际运行时预算日志、内存和正式吞吐待后续回执。 [失败与构建记录](xllm-colocated-dp-budget/xllm-v41-colocated-dp-budget-recovery.json) · [调度补丁](xllm-colocated-dp-budget/continuous-scheduler.patch) · [隔离构建](xllm-colocated-dp-budget/build_xllm_colocated_dp_offline.sh) · [编译链接入口](xllm-colocated-dp-budget/build_xllm_scheduler_overlay.py)
+
+首次取得整机后，16 个 rank 的启动参数已生成，进程因 ELF 搜索路径保留了 `$ORIGIN` 前的反斜杠，在模型加载前找不到包内的 `libetcd_wrapper.so`，退出码为 76。重链入口修正 Ninja 命令传给链接器的 RPATH，并检查成品 ELF。主机和备机均在固定 ARM64 镜像的实际包布局中通过动态库解析和 CPU 帮助入口。主机已接续原冷态四档，备机运行包的 1787 个条目仅替换引擎。 [修复回执](xllm-colocated-dp-budget/xllm-v41-relocated-runtime-recovery.json) · [目标运行包预检](xllm-colocated-dp-budget/verify_xllm_relocated_runtime.sh)
