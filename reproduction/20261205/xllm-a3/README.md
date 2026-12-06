@@ -610,3 +610,9 @@ DeepInfer 原生 BF16 显式索引在 512 行、16384 key 的固定合成样本�
 ### DeepInfer 原生显式索引重复检查
 
 同一固定 provider 的排序去重夹具复现 512 行与 2048 行误差。重复调用最大输出差达 0.463，原 Triton 在 CPU 参考样本上的误差小于 0.00025。导入顺序和绕过显式索引的有界密集分页试验已经准备，设备复验尚未完成。[重复对照回执](deepinfer-native-repeat-device.json) · [重复探针](probe_deepinfer_native_repeat.py)
+
+### CSA2 分页解码通过 910C 图重放
+
+ACL 合成夹具的页表、逻辑索引和上下文可在捕获后变化。五查询行和 131072 压缩 KV 位置的对照从 14.95 ms 降至 3.59 ms，额外峰值约 891→19.9 MiB，图重放 BF16 最大绝对差为 6.1e-5。32768 KV 的单行对照未提速，组合只对至少 131072 个压缩位置的图路径启用。独立整机包已装配，当前逆 RoPE 正式回合仍用原解码路径。[ACL 回执](xllm-v41-csa2-paged-decode-acl-device.json) · [长档补丁](xllm-v41-csa2-paged-long-decode.patch)
+
+DeepInfer 在另一颗 910C 逻辑卡上用九次重复的两组子进程，未复现早先大误差。两进程是否导入 stock 模块都通过采样，这项差异无法解释已有反例。绕过原生显式索引的密集分页已找到 band 模式参数约束，修正后进入单卡队列。[对照回执](deepinfer-native-import-and-dense-band.json)

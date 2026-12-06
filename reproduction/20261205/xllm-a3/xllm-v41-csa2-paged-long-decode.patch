@@ -1,0 +1,87 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -60,6 +60,7 @@
+ _SELECTED_INDEXER_KEYS_MIN = 16384
+ _SELECTED_INDEXER_QUERY_TILE = 4
+ _ENABLE_SELECTED_INDEXER = os.environ.get("XLLM_V41_SELECTED_INDEXER") == "1"
++_ENABLE_PAGED_DECODE = os.environ.get("XLLM_V41_CSA2_PAGED_DECODE") == "1"
+ 
+ 
+ def _csa2_prefill_tile_rows(heads: int, key_rows: int) -> int:
+@@ -122,6 +123,39 @@
+     return torch.bmm(scores, selected) / normalizer
+ 
+ 
++def _csa2_paged_decode(
++    query: torch.Tensor,
++    swa_keys: torch.Tensor,
++    indices: torch.Tensor,
++    compressed_cache: torch.Tensor,
++    block_table: torch.Tensor,
++    sequence: int,
++    capacity: int,
++    committed: torch.Tensor,
++    scale: float,
++    sinks: torch.Tensor | None,
++) -> torch.Tensor:
++    # The original dense path applies a boolean mask, so duplicates count once.
++    columns = indices.sort(dim=-1).values
++    swa_count, width = swa_keys.shape
++    valid = (columns >= 0) & (columns < swa_count + capacity)
++    valid[:, 1:] &= columns[:, 1:] != columns[:, :-1]
++    from_swa = columns < swa_count
++    swa_columns = torch.where(valid & from_swa, columns, 0)
++    swa = swa_keys.index_select(0, swa_columns.reshape(-1)).view(*columns.shape, width)
++
++    compressed_rows = torch.where(valid & ~from_swa, columns - swa_count, 0)
++    slots = _cache_slots(block_table, sequence, compressed_rows.reshape(-1), compressed_cache.size(1))
++    compressed = compressed_cache.view(-1, width).index_select(0, slots).view(*columns.shape, width)
++    # The existing dense path zeroes committed padding before attention.
++    compressed.masked_fill_((compressed_rows >= committed).unsqueeze(-1), 0)
++    keys = torch.where(from_swa.unsqueeze(-1), swa, compressed).to(torch.float32)
++    keys.masked_fill_(~valid.unsqueeze(-1), 0)
++    scores = torch.bmm(query.to(torch.float32), keys.transpose(1, 2))
++    normalizer = _csa2_prefill_probabilities_(scores, valid, scale, sinks)
++    return torch.bmm(scores, keys) / normalizer
++
++
+ @dataclass
+ class _SwaGroupMetadata:
+     slot_mapping: torch.Tensor
+@@ -820,7 +854,16 @@
+         capacity = 0
+         if q_lens and ratio > 0 and topk is not None and shared.key_cache is not None:
+             capacity = self._committed_capacity(dsa, ratio, ctx_lens)
+-        compressed_rows = torch.arange(capacity, device=q.device) if capacity > 0 else None
++        paged_decode = (
++            _ENABLE_PAGED_DECODE
++            and dsa.is_acl_graph
++            and capacity >= 131072
++            and shared.key_cache is not None
++            and shared.key_block_table is not None
++            and shared.key_block_table.numel() > 0
++            and all(0 < rows <= 8 for rows in q_lens)
++        )
++        compressed_rows = torch.arange(capacity, device=q.device) if capacity > 0 and not paged_decode else None
+ 
+         out = torch.empty_like(q)
+         token_offset = 0
+@@ -842,6 +885,18 @@
+             positions_seq = prev_ctx + torch.arange(q_len, device=q.device)
+             col_pos = torch.cat((ring_pos, positions_seq), dim=0)
+ 
++            if paged_decode:
++                idxs = _window_visible_idxs(positions_seq, col_pos, self.sliding_window)
++                idxs = torch.cat((idxs, topk[seq, :q_len]), dim=-1)
++                decoded = _csa2_paged_decode(
++                    q_seq, torch.cat((ring_rows, kv_seq), dim=0), idxs,
++                    shared.key_cache, shared.key_block_table, seq, capacity,
++                    torch.div(ctx_len, ratio, rounding_mode="floor"), scale, sinks,
++                )
++                out[token_offset : token_offset + q_len] = decoded.to(q.dtype)
++                token_offset += q_len
++                continue
++
+             compress_kv = None
+             if compressed_rows is not None:
+                 shared_key_cache = shared.key_cache

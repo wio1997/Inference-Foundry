@@ -19,7 +19,7 @@ def dense_selected(q, k, idx, scale, sink, chunk):
     page_width = width // 128
     result = torch.empty_like(q)
     lse = torch.empty((rows,heads),dtype=torch.float32,device=q.device)
-    opts = dict(cmp_ratio=0,ori_mask_mode=0,cmp_mask_mode=0,ori_win_left=0,ori_win_right=0,
+    opts = dict(cmp_ratio=0,ori_mask_mode=4,cmp_mask_mode=0,ori_win_left=width-1,ori_win_right=0,
                 layout_q="TND",layout_kv="PA_BBND",topk_value_mode=1)
     for start in range(0,rows,chunk):
         end=min(start+chunk,rows)
