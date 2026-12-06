@@ -816,3 +816,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### SGLang 256K 提前发布的同机结果
 
 16 个 rank 的服务日志都记录了提前发布。正式 32 条各 1024 token，经独立 SQLite 核对通过，实际启动参数与仅 Engram 控制只差调度代码和开关。吞吐从 111.44 降到 97.15 TPS，平均 TPOT 从 87.0 升到 103.1 ms/token。保留仅 Engram 作为 256K 对照，并用短档跟踪区分上一轮拷贝何时完成。 [正式回执](sglang-decode-before-prefill/sglang-256k-decode-before-prefill-qualified.json)
+
+### SGLang 32K 实测拷贝就绪与 Prefill 关联等待
+
+固定 C16 诊断的 32 条各完整生成 1024 token。目标请求四个 TP rank 各记录 310 次观察，后继批次提交前的拷贝事件全部为 pending。50 次全局 Extend 后继批次中，每个 rank 的结果等待约 34.43 秒，包含的后继批次主机提交约 34.02 秒，占 98.8%。这 50 个窗口在每个 rank 内无重叠。现有仅就绪提前发布模式在观测窗口没有触发机会，后续优先定位 Prefill 提交中的主机等待与设备工作。 [32K 跟踪及原件指纹](sglang-short-phase-trace/sglang-32k-copy-readiness-measured.json)
