@@ -422,3 +422,10 @@ Markov 修复版已经越过此前的权重形状错误。KV 初始化读到 SWA
 DeepInfer 双侧 5400 秒的 256K 正式轮继续执行。SQLite 中间核对得到 14 条 262144→1024，其中两条用量完整且单请求超过旧 1200 秒上限，最长 1378.28 秒。[真实中间回执](deepinfer-pr285-256k-extended-deadline-intermediate.json)
 
 SGLang mixed chunk 入口会先核对固定镜像的服务器解析配置。混合开关生效、chunk 大小为正且算法为 DSPark，才进入测量。将三项保存为可公开的精简回执。[解析验证契约](sglang-256k-mixed-chunk-resolved-gate.json)
+
+
+后续实机确认目标管理器沿无前缀复用路径初始化成功，草稿的三层全是 SWA，仍触发旧检查。前一轮的用例未使用实际的分组准入谓词。实际谓词已经排除滑窗，因此旧分支仍跳过全是滑窗的分组。此次判断覆盖任何非空分组，没有可恢复的历史分区即沿用无复用路径。普通 KV 分配路径继续使用原判断。按实际谓词的七项 C++ 用例、原生重链和收包校验已通过，修正版 eager 已起容器。[补丁](xllm-disable-prefix-for-unanchored-grouped-cache.patch) · [实机反例与修正](xllm-v41-swa-only-draft-prefix-receipt.json)
+
+DeepInfer 256K 双侧 5400 秒完成 16 条预热与 32 条 262144→1024 正式请求。无编译活动，SQLite 独立复算正式墙钟 1838.8189 秒，四条单请求超过旧 1200 秒上限，最长 1818.3509 秒。输出 17.8201 token/s，平均/P99 TTFT 为 339.0687/677.1394 秒，平均/P99 TPOT 为 535.6/1220.8 ms/token。原配方四档齐全，分别达到同机 vLLM 输出吞吐的 18.46%、20.15%、24.80% 和 26.99%。256K 已有约 547.87 秒平均耗时发生在首 token 之后。若这段时间保持不变，即使首 token 等待归零，C16 的条件吞吐上限也约为 29.91 token/s。当前方向仍优先验证实际 Decode 投影和 MoE。[正式回执](deepinfer-pr285-formal-256k-qualified.json) · [同机四档比较](deepinfer-pr285-vllm-standalone-four-tiers.json)
+
+SGLang 256K mixed chunk 在仅 Engram 基准上完成模型就绪，服务器解析的混合调度为真，chunk 大小 8192，算法为 DSPark。正式性能仍待采集。[运行配置回执](sglang-256k-mixed-chunk-resolved-gate.json)
