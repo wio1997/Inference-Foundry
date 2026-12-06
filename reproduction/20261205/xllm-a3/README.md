@@ -896,3 +896,7 @@ packed 配置的 C16、32K 输入及 1024 输出正式窗口完成 32/32，设�
 ### xLLM 冷 64K 正式窗口达到时限
 
 当前冷 64K 正式客户端在 5400 秒阶段上限返回 124，服务器原件记录 12 条正式满长输出，另有先前 16 条预热。正式资格回执缺失。原容器释放后按同机流程运行参考，随后由续测入口选择缺档。 [阶段原件摘要](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-64k-formal-timeout.json)
+
+### SGLang 32K 真实 C4 Decode 两次图回放
+
+rank 12 的目标步 8、native 257 满足纯 Decode 与本地 C4。沿同一请求 marker 内的两个 Ascend launch connection，唯一关联 Model ID 48 和 49。图设备活动分别为 247 和 2993 条，时间并集为 3.23032 和 38.18112 ms。较大图的 DispatchFFNCombine 40 次、覆盖 16.603 ms，单次中位 425.96 微秒，输入首维固定为 5。另有直接 launch flow 归属的 195 条动态活动，时间并集 3.0725 ms。上述测量覆盖一个诊断轮的指定 rank，图角色待源码或标注核对，不能按该轮推导端到端增益。 [设备归属回执](sglang-short-decode-device/sglang-short-decode-real-device-replay.json) · [图归属入口](sglang-short-decode-device/summarize_sglang_decode_graph_replay.py)
