@@ -844,3 +844,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### DeepInfer 大型 FP32 权重分块装载
 
 设备端掩码候选在普通权重加载阶段退出 78。142 个分片的表头中，`mtp.2.head.weight` 是唯一对应 2.47 GiB 设备临时分配的张量。改为约 64 MiB 逐块上卡，保留现有设备端类型转换。固定镜像内 CPU 跨块对照通过。在 910C 单卡的 6601×5120 FP32 转 BF16 对照中结果逐位一致，额外设备显存峰值从 128.93 MiB 降到 64 MiB。补丁应用于既有私有源码树，packed 算子指纹一致。整机质量和端到端成绩待测。 [验证回执](deepinfer-packed-service/packed-weight-load-chunked-validated.json) · [增量补丁](deepinfer-packed-service/packed-weight-load-chunked.patch) · [单卡探针](probe_deepinfer_chunked_weight.py)
+
+### xLLM CANN 9.3 冷 64K 稳态预热和正式入口
+
+64K/C16 的 16 条预热各返回 1024 token，冷前缀、冻结输入、编译稳态及 SQLite 时序均通过，预热输出为 7.7529 token/s。正式 32 条已启动。与同一进程的 32K 稳态预热相比，64K 平均首 token 后耗时从 875.47 升至 1198.32 秒，草稿接受比例 60.75%→61.53%。按 16 个并发槽位且首 token 后耗时不变估算，即使 TTFT 为零也约为 13.67 token/s。接续拆解目标验证前向与跨 rank 等待。 [预热与服务器独立复核](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-64k-warmup-verified.json)

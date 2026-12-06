@@ -1,0 +1,68 @@
+{
+  "scope": "Same xLLM 910C run and production settings, cold 32K and 64K steady warmups, 16 requests per tier. These runs diagnose the pipeline and are not formal throughput results.",
+  "engine_sha256": "9a2913e8e063a2e3e242ec9c6b0420628ed1e9334188fc426fa91da99fdea4dc",
+  "image_config_id": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "logical_devices": 16,
+  "results": [
+    {
+      "input_tokens": 32768,
+      "validation_sha256": "ecd6fd0a59ecfe3211620f1174aead76d4a11f5012cd3cb6b8248d94b4988d08",
+      "details_sha256": "595f2e7ceedd8d137df25138209833efee3ad4ec64ab3439addba538d19a93ec",
+      "client_duration_s": 1405.2933917110786,
+      "server_mean_ttft_ms": 481053.375,
+      "server_mean_tpot_ms": 855.79375,
+      "server_mean_total_ms": 1356519.8625,
+      "server_accepted": 11611,
+      "server_proposed": 19112,
+      "server_verify_rounds": 4778,
+      "last_server_vs_client_finish_delta_s": -0.000231272541,
+      "requests": 16,
+      "concurrency": 16,
+      "output_tokens_per_request": 1024,
+      "steady_activity_passed": true,
+      "zero_prefix_hits_with_expected_admissions": true,
+      "frozen_request_tokens_exact": true,
+      "client_tps": 11.658775382164801,
+      "server_mean_post_first_token_s": 875.4664875000001,
+      "idealized_slot_tps_if_only_ttft_removed": 18.714594143730714,
+      "weighted_accepted_proposals": 0.6075240686479698,
+      "fixed_round_rate_best_acceptance_multiplier": 1.4576850326438466
+    },
+    {
+      "input_tokens": 65536,
+      "validation_sha256": "c115feda81126df7a653792e04d05e6150a15d8e8aa5fe3b53debff8254a2bdc",
+      "details_sha256": "36822a3acde27d6e387f999db8969bc93a2fb15faadbd71e56bfb7262623df12",
+      "client_duration_s": 2113.26611300651,
+      "server_mean_ttft_ms": 821990.375,
+      "server_mean_tpot_ms": 1171.375,
+      "server_mean_total_ms": 2020315.0125,
+      "server_accepted": 11658,
+      "server_proposed": 18948,
+      "server_verify_rounds": 4737,
+      "last_server_vs_client_finish_delta_s": -0.000256740489,
+      "requests": 16,
+      "concurrency": 16,
+      "output_tokens_per_request": 1024,
+      "steady_activity_passed": true,
+      "zero_prefix_hits_with_expected_admissions": true,
+      "frozen_request_tokens_exact": true,
+      "client_tps": 7.752927991018956,
+      "server_mean_post_first_token_s": 1198.3246374999999,
+      "idealized_slot_tps_if_only_ttft_removed": 13.672421885759652,
+      "weighted_accepted_proposals": 0.6152628245725142,
+      "fixed_round_rate_best_acceptance_multiplier": 1.444647758462946
+    }
+  ],
+  "warmup_64k_cli_window_epoch": [
+    1796592844.527864,
+    1796594981.3824027
+  ],
+  "formal_64k_cli_before_epoch": 1796594985.3668752,
+  "interpretation": {
+    "post_first_token_cost_increase_ratio": 0.36878413349888484,
+    "method": "Independent server request.cpp parsing checks full generation length, zero prefix hits and exactly 16 unique completions inside the same SQLite interval.",
+    "assumptions": "The TTFT scenario removes TTFT while holding the observed mean post-first-token service time and 16 occupied request slots constant. The acceptance scenario caps each existing verification at four accepted proposals and holds the verification rate constant.",
+    "next_diagnostic": "Separate target-verification forward and inter-rank wait at representative graph buckets. Mean post-first-token cost rises despite similar proposal acceptance, so Prefill or acceptance changes alone cannot explain the large gap."
+  },
+  "cann": "9.3.0"
+}
