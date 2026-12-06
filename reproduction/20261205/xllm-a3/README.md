@@ -522,3 +522,11 @@ YoCo compact 保留 512 行的诊断计分窗口有 32 个成功请求，输出�
 整机 32K 通过共有专家下投影后，在索引器乘权重处申请 770 MiB 失败。新版让 FP32 分数块不超过 128 MiB，并跨层保存块索引。24640 key 实机样例额外显存峰值约 1564→179 MiB，分数、候选掩码和排序后 TopK 逐值相等。131073 key 的原 TopK 在一整行只有负无穷时出现 507035。空行改用有限占位、随后丢弃所有选择，长档样例的可见行和空行均已核对。基础分块版已启动整机，空行修复已作为后续独立候选。[设备与异常回执](xllm-v41-csa2-indexer-workspace-device.json) · [基础分块补丁](xllm-v41-csa2-indexer-workspace.patch) · [长档空行补丁](xllm-csa2-indexer-empty-long.patch) · [探针](probe_xllm_csa2_indexer_workspace.py)
 
 SGLang 后续针对 256K 最后一段的真实 QLI 候选采样，统计每个 Cube tile 的候选块密度。该轮只回答是否存在可跳过的工作，候选结果与正式性能均待验证。[采样部署回执](sglang-256k-qli-candidate-geometry-queue.json)
+
+### DeepInfer 在线 head32 的独立质量对照
+
+以原版与在线 head32 两个容器运行同一组已知答案。真实 1017 tokenizer 的预检通过，16 条均为 32768 token，首 128 token 前缀各异。答案分布在四个指定位置，每条同时有一个近似名称的干扰项。保留原配方及 0.964 显存比例，分别记录提取结果和精确格式，无正式吞吐结论。当前原版服务已开始装载。[队列](queue_deepinfer_head32_quality.sh) · [质量入口](run_deepinfer_pr285_single.sh) · [探针](probe_deepinfer_head32_quality.py) · [预检回执](deepinfer-pr285-head32-needle-quality-queue.json)
+
+### SGLang QLI 候选观测修正压缩比例
+
+首个 256K 观测请求已到达候选生成路径，观察器只接受 C2，实际候选源为第 20 层 C1，触发请求退出。新版读取两种实际压缩比例，用独立记录保留未知形状。CPU 夹具覆盖 C1、C2 和异常形状的重复观测。重跑安排在质量两臂之后。[观察器](sglang_qli_candidate_work.py) · [失败与重跑记录](sglang-256k-qli-geometry-ratio-recovery.json)

@@ -22,8 +22,12 @@ def candidate_geometry(candidate_rows, first_causal_end, compression_ratio):
     candidate_queries_keys = 0
     full_tile_count = 0
     occupied_tile_count = 0
+    fallback_adjusted_tile_count = 0
+    dense_group_keys = 0
+    compact_group_keys = 0
     structural_fallback_rows = 0
-    grouped_tiles = set()
+    group_fallback = False
+    grouped_blocks = set()
     candidates_per_tile = KEYS_PER_TILE // KEYS_PER_CANDIDATE
     for index, row in enumerate(candidate_rows):
         end = (first_causal_end + index) // compression_ratio
@@ -32,12 +36,28 @@ def candidate_geometry(candidate_rows, first_causal_end, compression_ratio):
         covered = sum(min(KEYS_PER_CANDIDATE, end - block * KEYS_PER_CANDIDATE) for block in blocks)
         dense_queries_keys += end
         candidate_queries_keys += covered
-        structural_fallback_rows += covered < min(TOPK, end)
-        grouped_tiles.update(block // candidates_per_tile for block in blocks)
+        needs_fallback = covered < min(TOPK, end)
+        structural_fallback_rows += needs_fallback
+        group_fallback |= needs_fallback
+        grouped_blocks.update(blocks)
         if (index + 1) % QUERIES_PER_TILE == 0 or index + 1 == len(candidate_rows):
-            full_tile_count += (end + KEYS_PER_TILE - 1) // KEYS_PER_TILE
-            occupied_tile_count += len(grouped_tiles)
-            grouped_tiles.clear()
+            tiles = (end + KEYS_PER_TILE - 1) // KEYS_PER_TILE
+            occupied = len({block // candidates_per_tile for block in grouped_blocks})
+            full_tile_count += tiles
+            occupied_tile_count += occupied
+            dense_group_keys += end
+            if group_fallback:
+                # A group containing an undersized candidate row must retain
+                # the existing dense fallback if it can influence TopK.
+                fallback_adjusted_tile_count += tiles
+                compact_group_keys += end
+            else:
+                fallback_adjusted_tile_count += occupied
+                compact_group_keys += sum(
+                    min(KEYS_PER_CANDIDATE, end - block * KEYS_PER_CANDIDATE) for block in grouped_blocks
+                )
+            grouped_blocks.clear()
+            group_fallback = False
     return {
         "rows": len(candidate_rows),
         "first_causal_end": first_causal_end,
@@ -46,6 +66,9 @@ def candidate_geometry(candidate_rows, first_causal_end, compression_ratio):
         "candidate_query_key_pairs": candidate_queries_keys,
         "full_query_key_tiles": full_tile_count,
         "candidate_occupied_query_key_tiles": occupied_tile_count,
+        "candidate_tiles_with_dense_fallback": fallback_adjusted_tile_count,
+        "dense_group_key_rows": dense_group_keys,
+        "compacted_group_key_rows_with_dense_fallback": compact_group_keys,
         "structural_fallback_rows": structural_fallback_rows,
     }
 
@@ -59,10 +82,24 @@ def observe_producer(partition, published):
         or rank in _CAPTURED_RANKS
     ):
         return
-    if plan.ratio != 2 or tuple(published.shape) != (plan.rows, 1, 2048):
-        raise ValueError("Expected the sampled A3 candidate producer geometry")
-    summary = candidate_geometry(published.detach().cpu().squeeze(1).tolist(),
-                                 plan.causal_end - plan.rows + 1, plan.ratio)
+    shape = tuple(published.shape)
+    row_shape = shape if len(shape) == 2 else (shape[0], shape[2]) if len(shape) == 3 and shape[1] == 1 else ()
+    dtype = str(published.dtype)
+    if (
+        plan.ratio not in (1, 2) or not row_shape or row_shape[0] != plan.rows
+        or not 0 < row_shape[1] <= 2048 or dtype not in ("torch.int32", "torch.int64")
+    ):
+        out = Path(OBSERVATION_DIR) / f"rank{rank}-unsupported-shape.json"
+        try:
+            with out.open("x") as receipt:
+                json.dump({"rank": rank, "shape": shape, "dtype": dtype, "ratio": plan.ratio}, receipt)
+        except FileExistsError:
+            pass
+        return
+    matrix = published.detach().cpu().reshape(row_shape)
+    summary = candidate_geometry(matrix.tolist(), plan.causal_end - plan.rows + 1, plan.ratio)
+    summary["observed_candidate_shape"] = shape
+    summary["observed_candidate_dtype"] = dtype
     summary["rank"] = rank
     summary["global_end"] = plan.global_end
     summary["scope"] = "Candidate eligibility. Device-to-host diagnostic without calibrated timing."

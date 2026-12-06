@@ -7,7 +7,7 @@ cd -- "$root"
 model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
 mode=${3:-formal}
-[[ "$mode" == formal || "$mode" == smoke ]]
+[[ "$mode" == formal || "$mode" == smoke || "$mode" == quality ]]
 phase_seconds=${TASK18_DEEPINFER_PHASE_SECONDS:-1200}
 [[ "$phase_seconds" =~ ^[1-9][0-9]*$ ]]
 profile_args=()
@@ -69,7 +69,7 @@ prefill_mount=()
 if [[ -n "$prefill_overlay" ]]; then
   prefill_overlay=$(realpath -- "$prefill_overlay")
   prefill_target=deepinfer/ascend_910c/ops/attention_prefill.py
-  [[ "$prefill_overlay" == "$root/"* && "$mode" == formal ]]
+  [[ "$prefill_overlay" == "$root/"* && ( "$mode" == formal || "$mode" == quality ) ]]
   [[ $(sha256sum "$host_runtime/source/$prefill_target" | cut -d ' ' -f 1) == 16d67f98e5f2de5b56ee5942ac1ea8c34809760f71081f68afff32abd2d6b662 ]]
   prefill_sha=$(sha256sum "$prefill_overlay" | cut -d ' ' -f 1)
   case "$prefill_sha" in
@@ -85,6 +85,9 @@ fi
 forward_overlay=${TASK18_DEEPINFER_FORWARD_MODE_OVERLAY:-}
 forward_mount=()
 run_pointer=log/active-deepinfer-pr285-single.txt
+if [[ "$mode" == quality ]]; then
+  run_pointer=log/active-deepinfer-pr285-quality.txt
+fi
 benchmark_runner="$launcher_dir/run_xllm_aisbench.py"
 if [[ -n "$forward_overlay" ]]; then
   forward_overlay=$(realpath -- "$forward_overlay")
@@ -186,6 +189,11 @@ mv -- "$out/models.json.next" "$out/models.json"
 python3 "$work/benchmark-adapter/verify_dp_smoke.py" http://127.0.0.1:18538/v1/completions "$out/prefill-smoke.json" "${probe_args[@]}"
 date -Iseconds >"$out/smoke-passed"
 [[ "$mode" != smoke ]] || exit 0
+if [[ "$mode" == quality ]]; then
+  docker exec -i "$name" python3 - "${prefill_variant:-stock}" < "$launcher_dir/probe_deepinfer_head32_quality.py" > "$out/quality.json.next"
+  mv -f -- "$out/quality.json.next" "$out/quality.json"
+  exit 0
+fi
 python3 "$benchmark_runner" --task-root "$root" --engine deepinfer --deepinfer-revision pr285 \
   --run "$out" --model "$model" --reference-tools "$root/aisbench-tools" --campaign-seconds 10500 \
   --phase-seconds "$phase_seconds" "${profile_args[@]}"
