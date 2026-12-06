@@ -554,3 +554,13 @@ SGLang 后续针对 256K 最后一段的真实 QLI 候选采样，统计每个 C
 ### xLLM 候选索引器启用下限验证到 16384 key
 
 同一实机再按 16384／24640／32768／49152 个压缩 key 对照 256 行。选中候选的中位均约 101 ms，有界稠密分别约 594／890／1176／1770 ms。四组均得到相同有效 TopK 集合，额外峰值约 58 MiB。独立候选包把 opt-in 生效下限降至 16384，现有整机仍用原候选，未验证该改动对服务吞吐的影响。[设备回执](xllm-selected-indexer-16k-threshold-device.json) · [下限补丁](xllm-csa2-selected-indexer-min-16k.patch) · [可指定 key 长度的探针](probe_xllm_csa2_selected_indexer.py)
+
+### xLLM 路由专家分块减少峰值显存
+
+5.875 GiB KV 上限版通过了 16 个 rank 的实际页容量检查，32K/C16 预热仍在路由专家融合反量化 SwiGLU 申请 56 MiB 时退出。路由专家分块从 4096 调为 2048 行。在 910C 原生 W8A8 单卡、4097 行的两种路由条件下，输出逐值一致，额外显存峰值约从 606 MiB 降到 323 MiB。均匀和集中路由分别多用约 0.67 和 0.18 ms。整机新候选同时启用 16384 key 起的选中索引器，已通过同一容量检查及短请求，冷 32K/C16 尚在预热。[设备和整机回执](xllm-v41-routed-expert-2048-device.json) · [源码补丁](xllm-v41-routed-expert-2048.patch) · [单卡探针](probe_xllm_routed_gemm_2048.py)
+
+### SGLang 256K 实际候选分布与索引压紧开销
+
+256K、1024 输出、C16 的 C1 诊断在四个 attention TP leader 取得 2048 行样本。合计 256000 个逻辑 tile 中有 127 个为空。对每四行查询取候选块并集后，估算每组剩下 16.17%～16.63% 的 key 行。这是实际候选分布的估算，尚未测得设备或服务提速。[实际候选分布](sglang-256k-qli-c1-candidate-geometry-measured.json)
+
+单卡合成测试逐行核对了原始块号及掩码。排序方案耗时约 556 ms。位图方案各分块约需 141～143 ms，换用原生 scatter 写位图后仍需约 133 ms，其中打包写回占约 118 ms。旧四层复用调用的独立诊断约 98 ms，当前原型未接入服务。CPU INT8 评分的严格逐值检查出现最高 3.58e-7 的差异，测试在有序 TopK 检查前退出。[设备分段回执](sglang-qli-compact-bitmap-device.json) · [分段测量](profile_sglang_qli_bitmap.py) · [INT8 评分探针](probe_sglang_qli_compacted_score_cpu.py)
