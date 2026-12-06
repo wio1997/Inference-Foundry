@@ -100,5 +100,6 @@ if __name__=="__main__":
     torch.npu.manual_seed(55107)
     orig=load(root/"original.py")
     candidate=load(root/"candidate/xllm/python/attention/csa2_attention.py")
-    for rows,keylen in ((256,65536),(256,131072),(256,262144)):
-        print(json.dumps(case(orig,candidate,rows,keylen)),flush=True)
+    key_lengths = tuple(map(int, sys.argv[2:])) or (65536, 131072, 262144)
+    for key_length in key_lengths:
+        print(json.dumps(case(orig, candidate, 256, key_length)), flush=True)

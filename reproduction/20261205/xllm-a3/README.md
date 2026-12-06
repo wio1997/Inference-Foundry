@@ -550,3 +550,7 @@ SGLang 后续针对 256K 最后一段的真实 QLI 候选采样，统计每个 C
 长候选重索引首次取得 910C 单卡实测。在 256 query 行上，65536／131072／262144 压缩 key 的有界稠密对照约为 2344／4674／9332 ms，选中候选均约 100 ms。三组有效 TopK 集合逐值一致。长档候选已装包，未切换当前整机运行，暂无端到端吞吐结论。[实机对照](xllm-selected-indexer-long-device.json)
 
 裸补全方式的 DeepInfer 两臂各返回 16 条输出，均未答中已知代码。保留该轮边界，官方 Chat 编码的配对对照仍在等待上一诊断。[原两臂回执](deepinfer-head32-unformatted-quality-pair-diagnostic.json)
+
+### xLLM 候选索引器启用下限验证到 16384 key
+
+同一实机再按 16384／24640／32768／49152 个压缩 key 对照 256 行。选中候选的中位均约 101 ms，有界稠密分别约 594／890／1176／1770 ms。四组均得到相同有效 TopK 集合，额外峰值约 58 MiB。独立候选包把 opt-in 生效下限降至 16384，现有整机仍用原候选，未验证该改动对服务吞吐的影响。[设备回执](xllm-selected-indexer-16k-threshold-device.json) · [下限补丁](xllm-csa2-selected-indexer-min-16k.patch) · [可指定 key 长度的探针](probe_xllm_csa2_selected_indexer.py)
