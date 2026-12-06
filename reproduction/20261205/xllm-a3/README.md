@@ -806,3 +806,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### xLLM 冷 32K 通过稳态预热并进入正式批次
 
 第二轮预热的全部 16 条冻结输入均返回 1024 token，前缀命中为 0，编译活动检查通过。客户端墙时为 1405.29 秒，较同一服务的首轮短 75.16 秒。服务端平均 TTFT 为 481.05 秒，平均 TPOT 为 855.79 毫秒每 token。原作业已进入 32 条的正式 32K/C16 阶段。两条同机参考等待队列已安全续接，使用原来配方和等待条件。 [实机预热及正式入口回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-32k-steady-warmup-and-formal-entry.json)
+
+### DeepInfer 32K 在途路由同机对照
+
+固定 head32 Prefill、内存上限、运行镜像和输入的同机正式结果中，原调度为 116.79 TPS，在途路由为 98.17 TPS，下降 15.95%。在途路由的平均 TPOT 从 102.4 升到 125.4 ms/token，平均 TTFT 从 31.23 升到 34.40 秒。两臂各 8 个 DP 同步步进采样中，满组排队且别组有空位的情况由 2 次降为 0 次。这组样本支持机制指标改善，端到端结果支持保留原调度作为性能对照。 [32K 正式回执与采样](deepinfer-inflight-routing/deepinfer-pr285-inflight-routing-32k-qualified.json)
