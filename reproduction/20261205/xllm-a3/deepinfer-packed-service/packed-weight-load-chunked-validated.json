@@ -1,0 +1,65 @@
+{
+  "scope": "DeepInfer PR285 packed Prefill candidate, ordinary HF weight loading before model profile",
+  "old_startup": {
+    "exit_code": 78,
+    "observed_allocator_request_gib_rounded": 2.47,
+    "path": "load_covered_params -> TensorReader.read_concat -> TensorReader.read -> Tensor.to",
+    "packed_attention_audit_lines": 0
+  },
+  "checkpoint_headers": {
+    "checked_shards": 142,
+    "range_gib": [
+      2.44,
+      2.5
+    ],
+    "matching_tensors": [
+      {
+        "name": "mtp.2.head.weight",
+        "dtype": "F32",
+        "shape": [
+          129280,
+          5120
+        ],
+        "gib": 2.4658203125
+      }
+    ]
+  },
+  "image_config_id": "sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c",
+  "architecture": "arm64",
+  "cann": "9.2.1",
+  "base_weights_sha256": "3bb9d8271961c2c6553a79db6caf5b03997cebbac7c73ff1619374b4f28ff673",
+  "candidate_weights_sha256": "13e7db49edc14a74f2fe9d7fe048ff0296ec7e86f2502c8b8a498570260400ed",
+  "unchanged_packed_operator_sha256": "d1e41aac53d3bd9e63010b151022b8728e0db0b3ba58f962a478d013c6254d51",
+  "cpu_mount_preflight": {
+    "exit_code": 0,
+    "shape": [
+      3300,
+      5120
+    ],
+    "source_dtype": "float32",
+    "destination_dtype": "bfloat16",
+    "elementwise_equal": true
+  },
+  "device_probe": {
+    "accelerator": "Ascend 910C",
+    "physical_card": 1,
+    "logical_device": 2,
+    "exit_code": 0,
+    "torch": "2.10.0+cpu",
+    "torch_npu": "2.10.0.post7",
+    "shape": [
+      6601,
+      5120
+    ],
+    "source_dtype": "torch.float32",
+    "destination_dtype": "torch.bfloat16",
+    "bitwise_equal": true,
+    "reference_peak_extra_bytes": 135188992,
+    "chunked_peak_extra_bytes": 67108864
+  },
+  "verification_remaining": [
+    "full-model startup",
+    "packed Prefill audit and quality",
+    "cold 32K end-to-end throughput"
+  ]
+}

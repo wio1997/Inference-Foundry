@@ -840,3 +840,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### DeepInfer packed 使用设备端掩码通过同步保护
 
 修复挂载后的首次启动，在真实 model profile 的 packed Prefill 调用处因 `nonzero` 触发 NPU 同步保护，质量入口退出 76。新候选用设备端前缀计数整理固定页并传递有效长度，空页在合并时屏蔽。固定 ARM64 镜像的单卡测试保留同步保护，完整和混合 3 种用例均等值通过。2048 行算子中位从 80.64 降到 29.66 ms，BF16 最大绝对差 0.000488281。512 行混合用例增加额外显存峰值，后续整机确认容量和实际性能。新私有运行包复验通过并进入等待。 [验证回执](deepinfer-packed-service/packed-prefill-device-mask-validated.json) · [增量补丁](deepinfer-packed-service/packed-prefill-device-mask.patch) · [单卡探针](probe_deepinfer_packed_device_mask.py)
+
+### DeepInfer 大型 FP32 权重分块装载
+
+设备端掩码候选在普通权重加载阶段退出 78。142 个分片的表头中，`mtp.2.head.weight` 是唯一对应 2.47 GiB 设备临时分配的张量。改为约 64 MiB 逐块上卡，保留现有设备端类型转换。固定镜像内 CPU 跨块对照通过。在 910C 单卡的 6601×5120 FP32 转 BF16 对照中结果逐位一致，额外设备显存峰值从 128.93 MiB 降到 64 MiB。补丁应用于既有私有源码树，packed 算子指纹一致。整机质量和端到端成绩待测。 [验证回执](deepinfer-packed-service/packed-weight-load-chunked-validated.json) · [增量补丁](deepinfer-packed-service/packed-weight-load-chunked.patch) · [单卡探针](probe_deepinfer_chunked_weight.py)
