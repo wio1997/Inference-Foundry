@@ -888,3 +888,11 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### 同机参考在原 xLLM 释放设备后接续
 
 原 vLLM 等待器要求 xLLM 的四个正式档均通过，导致缺档会阻断同机参考。新入口核对原引擎并等待实际终态与容器释放，再由既有双锁保护 vLLM 和后续参考。旧的两个任务等待器及其 sleep 子进程继承了交接锁。核对文件描述符归属后完成转交，重新获取原锁，新等待器以关闭该描述符的方式启动。夹具覆盖非零退出后的可接续与运行中容器的阻挡。同机参考结束后，续测队列读取原始资格回执，只选择缺档。 [交接回执](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/reference-queue-handoff.json)
+
+### DeepInfer 冷 32K 计分窗的编译影响
+
+packed 配置的 C16、32K 输入及 1024 输出正式窗口完成 32/32，设备 9 个快照均为本任务独占，诊断输出吞吐 154.8738 token/s。正式窗仍有 113 项编译相关文件改变，包含 14 个 NPU 二进制，未达到稳态资格。已从同次运行逐值复核并复制这 14 项，缓存证明包含 240 个 NPU 二进制。关闭审计的同配置补测排在当前 SGLang 短档采样之后。 [诊断与缓存准备](deepinfer-packed-service/packed-32k-compile-affected-diagnostic.json) · [独立正式资格复算](deepinfer-packed-service/audit_deepinfer_packed_32k.py)
+
+### xLLM 冷 64K 正式窗口达到时限
+
+当前冷 64K 正式客户端在 5400 秒阶段上限返回 124，服务器原件记录 12 条正式满长输出，另有先前 16 条预热。正式资格回执缺失。原容器释放后按同机流程运行参考，随后由续测入口选择缺档。 [阶段原件摘要](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-64k-formal-timeout.json)
