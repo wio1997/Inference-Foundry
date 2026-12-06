@@ -872,3 +872,15 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### SGLang 冷 32K 的纯 Decode 图设备采样
 
 在已保存的 32K 请求时间线中，目标 TP 组找到了 93 轮同时满足本地 C4、图运行及全局无 Extend 的 Decode。新入口沿用原双供体镜像和 C16 冻结输入，只在目标 TP 首卡采一次 worker 轮。离线映射要求 scheduler 与 worker 成员唯一且图标记有效，再核对实际 host launch、设备 flow 和 kernel CSV。设备统计计算真实采样区间的并集。原配方干运行和采样条件夹具已通过，真机采样在同节点 DeepInfer 完成后接续。 [预检](sglang-short-decode-device/short-decode-profiler-preflight.json) · [采样器](sglang-short-decode-device/profile_member.py) · [设备摘要](sglang-short-decode-device/summarize_short_decode_device.py)
+
+### DeepInfer 整机 packed profile 和 HTTP 就绪
+
+同一任务容器记录 16 条完整权重加载、16 条运行时适配，随后出现 512 条 2048 行全部进入 packed Prefill 的整机启动 profile。74 个完整启动期快照未见外部设备进程，单设备观察峰值 62805 MiB。模型 HTTP 入口已就绪，真实请求质量与正式计分继续单独核对。 [启动回执](deepinfer-packed-service/packed-profile-http-ready.json)
+
+### xLLM 长档缺失时的独立续测预置
+
+私有续测入口复用已运行的同一引擎与启动脚本，只允许调整有上限的计分时限，并从真机原件识别已经通过和缺失的档位。备选预检识别 32K 合格、64K 正在计分、128K 和 256K 待运行。当前继续原计分过程。 [预检与入口](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/preflight.json)
+
+### DeepInfer 32K Chat 诊断与正式启动
+
+四条真实服务冒烟均返回约定的 16 个 token。32K/C16 Chat 检索的两个短对照和四个插入位置均逐条完全匹配，长请求 16/16。原日志上限已在启动 profile 用完，现有日志只证明 profile 中的 packed 调用。独立请求审计版在冒烟完成后开始记录真实输入，CPU 预检已过。现行冷 32K 正式按配方运行，packed 开启、审计关闭。 [装载、质量和正式启动回执](deepinfer-packed-service/packed-profile-http-ready.json) · [请求审计预检](deepinfer-packed-service/packed-prefill-after-smoke-audit-preflight.json)
