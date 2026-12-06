@@ -1,0 +1,96 @@
+{
+  "scope": "Ascend 910C single-node 16-rank cold 32K C16 warmup. The candidate preserves the frozen profile and KV budget.",
+  "previous": {
+    "run": "routed 2048 + selected indexer from 16384 key",
+    "trial_exit": 1,
+    "ranks_reporting_oom": [
+      8,
+      10
+    ],
+    "allocated_mib": 322,
+    "rank8_free_mib": 279.46,
+    "rank10_free_mib": 281.54,
+    "active_allocated_gib": 56.15,
+    "frame_chain": [
+      "collectives.py:582 all_gather_variable",
+      "collectives.py:376 dp_all_gather",
+      "collectives.py:688 gather_dp_execution_tokens",
+      "moe_parallel.py:77 dp_gather_tokens",
+      "deepseek_v4.py:1386 forward"
+    ],
+    "collectives_source_sha256": "c610a2aca745f3952af6ab58d73d3b978164cda8576043d7c309260a372d150b",
+    "formal_result": null
+  },
+  "candidate": {
+    "model_source_base_sha256": "559f5c7bddcfa72cf7719de4647c6f7355b358ad596df9511093f40912119c9b",
+    "model_source_candidate_sha256": "2ba074eeb925f20be8cc1076f4edfa587b4c5f3e51b73f99978ca273336a006d",
+    "engine_sha256": "78c607eae8a2fbba5ca1cbe3e933896840e42077cce4dca1af73ca54e9a9ae3c",
+    "prefill_window_rows_per_dp_rank": 1024,
+    "prefill_trigger_max_rank_rows_exclusive": 2048,
+    "dp": 4,
+    "hidden_size": 5120,
+    "bytes_per_element": 2,
+    "max_padded_gather_bytes_from_shape": 41943040,
+    "shape_bound_scope": "One padded BF16 gather result. Local input padding, concatenation, HCCL, and expert buffers are additional.",
+    "state": "16-rank pinned-runtime container launched. Warmup and formal score pending."
+  },
+  "cpu_simulated_collectives": {
+    "runtime": "linux/arm64 in the pinned serving image",
+    "case_counts": 5,
+    "each_rank_checked": true,
+    "results": [
+      {
+        "rows": [
+          8242,
+          8192,
+          1872,
+          2
+        ],
+        "hash_routing": true,
+        "windows": 9
+      },
+      {
+        "rows": [
+          4098,
+          4098,
+          4098,
+          4098
+        ],
+        "hash_routing": false,
+        "windows": 5
+      },
+      {
+        "rows": [
+          2048,
+          1024,
+          6,
+          2
+        ],
+        "hash_routing": true,
+        "windows": 0
+      },
+      {
+        "rows": [
+          4096,
+          4,
+          2048,
+          8
+        ],
+        "acl_graph": true,
+        "windows": 0
+      },
+      {
+        "rows": [
+          4096,
+          4,
+          2048,
+          8
+        ],
+        "target_verify": true,
+        "windows": 0
+      }
+    ],
+    "exact_order_and_output_for_all": true,
+    "scope": "The actual model entry point uses fixture collectives and row-wise experts. Native HCCL and full-model quality require device validation."
+  }
+}

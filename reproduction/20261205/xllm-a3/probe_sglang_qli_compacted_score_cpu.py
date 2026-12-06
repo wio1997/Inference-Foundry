@@ -7,12 +7,12 @@ import torch
 from sglang_qli_candidate_compaction import compact_candidate_blocks
 
 
-def scores(q, k, weights, query_scale, key_scale):
+def scores(q, k, weights, query_scale, key_scale, accumulation_dtype=torch.float32):
     """The 910C INT8 golden fixture's FP16 scale and intermediate rounding."""
     raw = torch.matmul(q.float(), k.float().T)
     qk = (raw / 1024).clamp_min_(0).to(torch.float16)
-    head_weights = (weights * query_scale).float()
-    return (qk.float() * head_weights[:, :, None]).sum(dim=1) * key_scale.float()
+    head_weights = (weights * query_scale).to(accumulation_dtype)
+    return (qk.to(accumulation_dtype) * head_weights[:, :, None]).sum(dim=1) * key_scale.to(accumulation_dtype)
 
 
 def valid_topk(values, logical_indices, eligible, topk):
@@ -43,7 +43,10 @@ def main():
     def storage_rows(logical):
         return block_table[logical // page_size]*page_size + logical % page_size
 
-    maximum_delta=0.
+    maximum_delta = 0.0
+    unequal_f32 = 0
+    checked = 0
+    exact_topk = True
     for g,num_blocks in enumerate(count.tolist()):
         section=slice(4*g,4*(g+1))
         selected=(packed[g,:num_blocks,None]*block_size+torch.arange(block_size)).reshape(-1).long()
@@ -59,15 +62,32 @@ def main():
         bits=(1 << torch.arange(4))[:,None]
         eligible=((membership[g,:num_blocks]&bits)!=0).repeat_interleave(block_size,dim=-1)
         eligible &= (selected<visible[section,None])&(selected<k_rows)
-        torch.testing.assert_close(short[eligible],full[:,keys][eligible],rtol=0,atol=0)
-        if eligible.any():
-            maximum_delta=max(maximum_delta,float((short[eligible]-full[:,keys][eligible]).abs().max()))
-        original_picks=valid_topk(full,all_keys[None,:].expand(4,-1),dense_mask,512)
-        packed_picks=valid_topk(short,selected[None,:].expand(4,-1),eligible,512)
-        assert torch.equal(original_picks,packed_picks),g
-    print(json.dumps({"int8_qli_scores_exact":True,"selected_512_indices_exact":True,
-                      "queries":q_rows,"keys":k_rows,"includes_empty_row_and_tie":True,
-                      "reordered_physical_page_table":True,"max_score_difference":maximum_delta}))
+        assert torch.equal(eligible, dense_mask[:, keys] & (selected < k_rows))
+        assert torch.equal(eligible.sum(dim=-1), dense_mask.sum(dim=-1))
+        candidate_scores = short[eligible]
+        baseline_scores = full[:, keys][eligible]
+        checked += candidate_scores.numel()
+        unequal_f32 += int((candidate_scores != baseline_scores).sum())
+        if candidate_scores.numel():
+            maximum_delta = max(maximum_delta, float((candidate_scores - baseline_scores).abs().max()))
+        exact_short = scores(q[section], key_storage[slot], weight[section], query_scale[section],
+                             key_scale[slot], accumulation_dtype=torch.float64)
+        exact_full = scores(q[section], key_storage[long_slot], weight[section], query_scale[section],
+                            key_scale[long_slot], accumulation_dtype=torch.float64)
+        assert torch.equal(exact_short[eligible], exact_full[:, keys][eligible])
+        original_picks = valid_topk(full, all_keys[None, :].expand(4, -1), dense_mask, 512)
+        packed_picks = valid_topk(short, selected[None, :].expand(4, -1), eligible, 512)
+        exact_topk = exact_topk and torch.equal(original_picks, packed_picks)
+    print(json.dumps({
+        "float64_accumulated_reference_exact": True,
+        "float32_scores_exact": unequal_f32 == 0,
+        "float32_distinct_scores": unequal_f32,
+        "float32_checked_scores": checked,
+        "float32_selected_512_ordered_indices_exact": exact_topk,
+        "queries": q_rows, "keys": k_rows, "includes_empty_row_and_tie": True,
+        "reordered_physical_page_table": True, "max_score_difference": maximum_delta,
+    }), flush=True)
+    assert exact_topk
 
 
 if __name__ == "__main__":

@@ -564,3 +564,11 @@ SGLang 后续针对 256K 最后一段的真实 QLI 候选采样，统计每个 C
 256K、1024 输出、C16 的 C1 诊断在四个 attention TP leader 取得 2048 行样本。合计 256000 个逻辑 tile 中有 127 个为空。对每四行查询取候选块并集后，估算每组剩下 16.17%～16.63% 的 key 行。这是实际候选分布的估算，尚未测得设备或服务提速。[实际候选分布](sglang-256k-qli-c1-candidate-geometry-measured.json)
 
 单卡合成测试逐行核对了原始块号及掩码。排序方案耗时约 556 ms。位图方案各分块约需 141～143 ms，换用原生 scatter 写位图后仍需约 133 ms，其中打包写回占约 118 ms。旧四层复用调用的独立诊断约 98 ms，当前原型未接入服务。CPU INT8 评分的严格逐值检查出现最高 3.58e-7 的差异，测试在有序 TopK 检查前退出。[设备分段回执](sglang-qli-compact-bitmap-device.json) · [分段测量](profile_sglang_qli_bitmap.py) · [INT8 评分探针](probe_sglang_qli_compacted_score_cpu.py)
+
+### xLLM DP 收集与专家计算按窗口执行
+
+路由专家 2048 行组合在 32K/C16 预热中退出 1。rank 8 和 10 在 `all_gather_variable` 的不等长填充收集缓冲申请 322 MiB，剩余分别为约 279、282 MiB。候选在每个 DP rank 最多收集 1024 行后完成路由专家、规约和本地行写回。DP4、5120 hidden、BF16 时，单个填充收集缓冲上限为 40 MiB，其他工作区另计。固定 Arm64 镜像的 CPU 入口通过五组模拟收集对照。设备整机已启动，正式结果待压测。[失败堆栈与候选回执](xllm-v41-windowed-dp-moe-receipt.json) · [补丁](xllm-v41-windowed-dp-moe.patch) · [CPU 探针](probe_xllm_v41_windowed_dp_moe.py)
+
+### SGLang INT8 评分与有序 TopK 独立比对
+
+重跑保留 FP32 实际差异并单独核对 TopK。12 个查询共 15565 个有效评分，21 个 FP32 值有差异，最大绝对差 3.58e-7。FP64 累加参考评分与 FP32 有序 TopK 均通过各自的逐值检查，覆盖空行、并列分数和乱序物理页。位图编码后交给原生 masked-select 的新打包探针已准备，设备开销待测。[CPU 回执](sglang-qli-compact-int8-score-cpu.json) · [CPU 探针](probe_sglang_qli_compacted_score_cpu.py) · [设备探针](probe_sglang_qli_bitmap_csr.py)
