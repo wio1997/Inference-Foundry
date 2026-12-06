@@ -1,0 +1,40 @@
+--- a/run_xllm_cann93_bench.sh
++++ b/run_xllm_cann93_bench.sh
+@@ -266,7 +266,7 @@
+   -e "XLLM_V41_DSPARK_EAGER_TRIAL=$eager_trial" \
+   -e "XLLM_V41_DSPARK_ACL_TRIAL=$acl_trial" \
+   -e "XLLM_ENGRAM_HASH_STATE=$engram_hash_state" \
+-  -e XLLM_MAX_CACHE_SIZE=6442450944 -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
++  -e XLLM_MAX_CACHE_SIZE=6308233216 -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
+   -e XLLM_API_ADMISSION_LIMIT=32 "${legacy_env[@]}" \
+   -e PYTHONDONTWRITEBYTECODE=1 --entrypoint /bin/bash "$image" -lc '
+     set -e
+@@ -286,6 +286,28 @@
+   sleep 15
+ done
+ mv -- "$run/models.json.next" "$run/models.json"
++python3 - "$run" <<'CAPACITY'
++import json,re,sys
++from pathlib import Path
++run=Path(sys.argv[1])
++target=5*(262144+1024+4)
++per_rank={}
++for rank in range(16):
++    log=(run/f"rank-{rank}.log").read_text()
++    entries={}
++    for ratio,blocks,block_size in re.findall(
++        r"KVCacheInit\] cr_([12]) shapes: key_cache=\[([0-9]+), ([0-9]+),",log
++    ):
++        entries.setdefault(int(ratio),set()).add(int(blocks)*int(block_size)*int(ratio))
++    assert entries.keys()=={1,2} and all(len(v)==1 for v in entries.values()), (rank,entries)
++    per_rank[rank]=min(next(iter(x)) for x in entries.values())
++minimum=min(per_rank.values())
++out=run/"cache-headroom-capacity.json"
++out.write_text(json.dumps({"kv_budget_bytes":6308233216,"tokens_per_rank":per_rank,
++    "minimum_compressed_token_capacity":minimum,"five_long_requests_token_floor":target,
++    "capacity_margin":minimum-target},indent=2)+"\n")
++assert minimum>=target,(minimum,target)
++CAPACITY
+ trial_request_id=
+ request_headers=()
+ if [[ -n "$trial_stage" ]]; then

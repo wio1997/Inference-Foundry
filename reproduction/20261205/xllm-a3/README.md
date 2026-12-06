@@ -530,3 +530,11 @@ SGLang 后续针对 256K 最后一段的真实 QLI 候选采样，统计每个 C
 ### SGLang QLI 候选观测修正压缩比例
 
 首个 256K 观测请求已到达候选生成路径，观察器只接受 C2，实际候选源为第 20 层 C1，触发请求退出。新版读取两种实际压缩比例，用独立记录保留未知形状。CPU 夹具覆盖 C1、C2 和异常形状的重复观测。重跑安排在质量两臂之后。[观察器](sglang_qli_candidate_work.py) · [失败与重跑记录](sglang-256k-qli-geometry-ratio-recovery.json)
+
+### xLLM 预留 128 MiB 激活空间的整机复验
+
+上一轮索引器版通过原 770 MiB 位置，随后路由专家融合反量化 SwiGLU 申请 56 MiB 时失败。相邻采样中自有进程从 16 降到 15，外来进程为零。已发起同时含长 TopK 空行保护的 KV 预留候选，上限 6→5.875 GiB。按原页形状和实现预算保守估算，每 DP 组仍可覆盖 5 条 256K 加 1024 输出及提案行。启动入口在实际 16-rank 日志检查 C1/C2 页容量，当前仍待空闲整机、实际容量和正式成绩。[启动补丁](xllm-cache-headroom-128m.patch) · [容量与分配回执](xllm-v41-cache-headroom-128m-queue.json)
+
+### xLLM 复用候选时只计算选中的索引评分
+
+保留候选源和因果边界，消费者按原始块号排序，再只计算这些块的 QK 得分。4096 key 的 ARM64 对照与有界稠密的有效 TopK 集合逐值相等，覆盖空行及并列分数。两次单卡队列在设备门禁等待期内未取得设备。当前可选入口保持关闭，NPU 结果待验。[补丁](xllm-csa2-selected-indexer.patch) · [回执](xllm-selected-indexer-cpu-and-device-queue.json) · [CPU 对照](probe_xllm_csa2_selected_indexer_cpu.py) · [NPU 对照](probe_xllm_csa2_selected_indexer.py)
