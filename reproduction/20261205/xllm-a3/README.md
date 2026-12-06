@@ -22,6 +22,10 @@ Engram 哈希文件由当前引擎的 `build_engram_hash_state` 在 CPU 容器�
 
 CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN TVM 的条件下，使用局部符号绑定已经能加载 TileLang 动态库。带 `RTLD_DEEPBIND` 的对照在分配器处退出。Python TVM 模块隔离、同进程设备算子和整模生成仍待验证。 [ELF 复现脚本](probe_xllm_tilelang_tvm_linkage.py)
 
+后续在固定镜像验证了官方文档中的 `ACL_OP_INIT_MODE=1`。同一映射设备的默认配置和该开关均在导入 TileLang 后复现 `cce.product_init`。在镜像副本中同时隔离 ELF 名称、Python TVM 名称和 Cython 导入后，先 CANN 的顺序逐值通过格式转换、256 元素 TileLang 向量加法以及再次转换，退出码为 135。关闭预加载并启用 DEEPBIND 后，CPU 导入退出 0，两个设备变体仍报分配器错误。当前私有 TVM 方案只作为诊断。 [顺序与退出回执](xllm-a3-tilelang-python-isolation-receipt.json) · [私有包构造](prepare_xllm_tilelang_isolation.py) · [同进程设备探针](probe_xllm_cann_tilelang_coexist.py) · [单卡运行入口](run_xllm_cann_init_mode_probe.sh)
+
+已拦截当前 xLLM 原生初始化首次导入 TileLang 的调用栈，入口为可选 KV 索引适配器 `xllm_kernel.ops.kv_cache.tilelang`。单独的诊断补丁可用 `XLLM_PREPARE_OPTIONAL_TILELANG=0` 跳过启动器中可选的四个 TileLang 适配器，默认行为保持原有选择。目标 V4.1 绑定和实际服务仍待验证。 [导入探针](probe_xllm_tilelang_startup_import.py) · [可选适配器诊断补丁](xllm-optional-tilelang-init.patch)
+
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
 [适配补丁](deepseek-v41-a3-engram-uva.patch) 保留 xLLM 原有 TP 行归属及 TP all-gather。候选把每层每个 TP rank 的切片放入容器私有 tmpfs，由同机 DP replicas 共用。UVA 查表沿用 [Foundry A3 INT8/E8M0 实现](../../../compat/runtime/g30/engram_npu_uva.py)，以原始 code 和 scale 字节查表。启用方式为给 `XLLM_V41_ENGRAM_SHM_DIR` 指定本次服务独占的私有 tmpfs 目录。[A3 数值与图重放探针](check_engram_uva.py) 用 17 行 × 256 的确定性数据在单个逻辑设备上验证了 eager、越界行和改写静态输入后的 ACLGraph replay。完整 Engram 表、多 rank 共享加载和整模生成-推理路径仍待验证。[探针与输入核对回执](verified-inputs-and-probe.json)
@@ -48,6 +52,8 @@ CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN
 | 256K | 101.50 → 93.31 | −8.06% | 55316.5 → 55618.7 | 94.5 → 106.9 |
 
 256K 整批增加 28.31 秒。等待首 token 与流式输出重叠的客户端区间增加 40.35 秒，只有流式输出的区间缩短 12.62 秒。256K P99 TPOT 从 166.4 增至 243.4 ms/token。融合版保留为待消融候选，当前无法归因到某一项改动。正式三框架分母待另外两套同口径成绩。 [时间分区复算入口](compare_sglang_fusion_receipts.py)
+
+下一轮用新建的独立运行目录复用原计分入口。分别设置 `TASK18_SGLANG_DONOR_ABLATION=engram-off` 或 `fuseep-off`，每次只关一个开关并限定 256K。CLI 渲染夹具已核对三个分支，实机消融待测。 [消融入口](run_sglang_two_donor_smoke.sh)
 
 DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
 

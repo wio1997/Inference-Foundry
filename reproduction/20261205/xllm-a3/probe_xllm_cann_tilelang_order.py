@@ -4,6 +4,7 @@
 import argparse
 from importlib import metadata
 import json
+import os
 import sys
 
 import torch
@@ -31,9 +32,14 @@ def main():
     parser.add_argument("case", choices=("cann_only", "tilelang_first", "cann_first"))
     args = parser.parse_args()
     torch.npu.set_device(0)
+    count = torch.npu.device_count()
+    if os.environ.get("ASCEND_VISIBLE_DEVICES") and count != 1:
+        raise ValueError("The scope of the Ascend runtime device probe must be one visible device")
     print(json.dumps({
         "case": args.case,
         "device": torch.npu.get_device_name(0),
+        "visible_devices": count,
+        "acl_op_init_mode": os.environ.get("ACL_OP_INIT_MODE"),
         "torch_npu": metadata.version("torch-npu"),
     }), flush=True)
     if args.case != "tilelang_first":

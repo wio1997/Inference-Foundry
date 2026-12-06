@@ -7,6 +7,15 @@ runtime=$(realpath -- "${1:?Staged fusion runtime is required}")
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
 benchmark_lock=${3:-}
 numeric_summary=${4:-}
+ablation=${TASK18_SGLANG_DONOR_ABLATION:-}
+case "$ablation" in
+  '') profile_args=() ;;
+  engram-off|fuseep-off)
+    [[ -n "$benchmark_lock" ]]
+    profile_args=(--profiles 262144)
+    ;;
+  *) exit 64 ;;
+esac
 [[ "$runtime" == "$root/sglang-fusion-inputs/two-donor-runtime."* ]]
 [[ -s "$runtime/fusion-launch-argv.json" && -s "$runtime/fusion-source-receipt.json" ]]
 recipe="$root/foundry-reference-verified/reproduction/20261128/width4-steady"
@@ -49,13 +58,21 @@ device_wait=${TASK18_SGLANG_DEVICE_WAIT_SECONDS:-2700}
 TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" "$device_wait"
 [[ -z $(ss -Hl 'sport = :18167') ]]
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
-python3 - "$runtime/fusion-launch-argv.json" "$out/launch.sh" "$name" "$image" <<'PY'
+python3 - "$runtime/fusion-launch-argv.json" "$out/launch.sh" "$name" "$image" "$ablation" <<'PY'
 import json, shlex, sys
 from pathlib import Path
-source, launch, name, image = sys.argv[1:]
+source, launch, name, image, ablation = sys.argv[1:]
 argv = json.loads(Path(source).read_text())
 assert argv[:2] == ['docker', 'run'] and argv[argv.index('--entrypoint')+2] == image
 assert 'SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH=1' in argv and 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE=1' in argv
+if ablation:
+    flag = {
+        'engram-off': 'SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH',
+        'fuseep-off': 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE',
+    }[ablation]
+    position, = (i for i, value in enumerate(argv) if value == flag + '=1' and argv[i - 1] == '-e')
+    argv[position] = flag + '=0'
+    Path(launch).with_name('donor-ablation.txt').write_text(ablation + '\n')
 argv[argv.index('--name')+1] = name
 argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']
 Path(launch).write_text(shlex.join(argv) + '\n')
@@ -86,5 +103,5 @@ python3 "$root/probe_sglang_fusion_prefill.py" "$out/models.json" "$out/prefill-
 if [[ -n "$benchmark_lock" ]]; then
   model=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["model"])' "$runtime/assets-state.json")
   python3 "$runtime/run_benchmark.py" --engine sglang --runtime-root "$runtime" --model-path "$model" \
-    --server-container "$name" --benchmark-lock "$benchmark_lock" --execute > "$out/aisbench.log" 2>&1
+    --server-container "$name" --benchmark-lock "$benchmark_lock" "${profile_args[@]}" --execute > "$out/aisbench.log" 2>&1
 fi
