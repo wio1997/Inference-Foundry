@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+launcher_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+root=$(realpath -- "${TASK18_DEEPINFER_TASK_ROOT:-$launcher_dir}")
 cd -- "$root"
 model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
@@ -83,6 +84,7 @@ fi
 forward_overlay=${TASK18_DEEPINFER_FORWARD_MODE_OVERLAY:-}
 forward_mount=()
 run_pointer=log/active-deepinfer-pr285-single.txt
+benchmark_runner="$root/run_xllm_aisbench.py"
 if [[ -n "$forward_overlay" ]]; then
   forward_overlay=$(realpath -- "$forward_overlay")
   forward_target=deepinfer/worker/worker.py
@@ -91,7 +93,9 @@ if [[ -n "$forward_overlay" ]]; then
   [[ $(sha256sum "$forward_overlay" | cut -d ' ' -f 1) == 9f16e980a4e1d2cb9f7f0671d7db581c964d402fc237a707d6a1d7b0e076ac22 ]]
   forward_mount=(-v "$forward_overlay:/deepinfer-source/$forward_target:ro" -e DEEPINFER_TASK18_FORWARD_MODE=1)
   run_pointer=log/active-deepinfer-pr285-forward-mode.txt
+  benchmark_runner="$launcher_dir/run_xllm_aisbench.py"
 fi
+test -s "$benchmark_runner"
 
 out=$(mktemp -d "$work/single-run.XXXXXX")
 printf '%s\n' "$gpu_memory_utilization" >"$out/gpu-memory-utilization.txt"
@@ -174,6 +178,6 @@ mv -- "$out/models.json.next" "$out/models.json"
 python3 "$work/benchmark-adapter/verify_dp_smoke.py" http://127.0.0.1:18538/v1/completions "$out/prefill-smoke.json" "${probe_args[@]}"
 date -Iseconds >"$out/smoke-passed"
 [[ "$mode" != smoke ]] || exit 0
-python3 "$root/run_xllm_aisbench.py" --engine deepinfer --deepinfer-revision pr285 \
+python3 "$benchmark_runner" --task-root "$root" --engine deepinfer --deepinfer-revision pr285 \
   --run "$out" --model "$model" --reference-tools "$root/aisbench-tools" --campaign-seconds 10500 \
   --phase-seconds "$phase_seconds" "${profile_args[@]}"

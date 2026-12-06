@@ -101,6 +101,10 @@ DeepInfer 256K 的 16 条预热通过。正式客户端到达 1200 秒时限并�
 
 两轮启动均确认 16 个 rank 完成主模型和草稿图捕获，原配方主模型记录到 1、2、4、5、10、15、20 行的图。当前 910C 不支持图内计时，原前向计时混合了 Prefill 和 Decode。诊断补丁按 Prefill、Decode eager 和图行数拆计，复用已记录的 NPU Event，在既有的输出事件同步后读时长。启动入口独立记录诊断范围和源码指纹，默认计分入口维持原参数。补丁已在固定源码通过应用检查和 CPU 流程验证，尚无真机分项结果。[启动与诊断回执](deepinfer-pr285-32k-graph-mode-scope.json) · [事件归类补丁](deepinfer-worker-forward-mode.patch)
 
+Decode 按模式计时已放入独立真机队列，接在现有 head32 对照之后。队列复用原 32K 输入、编译缓存种子和整机双锁。诊断的 AISBench 文件标记为仅供诊断，队列采用单独快照，无需覆盖原压测脚本。[独立队列](queue_deepinfer_forward_mode.sh) · [计时复算入口](summarize_deepinfer_32k_decode.py)
+
+DeepInfer PR #285 的 CP4 分片发生在 Prefill，Decode attention 中每个 rank 构造完整 64-head Q，输出投影也使用完整 8 组。用实际运行时的 packed MLA provider 比较 64 头与 16 头。5、20 个 query row 分别测试 SWA 和 SWA 加 FP4 CSA，四个 16 头分片拼接后全部与 64 头逐值相等。20 行 CSA 的单调用中位由 0.27835 降至 0.26645 ms，四种形状只提速 3.2%–4.5%。这些数字仅覆盖单卡 MLA，投影、通信及 MoE 仍需分别量化。[单卡回执](deepinfer-pr285-decode-head-shards-device.json) · [设备探针](probe_deepinfer_decode_head_shards.py)
+
 32-head 分块在单卡 512 和 2048 query 行与单次归一化基线逐值相等。2048 行、65536 key 时，四次交错对照中位从 50.747 降到 28.4595 ms，正式对照仍在队列。独立的原生 SparseFlashMla 对有序、无重复的显式索引才得到有效结果。2048 行、65536 key、有序满行的三次计时中位为原 Triton 80.168 ms、原生路径 22.549 ms。原生路径尚需核对线上索引顺序及运行成本，在部分或空行沿用 Triton。[32-head 补丁](deepinfer-prefill-head-tile.patch) · [32-head 设备回执](deepinfer-pr285-prefill-head-tile-device.json) · [有序满行设备回执](deepinfer-pr285-prefill-native-sorted-long-device.json)
 
 xLLM 的稳定 TopK 替代实现通过 12 个设备数值样例。256 query 行、131072 key、Top-512 的中位耗时从 12.396 增至 30.099 ms，另外两档也退化，因此停用。[实现补丁](xllm-csa2-stable-topk.patch) · [设备回执](xllm-csa2-stable-topk-device.json)

@@ -147,6 +147,7 @@ def run_phase(cmd: list[str], log_path: Path, deadline: float, container_id: str
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--task-root', type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument('--run', type=Path, required=True)
     parser.add_argument('--model', type=Path, required=True)
     parser.add_argument('--profiles', type=int, nargs='+', choices=PROFILES, default=PROFILES)
@@ -166,7 +167,7 @@ def main() -> None:
     from validate_requests import validate_request_phase
     from verify_timestamps import verify_phase
 
-    root = Path(__file__).resolve().parent
+    root = args.task_root.resolve()
     run = args.run.resolve()
     if not (run / 'smoke-passed').is_file():
         raise RuntimeError('The model has yet to pass the 16-token generation check')
