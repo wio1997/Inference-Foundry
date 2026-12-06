@@ -1,0 +1,141 @@
+{
+  "scope": "当前 CANN 9.3 xLLM 的真实冷态 32K/C16 第一轮预热。原件保留编译影响标记，仅作为调优诊断。",
+  "run": "xllm-v41-acl-trial.mAdU3j",
+  "engine_sha256": "9a2913e8e063a2e3e242ec9c6b0420628ed1e9334188fc426fa91da99fdea4dc",
+  "retained_validation": {
+    "attempt": "warmup_32768_try1",
+    "filename": "warmup_32768_validated.json",
+    "validated_sha256": "ea41f9040e66942d33fc487c8a8bcb9532ffa0a9656780b3f90b0f8b707259b9",
+    "timing": {
+      "requests": 16,
+      "duration_s": 1480.454912292771,
+      "observed_peak_concurrency": 16,
+      "observed_average_concurrency": 15.223916860685314,
+      "CLI_wall_seconds": 1504.7297892570496,
+      "SQLite_first_request_wall": 1796586243.959244,
+      "SQLite_last_request_wall": 1796587724.4141564,
+      "SQLite_contained_by_CLI_wall": true
+    },
+    "request": {
+      "input_tokens": 32768,
+      "phase": "warmup",
+      "successful": 16,
+      "output_tokens": 1024,
+      "max_concurrency": 16,
+      "exact_actual_inputs_match_shared_dataset": true,
+      "details_sha256": "9246f1109bb49a531ad78a15ddf7acd8fc8f526a56117cab238ef5d86dfa939b",
+      "duration_s": 1480.4549123,
+      "output_tokens_per_s": 11.0669
+    },
+    "steady_activity_passed": false,
+    "changed_compile_files": 12,
+    "compile_file_suffix_counts": {
+      ".so": 2,
+      ".json": 4,
+      ".npubin": 2,
+      ".ttadapter": 2,
+      ".ttir": 2
+    },
+    "compile_marker_count": 0,
+    "cold": true,
+    "prompt_token_delta": "524288",
+    "cache_hit_delta": "0",
+    "retained_phase_boundaries": [
+      {
+        "stage": "before_CLI",
+        "phase": "warmup",
+        "input_tokens": 32768,
+        "wall_epoch_seconds": 1796586227.0646038
+      },
+      {
+        "stage": "after_CLI",
+        "phase": "warmup",
+        "input_tokens": 32768,
+        "wall_epoch_seconds": 1796587731.794393
+      }
+    ]
+  },
+  "server_completions": {
+    "boundary": "server completion metrics from retained warmup window",
+    "requests": 16,
+    "ttft_ms_mean": 494224.1875,
+    "ttft_ms_median": 513948.5,
+    "tpot_ms_mean": 893.61875,
+    "end_to_end_ms_mean": 1408399.375,
+    "post_first_token_ms_mean": 914175.1875,
+    "proposed": 20664,
+    "accepted": 11228,
+    "verified_rounds": 5166
+  },
+  "decode_dominated_sample": {
+    "scope": "经同一 API 读取的进程内累计指标。两端已记录全部预热请求的首 token，等待队列和 Prompt 计数不变。target、draft 和 validation 为工作进程的主机计时，包含等待与准备，不能代替设备事件。",
+    "earlier": {
+      "epoch": 1796587584.6595373,
+      "values": {
+        "num_concurrent_requests": "15",
+        "num_running_requests": "15",
+        "num_waiting_requests": "0",
+        "num_processing_tokens_total_prompt": "524299",
+        "num_processing_tokens_total_generated": "37287",
+        "server_time_to_first_token_latency_milliseconds_count": "17",
+        "speculative_execution_latency_seconds_draft": "46.9588",
+        "speculative_execution_latency_seconds_target": "1219.64",
+        "speculative_execution_latency_seconds_validation": "0.526811",
+        "speculative_num_draft_tokens_total": "5172",
+        "speculative_num_drafts_total": "1293",
+        "scheduling_latency_seconds": "0.0466672"
+      }
+    },
+    "after": {
+      "epoch": 1796587686.1847162,
+      "values": {
+        "num_concurrent_requests": "4",
+        "num_preempted_requests": "0",
+        "num_processing_tokens_total_generated": "44721",
+        "num_processing_tokens_total_prompt": "524299",
+        "num_running_requests": "4",
+        "num_waiting_requests": "0",
+        "prefix_cache_hit_tokens_total": "0",
+        "scheduling_latency_seconds": "0.0553707",
+        "server_time_to_first_token_latency_milliseconds_count": "17",
+        "speculative_execution_latency_seconds_draft": "61.058",
+        "speculative_execution_latency_seconds_target": "1277.27",
+        "speculative_execution_latency_seconds_validation": "0.728276",
+        "speculative_num_draft_tokens_total": "6420",
+        "speculative_num_drafts_total": "1605",
+        "time_to_first_token_latency_milliseconds_count": "17"
+      }
+    },
+    "elapsed_s": 101.52517890930176,
+    "delta": {
+      "num_concurrent_requests": -11,
+      "num_running_requests": -11,
+      "num_waiting_requests": 0,
+      "num_processing_tokens_total_prompt": 0,
+      "num_processing_tokens_total_generated": 7434,
+      "server_time_to_first_token_latency_milliseconds_count": 0,
+      "speculative_execution_latency_seconds_draft": 14.0992,
+      "speculative_execution_latency_seconds_target": 57.63,
+      "speculative_execution_latency_seconds_validation": 0.201465,
+      "speculative_num_draft_tokens_total": 1248,
+      "speculative_num_drafts_total": 312,
+      "scheduling_latency_seconds": 0.008704
+    },
+    "target_share_of_three_timers": 0.8011881997754365
+  },
+  "conditional_bounds": {
+    "post_first_token_capacity_if_ttft_removed_tps": 17.922166586915814,
+    "acceptance_fraction": 0.5433604336043361,
+    "per_round_output_multiplier_if_four_proposals_accepted_at_same_round_rate": 1.5755764304013664
+  },
+  "retry": {
+    "same_frozen_workload": true,
+    "before_cli": 1796587735.6726177,
+    "probe": "2026-12-07T04:11:35+08:00",
+    "prompt_counter_cumulative": 655371,
+    "prefix_hit_counter_cumulative": 0,
+    "concurrency": 16,
+    "cold_retry_completion_pending": true
+  },
+  "formal_score_available": false
+}

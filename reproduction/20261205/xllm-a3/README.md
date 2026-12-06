@@ -794,3 +794,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### 重链后的 xLLM 候选完成 16-rank 真机短生成
 
 完整单机租约下启动 CANN 9.3 正式候选 `9a2913e8…`。11-token 请求真实生成 16 token，所有 16 个 rank 都回放目标 ACLGraph。8 轮验证实际提出 32 个草稿 token，接受 9 个。每个 DP 组的预填预算为 8192 token。冷 32K 预热实测进入并发 16，采样点前缀命中为 0。此回执覆盖短生成与预热起步。 [真机短生成回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-acl-correct-base-live-smoke.json)
+
+### xLLM 新引擎第一轮冷 32K 预热
+
+16 条请求各返回 1024 token，输入 SHA 校验和冷前缀检查通过。首次预热的客户端墙时为 1480.45 秒，期间有 12 个编译文件发生变化，验收流程保留原件后以同一数据重跑。该轮服务器平均 TTFT 494.22 秒，首 token 后均值 914.18 秒。全部请求已获得首 token 的两次采样间隔约 101.53 秒，进程计时中的目标路径增量 57.63 秒，草稿路径 14.10 秒，验证 0.20 秒。计时包含主机准备和等待，可用于选择后续观测点。 [预热稳态检查与现场计时](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-32k-first-warmup-diagnostic.json)
