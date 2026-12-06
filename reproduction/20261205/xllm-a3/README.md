@@ -650,3 +650,5 @@ mHC 复用版继续冷 32K/C16 预热，累计接纳的预填词元确实增加�
 ### DeepInfer 备用节点的软件和固定模型输入
 
 原 aarch64 镜像的 8.77 GB 归档限速传至备用节点，回读 SHA 匹配。镜像归档没有标签，载入后实际 ID 与原版一致。对同机 AISBench 客户端、已验证输入、142 份模型分片和 packed prefill 的真实入口完成预检。备机尚待整机租约，未启动服务。[备机回执](deepinfer-packed-peer-backup-assets.json) · [运行时预置工具](deepinfer-packed-service/stage_deepinfer_packed_peer_runtime.sh)
+
+32K 单条诊断已通过完整 SSE 输出 8 个 token，首个内容 147.27 秒，总耗时 152.72 秒。4 个 8192 行的 rank 4 forward 约为 50.82／29.79／27.46／39.02 秒。采样第 20 层的注意力区间由约 956 增至 1809 ms，专家区间始终约 20 ms。该值包含诊断设备同步，正式 C16 仍以独立计分为准。主机原版 DeepInfer 质量队列因等待整机超时，备机已接续 stock 对照。[测量回执](xllm-v41-cold32k-single-diagnostic-measured.json) · [时程解析](summarize_xllm_cold_trace.py)
