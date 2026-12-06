@@ -758,3 +758,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### xLLM 主备的同机 vLLM 单机对照
 
 主机待执行的 vLLM 对照缺少压测入口要求的 `datasets/manifest.json`。按 Foundry 归档核对 8 份现有输入、6 份模型控制文件及配置指纹后补入原清单。备机同样通过数据核对，vLLM 启动参数经路径替换后与归档一致，四档各有独立预热和正式命令。两处预检均未启动压测，主队列保持原先的整机等待和同机复测顺序。 [主备预检回执](xllm-vllm-same-host-standby/vllm-same-host-standby-preflight.json) · [输入与命令核对](xllm-vllm-same-host-standby/verify_vllm_reference_runtime.py) · [备机准备](xllm-vllm-same-host-standby/stage_vllm_same_host_standby.sh)
+
+### 四个框架的同机备选运行包
+
+在已准备 xLLM 和 vLLM 的 910C 备机补齐 SGLang 原版、SGLang 双供体和 DeepInfer。两套 SGLang 的启动参数直接绑定各自已计分的命令，重绑定本机路径后，每套核验 305 项资产、8 份输入和 8 条干运行命令。DeepInfer 复用固定 A3 原生包，核对了算子文件、8 份输入和配置，并在 CPU 容器通过原生扩展与 FlashMLA 接口导入。四套框架使用同一权重目录及两套现有设备锁，本轮没有启动服务。 [同机备选回执](matched-four-framework-standby-preflight/matched-four-framework-standby-preflight.json) · [SGLang 启动入口](matched-four-framework-standby-preflight/run_sglang_same_host_standby.sh) · [DeepInfer 启动入口](matched-four-framework-standby-preflight/run_deepinfer_same_host_standby.sh)
+
+预置时将两份共享输入校验脚本与相应框架的准备入口放在同一运行目录。SGLang 移植已计分的静态资产和启动命令，DeepInfer 在原 ARM64 包基础上复用备机已核对的数据。 [共享数据准备](xllm-vllm-same-host-standby/prepare_vllm_standby_reference.py) · [共享输入核对](xllm-vllm-same-host-standby/verify_vllm_reference_runtime.py) · [SGLang 资产清单](matched-four-framework-standby-preflight/collect_sglang_standby_assets.py) · [DeepInfer 资产核对](matched-four-framework-standby-preflight/verify_deepinfer_standby.py)

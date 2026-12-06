@@ -1,4 +1,4 @@
-"""Rebind the original single-node vLLM recipe to verified standby assets."""
+"""Rebind a single-node reference recipe to verified standby assets."""
 
 import argparse
 import hashlib
@@ -36,7 +36,7 @@ def verify_locks(pool, legacy):
     assert len(entries) == 32
 
 
-def prepare(runtime, data_source, model, pool, legacy):
+def prepare(runtime, data_source, model, pool, legacy, engine="vllm"):
     plan = load(runtime / "asset-plan.json")
     controls = plan["model_controls"]
     assert len(controls) == 6
@@ -65,7 +65,7 @@ def prepare(runtime, data_source, model, pool, legacy):
         except OSError:
             shutil.copyfile(original, destination)
         assert sha(destination) == row["sha256"], name
-        profile_file = runtime / "configs" / f"aisbench_vllm_{profile}.py"
+        profile_file = runtime / "configs" / f"aisbench_{engine}_{profile}.py"
         compile(profile_file.read_bytes(), profile_file.name, "exec")
 
     state = runtime / "assets-state.json"
@@ -85,8 +85,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("runtime", "data_source", "model", "pool", "legacy"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--engine", choices=("vllm", "sglang"), default="vllm")
     args = parser.parse_args()
-    prepare(*(path.resolve(strict=True) for path in vars(args).values()))
+    paths = (args.runtime, args.data_source, args.model, args.pool, args.legacy)
+    prepare(*(path.resolve(strict=True) for path in paths), engine=args.engine)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Verify archived vLLM input and config artifacts before scoring can start."""
+"""Verify archived single-node inputs and scoring commands before a run."""
 
 import argparse
 import hashlib
@@ -37,7 +37,7 @@ def publish_manifest(destination, raw):
     return True
 
 
-def verify(runtime, model, source):
+def verify(runtime, model, source, engine="vllm"):
     raw = source.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == MANIFEST_SHA256
     manifest = json.loads(raw)
@@ -52,7 +52,7 @@ def verify(runtime, model, source):
         assert row["path"] == "/task/datasets/" + name
         assert row["requests"] == (16 if row["phase"] == "warmup" else 32)
         assert digest(runtime / "datasets" / name) == row["sha256"], name
-        config = f'configs/aisbench_vllm_{row["phase"]}_{row["input_tokens"]}.py'
+        config = f'configs/aisbench_{engine}_{row["phase"]}_{row["input_tokens"]}.py'
         assert config in config_plan
     for rel, expected in config_plan.items():
         if rel.startswith("configs/"):
@@ -68,17 +68,17 @@ def verify(runtime, model, source):
                                      text=True, timeout=15).strip()
     assert client == f"{CLIENT} arm64"
     benchmark = runtime / "run_benchmark.py"
-    plan_raw = subprocess.check_output([sys.executable, "-B", str(benchmark), "--engine", "vllm",
+    plan_raw = subprocess.check_output([sys.executable, "-B", str(benchmark), "--engine", engine,
                                        "--runtime-root", str(runtime), "--model-path", str(model)], timeout=30)
     plan = json.loads(plan_raw)
     assert (plan["engine"], plan["client_image_id"], plan["request_concurrency"], plan["outputs"]) == (
-        "vllm", CLIENT, 16, 1024)
+        engine, CLIENT, 16, 1024)
     assert len(plan["commands"]) == 8
     for command, (length, phase, count) in zip(
         plan["commands"], ((n, phase, count) for n in LENGTHS for phase, count in (("warmup", "16"), ("formal", "32")))
     ):
         assert command[:3] == ["docker", "exec", "<CLIENT_CONTAINER>"]
-        assert f"/task/configs/aisbench_vllm_{phase}_{length}.py" in command
+        assert f"/task/configs/aisbench_{engine}_{phase}_{length}.py" in command
         assert command[command.index("--num-prompts") + 1] == count
 
     installed = publish_manifest(runtime / "datasets/manifest.json", raw)
@@ -93,5 +93,6 @@ if __name__ == "__main__":
     parser.add_argument("runtime", type=Path)
     parser.add_argument("model", type=Path)
     parser.add_argument("source", type=Path)
+    parser.add_argument("--engine", choices=("vllm", "sglang"), default="vllm")
     args = parser.parse_args()
-    verify(args.runtime.resolve(strict=True), args.model.resolve(strict=True), args.source.resolve(strict=True))
+    verify(args.runtime.resolve(strict=True), args.model.resolve(strict=True), args.source.resolve(strict=True), args.engine)
