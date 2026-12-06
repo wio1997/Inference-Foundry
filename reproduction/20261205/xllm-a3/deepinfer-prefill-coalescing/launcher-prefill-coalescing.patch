@@ -1,0 +1,60 @@
+--- a/run_deepinfer_pr285_single.sh
++++ b/run_deepinfer_pr285_single.sh
+@@ -64,6 +64,20 @@
+ [[ "$python_deps" == "$work/python-deps."* && -s "$python_deps/tile_kernels/__init__.py" ]]
+ [[ "$provider" == "$work/operator-build."* && -s "$provider/provider-abi-registration.json" ]]
+ sha256sum -c "$provider/operator-archives.sha256"
++
++coalescing_bundle=${TASK18_DEEPINFER_PREFILL_COALESCE_BUNDLE:-}
++coalescing_mount=()
++if [[ -n "$coalescing_bundle" ]]; then
++  coalescing_bundle=$(realpath -- "$coalescing_bundle")
++  [[ "$coalescing_bundle" == "$root"/log/deepinfer-prefill-coalescing-runtime.* ]]
++  (cd -- "$coalescing_bundle" && sha256sum --check --quiet SHA256SUMS)
++  [[ $(cat "$coalescing_bundle/cpu-preflight.exit") == 0 ]]
++  native=_so/ascend-910c-cann9.2-aarch64/_C.cpython-312-aarch64-linux-gnu.so
++  coalescing_mount=(-e DEEPINFER_PREFILL_COALESCE_POLLS=4
++    -v "$coalescing_bundle/_C.cpython-312-aarch64-linux-gnu.so:/deepinfer-source/deepinfer/$native:ro"
++    -v "$coalescing_bundle/config.py:/deepinfer-source/deepinfer/config.py:ro"
++    -v "$coalescing_bundle/environ.py:/deepinfer-source/deepinfer/environ.py:ro")
++fi
+ prefill_overlay=${TASK18_DEEPINFER_PREFILL_OVERLAY:-}
+ prefill_mount=()
+ if [[ -n "$prefill_overlay" ]]; then
+@@ -88,6 +102,9 @@
+ if [[ "$mode" == quality ]]; then
+   run_pointer=log/active-deepinfer-pr285-quality.txt
+ fi
++if [[ -n "$coalescing_bundle" ]]; then
++  run_pointer="log/active-deepinfer-pr285-prefill-coalescing-$mode.txt"
++fi
+ benchmark_runner="$launcher_dir/run_xllm_aisbench.py"
+ if [[ -n "$forward_overlay" ]]; then
+   forward_overlay=$(realpath -- "$forward_overlay")
+@@ -110,6 +127,7 @@
+ 
+ out=$(mktemp -d "$work/single-run.XXXXXX")
+ printf '%s\n' "$gpu_memory_utilization" >"$out/gpu-memory-utilization.txt"
++if [[ -n "$coalescing_bundle" ]]; then cp -- "$coalescing_bundle/SHA256SUMS" "$out/prefill-coalescing-assets.sha256"; fi
+ if [[ -n "$prefill_overlay" ]]; then
+   sha256sum "$prefill_overlay" >"$out/prefill-overlay.sha256"
+ fi
+@@ -156,7 +174,7 @@
+   -e TRITON_CACHE_DIR=/run-task/triton -e ASCEND_PROCESS_LOG_PATH=/run-task/ascend \
+   -e PYTHONPATH=/provider:/deepinfer-source:/flashmla:/python-deps:/benchmark-adapter \
+   -v "$host_runtime/source:/deepinfer-source:ro" -v "$flashmla:/flashmla:ro" -v "$provider:/provider:ro" \
+-  "${prefill_mount[@]}" "${forward_mount[@]}" "${yoco_env[@]}" \
++  "${prefill_mount[@]}" "${forward_mount[@]}" "${yoco_env[@]}" "${coalescing_mount[@]}" \
+   -v "$python_deps:/python-deps:ro" -v "$work/benchmark-adapter:/benchmark-adapter:ro" \
+   -v "$out:/run-task" -v "$model:/model:ro" \
+   -w /deepinfer-source --entrypoint /bin/bash "$image" -lc '
+@@ -169,6 +187,9 @@
+     export ASCEND_CUSTOM_OPP_PATH="$vendor${ASCEND_CUSTOM_OPP_PATH:+:$ASCEND_CUSTOM_OPP_PATH}"
+     export LD_LIBRARY_PATH="$vendor/op_api/lib:$torch_npu_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+     mkdir -p /run-task/triton /run-task/ascend
++    if [[ -n "${DEEPINFER_PREFILL_COALESCE_POLLS:-}" ]]; then
++      python3 -c "import hashlib, json; from pathlib import Path; import torch; from deepinfer import _C, envs; p=Path(_C.__file__); print(json.dumps(dict(sha256=hashlib.sha256(p.read_bytes()).hexdigest(), prefill_coalesce_polls=envs.DEEPINFER_PREFILL_COALESCE_POLLS, prefill_any_attempt_interval=envs.DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL)))" >/run-task/prefill-coalescing-runtime.json
++    fi
+     exec python3 -u /benchmark-adapter/task18_deepinfer_pr285.py --model /model \
+       --ep 16 --cp 4 --max-num-seqs 4 --max-num-batched-tokens 8192 --max-model-len 270336 \
+       --gpu-memory-utilization "$TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION" \

@@ -742,3 +742,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 短档诊断已用同一镜像、原双供体开关和冻结输入完成 32K、64K 两档启动预检，预检未启动服务或取得设备。只排入 32K/C16 跟踪，等待现有 SGLang 发布实验结束，保留另一档供验证需要时使用。跟踪沿用四个 TP rank 的结果回收、下一批模式和全局 Extend 观测，报告首 token 后的耗时构成。 [预检回执](sglang-short-phase-trace/sglang-short-phase-trace-preflight.json) · [执行入口](sglang-short-phase-trace/run_sglang_mixed_trace.sh) · [队列入口](sglang-short-phase-trace/queue_sglang_short_phase_trace.sh)
 
 首次排队后发现所选采集器缺少下一批模式和拷贝就绪字段。旧等待进程在服务启动前退出，重新用已经验证过的采集器从固定调度源码生成挂载文件，并复核两档冻结输入摘要一致。新队列同时检查两个采集文件的摘要和实际产出的字段。复现时用采集器的两个位置参数传入固定调度源码和生成的 `scheduler.py`，并将通用跟踪工具与生成文件放在同一工具目录。 [采集器源码](sglang-short-phase-trace/sglang_scheduler_trace.py)
+
+### DeepInfer 按可接纳 Prefill 的 DP 组安排批次
+
+32K head32 候选已测 116.79 token/s。在保留其首 token 后的平均耗时时，即使首 token 等待归零，C16 的吞吐上限仍为 156.36 token/s，低于同机 vLLM 的 369.07。另一轮带模式探针的旧调度对照中，每 rank 的前向总计数与已标注模式计数有缺口，原探针排除了占位批次。按模式匹配前保留这部分未归因时间。 [时长复算与取舍](deepinfer-prefill-coalescing/deepinfer-32k-prefill-coalescing-motivation.json)
+
+候选复用现有全组统一步型的投票和二次非空检查。仅在启用新调度时，两个可接纳的 DP 组可立即一起 Prefill。只剩一个组时有有限次数的等待，已开始的续片和终止请求可立即通过。ARM64 原生扩展和四进程 Gloo 调度验证通过。用原服务目录及固定镜像核对了关闭和启用两种配置，原 ANY 投票间隔仍为 1。独立启动包已预置，未启动 NPU 服务，实际等待、质量及端到端收益待复验。 [原生与加载回执](deepinfer-prefill-coalescing/deepinfer-prefill-coalescing-native.json) · [调度补丁](deepinfer-prefill-coalescing/prefill-coalescing.patch) · [启动入口补丁](deepinfer-prefill-coalescing/launcher-prefill-coalescing.patch)
