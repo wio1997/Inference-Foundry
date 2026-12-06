@@ -1,0 +1,97 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -61,6 +61,7 @@
+ _SELECTED_INDEXER_QUERY_TILE = 4
+ _ENABLE_SELECTED_INDEXER = os.environ.get("XLLM_V41_SELECTED_INDEXER") == "1"
+ _ENABLE_PAGED_DECODE = os.environ.get("XLLM_V41_CSA2_PAGED_DECODE") == "1"
++_ENABLE_PAGED_GRAPH_INDEXER = os.environ.get("XLLM_V41_CSA2_PAGED_GRAPH_INDEXER") == "1"
+ 
+ 
+ def _csa2_prefill_tile_rows(heads: int, key_rows: int) -> int:
+@@ -239,16 +240,25 @@
+     block_size: int,
+     topk: int,
+     offset: int,
++    *,
++    page_table: torch.Tensor | None = None,
++    sequence: int = 0,
++    capacity: int | None = None,
+ ) -> torch.Tensor:
+     # The producer emits each block at most once. Sorting original IDs keeps
+     # the dense path's lower-column preference on equal scores.
+-    capacity = index_k.size(0)
++    capacity = index_k.size(0) if capacity is None else capacity
+     blocks = block_indices.long().sort(dim=-1).values
+     rows = blocks.unsqueeze(-1) * block_size + torch.arange(block_size, device=blocks.device)
+     rows = rows.flatten(-2)
+     valid = (rows >= 0) & (rows < visible.unsqueeze(-1)) & (rows < capacity)
+     safe = torch.where(valid, rows, 0)
+-    keys = index_k.index_select(0, safe.reshape(-1)).view(*safe.shape, index_k.size(-1)).float()
++    row_ids = safe.reshape(-1)
++    flat_keys = index_k
++    if page_table is not None:
++        row_ids = _cache_slots(page_table, sequence, row_ids, index_k.size(1))
++        flat_keys = index_k.view(-1, index_k.size(-1))
++    keys = flat_keys.index_select(0, row_ids).view(*safe.shape, index_k.size(-1)).float()
+     weighted = torch.bmm(query.float(), keys.transpose(1, 2)).relu_()
+     weighted.mul_(weight.float().unsqueeze(-1))
+     score = weighted.sum(dim=1).masked_fill_(~valid, float("-inf"))
+@@ -735,8 +745,6 @@
+                 rows_per_seq.append(torch.full((q_len, 0), -1, dtype=torch.int32, device=q_idx.device))
+                 token_offset += q_len
+                 continue
+-            compressed_indices = torch.arange(capacity, device=index_cache.device)
+-            index_k = self._gather_cache_rows(index_cache, block_table, seq, compressed_indices)
+             # A compressed group is visible to query p once p has passed its
+             # last token: visible(p) = (p + 1) // ratio;
+             # rows past this sequence's committed count (or past the graph's
+@@ -752,7 +760,14 @@
+             eager = not bool(getattr(dsa, "is_acl_graph", False))
+             tile_rows = _indexer_prefill_tile_rows(q_seq.size(1), capacity) if eager else _INDEXER_QUERY_TILE
+             bounded = tile_rows < min(q_len, _INDEXER_QUERY_TILE)
+-            packed_pool = eager and (q_len >= _INDEXER_QUERY_TILE or capacity > 16384 * self.candidate_block_size)
++            graph_paged = (
++                _ENABLE_PAGED_GRAPH_INDEXER and not eager and 0 < q_len <= 8
++                and capacity >= 131072 and index_cache.dtype == torch.bfloat16
++                and block_table.numel() > 0
++            )
++            packed_pool = graph_paged or (
++                eager and (q_len >= _INDEXER_QUERY_TILE or capacity > 16384 * self.candidate_block_size)
++            )
+             pool = None
+             if 0 <= self.candidate_source_layer_id < layer_id:
+                 if shared.candidates is None or seq >= len(shared.candidates):
+@@ -765,11 +780,20 @@
+                     raise RuntimeError(
+                         f"DeepSeek-V4.1 reindex layer {layer_id} has no candidate pool for sequence {seq}"
+                     )
+-            selected_indexer = (
+-                _ENABLE_SELECTED_INDEXER and eager and capacity >= _SELECTED_INDEXER_KEYS_MIN
+-                and pool is not None and pool.dtype == torch.int32 and index_k.dtype == torch.bfloat16
++            has_selected_pool = (
++                pool is not None and pool.dtype == torch.int32 and index_cache.dtype == torch.bfloat16
+                 and pool.size(-1) * self.candidate_block_size >= self.index_topk
+             )
++            paged_indexer = graph_paged and has_selected_pool
++            selected_indexer = has_selected_pool and (
++                paged_indexer or (_ENABLE_SELECTED_INDEXER and eager and capacity >= _SELECTED_INDEXER_KEYS_MIN)
++            )
++            if paged_indexer:
++                index_k = index_cache
++                compressed_indices = None
++            else:
++                compressed_indices = torch.arange(capacity, device=index_cache.device)
++                index_k = self._gather_cache_rows(index_cache, block_table, seq, compressed_indices)
+             if selected_indexer:
+                 tile_rows = min(tile_rows, _SELECTED_INDEXER_QUERY_TILE)
+             for tile_start in range(0, q_len, tile_rows):
+@@ -781,6 +805,9 @@
+                         q_seq[tile_start:tile_end], index_k, w_seq[tile_start:tile_end],
+                         pool[tile_start:tile_end], num_visible_groups, self.candidate_block_size,
+                         self.index_topk, offset,
++                        page_table=block_table if paged_indexer else None,
++                        sequence=seq,
++                        capacity=capacity if paged_indexer else None,
+                     ))
+                     continue
+                 score = _indexer_score(

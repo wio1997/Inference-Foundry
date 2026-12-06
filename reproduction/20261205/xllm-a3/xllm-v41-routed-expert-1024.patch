@@ -1,0 +1,11 @@
+--- a/xllm/python/models/deepseek_v4.py
++++ b/xllm/python/models/deepseek_v4.py
+@@ -1586,7 +1586,7 @@
+             # Bound the W8A8 gate/up temporary for V4.1's gathered prefill.
+             # Routing stays unchanged and the expert outputs are still
+             # reduced once, after all token slices.
+-            routed_tile_rows = 2048
++            routed_tile_rows = 1024 if self.cfg.model_type == "deepseek_v41" and not in_acl_graph() else 2048
+             if (
+                 self.cfg.model_type in ("deepseek_v41", "deepseek_v41_dspark")
+                 and hidden.size(0) > routed_tile_rows
