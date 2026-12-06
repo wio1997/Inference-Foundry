@@ -24,6 +24,10 @@ Engram 哈希文件由当前引擎的 `build_engram_hash_state` 在 CPU 容器�
 
 五行 SWA 的 CPU 对照使用实际 CSA2 张量路径。按请求保留五行时与逐 token 提交一致。提前扩展为五条序列时，后四行会读取尚未写入的历史槽。候选在验证时保留 V4.1 请求组，叠加两处 DFlash 修改后已通过固定 Arm64/CANN 编译数据库的语法检查。仍需设备验证压缩状态、拒绝回退与 ACLGraph，原四提案启动保护继续生效。 [按请求验证补丁](xllm-v41-draft-verify-request-blocks.patch) · [SWA 对照入口](probe_xllm_v41_verify_swa.py)
 
+实测 eager CSA2 CPU 张量路径。覆盖 C1 与 C2、6 个跨滑窗前缀及五行验证后接受 1 到 5 行，共 60 组。恢复生成的最大绝对差为 1.1921e-7，可见索引、Key、SWA 及 C2 半组状态逐值一致。压缩投影与输入用固定夹具，调度器、接受采样和 ACLGraph 未覆盖。 [C1/C2 探针](probe_xllm_v41_verify_compressed_rollback.py) · [CPU 回执](xllm-v41-c1c2-rollback-cpu-receipt.json)
+
+固定版 ACLGraph 的准入检查要求每个 token 对应一行元数据。用五行输入和一行请求块表在 CPU 重现拒绝。独立候选的四提案实机诊断仅允许单机共置的 Python/Ascend 入口、eager 和 auto 索引，必须显式设置 `XLLM_V41_DSPARK_EAGER_TRIAL=1`。启动校验已通过 Arm64/CANN 语法检查。隔离构建初次缺 TorchNPU 头文件别名，其后已在构建容器补回。图路径和完整真机验证仍待完成。 [准入探针](probe_xllm_v41_verify_acl_layout.py) · [诊断补丁](draft-eager-trial-admission.patch) · [构建脚本](build_xllm_v41_eager_candidate.sh) · [准入和语法回执](xllm-v41-acl-layout-and-eager-admission.json)
+
 挂载混合投影补丁后，16 个 rank 越过原权重 scale 失败点，随后在 MoE INT8 权重布局转换报 `cce.product_init` 缺失。单卡对照中，仅用 CANN 时转换逐值一致。先导入 TileLang 会复现 CANN 错误，先执行 CANN 转换则在导入 TileLang 时缺失 TVM 类型符号。固定镜像内两套 TVM 使用相同 SONAME，文件摘要不同。 [三组设备对照](xllm-a3-cann-tilelang-linkage.json) · [顺序探针](probe_xllm_cann_tilelang_order.py)
 
 CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN TVM 的条件下，使用局部符号绑定已经能加载 TileLang 动态库。带 `RTLD_DEEPBIND` 的对照在分配器处退出。Python TVM 模块隔离、同进程设备算子和整模生成仍待验证。 [ELF 复现脚本](probe_xllm_tilelang_tvm_linkage.py)
@@ -35,6 +39,8 @@ CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN
 零提案启动保留全部 8 个 Engram 共享分片，仅 4 个 rank 完成权重加载。首层的 4 把文件锁仍由已关闭分片文件描述符的加载进程持有。原生 Arm64 `MAP_SHARED` 夹具复现了映射存续时的持锁行为，加入显式解锁后第二次打开可立即取锁。修复在写入和就绪标记发布之后释放锁，异常路径也释放。08:54 重跑后 16 个 rank 均确认模型初始化成功。接下来的 KV 缓存分配因分组布局缺少 INT8 索引 scale 而在 16 个 rank 退出。已为当前零提案诊断增加 `TASK18_XLLM_SMOKE_AUTO_INDEXER=1`，让索引使用镜像默认的模型 dtype。四组各 16 个模拟 rank 命令已核对，正式入口仍传入 INT8。下一次零提案实机诊断等待整机。 [源码补丁](xllm-v41-engram-mmap-lock.patch) · [Arm64 探针](probe_xllm_engram_mmap_lock.py) · [验证与重启回执](xllm-a3-engram-mmap-lock-receipt.json)
 
 09:22 启动的零提案复验用镜像默认索引缓存，在原 6 GiB KV 预算下完成 16 个 rank 的模型和分组缓存初始化。4 个 rank 随后在 CSA2 可见性索引申请 8.03 GiB 时退出。候选沿用原 256 行分块计算，仅将可见性索引与掩码构造移入同一分块。固定 Arm64 镜像的 CPU 对照覆盖 1、256、257、513 行及 SWA、C1、C2，12 组输出逐值一致，掩码最大 256 行。已排队在同样的镜像、权重和零提案设置下复验。 [分块补丁](xllm-v41-csa2-query-tile.patch) · [CPU 探针](probe_xllm_csa2_query_tile.py) · [实际失败和候选回执](xllm-a3-csa2-query-tile-receipt.json)
+
+09:35 启动的分块版在全部 16 个 rank 通过模型和 KV 初始化，日志中未复现原可见性索引失败。启动预热随后在 HCCL 异步栈报告 1074790400 字节的设备内存分配失败。09:45 开始的零提案复验保留图启用与原 6 GiB KV 设置，通过 `TASK18_XLLM_SMOKE_LAZY_GRAPH=1` 将启动图预热延迟到真请求。两组零提案设置和正式设置的 48 个模拟 rank 参数均核对。 [真机启动和重试回执](xllm-a3-csa2-tiled-device-startup.json)
 
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 

@@ -98,6 +98,14 @@ case "${XLLM_SMOKE_NO_DRAFT:-0}" in
     ;;
   *) exit 64 ;;
 esac
+case "${XLLM_SMOKE_LAZY_GRAPH:-0}" in
+  0) ;;
+  1)
+    [[ "$profile" == current && "${XLLM_SMOKE_NO_DRAFT:-0}" == 1 ]]
+    common+=(--disable_graph_warmup=true)
+    ;;
+  *) exit 64 ;;
+esac
 if [[ "$profile" == current ]]; then
   current=()
   for flag in "${common[@]}"; do

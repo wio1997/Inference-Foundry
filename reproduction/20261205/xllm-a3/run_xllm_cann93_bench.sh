@@ -15,6 +15,8 @@ smoke_no_draft=${TASK18_XLLM_SMOKE_NO_DRAFT:-0}
 [[ "$smoke_no_draft" == 0 || ( "$smoke_no_draft" == 1 && -n "$local_smoke_stage" ) ]]
 smoke_auto_indexer=${TASK18_XLLM_SMOKE_AUTO_INDEXER:-0}
 [[ "$smoke_auto_indexer" == 0 || ( "$smoke_auto_indexer" == 1 && "$smoke_no_draft" == 1 ) ]]
+smoke_lazy_graph=${TASK18_XLLM_SMOKE_LAZY_GRAPH:-0}
+[[ "$smoke_lazy_graph" == 0 || ( "$smoke_lazy_graph" == 1 && "$smoke_no_draft" == 1 ) ]]
 engram_hash_state=${TASK18_XLLM_ENGRAM_HASH_STATE:-}
 if [[ -n "$engram_hash_state" ]]; then
   engram_hash_state=$(realpath -- "$engram_hash_state")
@@ -209,6 +211,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -e "XLLM_PACKAGE_DIR=$package" -e "XLLM_TASK_ROOT=$root" -e "XLLM_RUN_DIR=$run" -e "XLLM_RUNTIME_PROFILE=$runtime_profile" \
   -e "XLLM_SMOKE_NO_DRAFT=$smoke_no_draft" \
   -e "XLLM_SMOKE_AUTO_INDEXER=$smoke_auto_indexer" \
+  -e "XLLM_SMOKE_LAZY_GRAPH=$smoke_lazy_graph" \
   -e "XLLM_ENGRAM_HASH_STATE=$engram_hash_state" \
   -e XLLM_MAX_CACHE_SIZE=6442450944 -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
   -e XLLM_API_ADMISSION_LIMIT=32 "${legacy_env[@]}" \
