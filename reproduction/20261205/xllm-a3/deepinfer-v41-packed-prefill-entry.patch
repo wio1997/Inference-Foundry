@@ -1,0 +1,24 @@
+--- a/deepinfer/model_executor/layers/attention_backend.py
++++ b/deepinfer/model_executor/layers/attention_backend.py
+@@ -1,3 +1,5 @@
++import os
++
+ import torch
+ from flash_mla import flash_mla_sparse_fwd, flash_mla_with_kvcache, fused_norm_rope_attn_rope_cast
+ from flash_mla.flash_mla_interface import FlashMLASchedMeta
+@@ -64,6 +66,15 @@
+     if PLATFORM.is_ascend_910c:
+         from deepinfer.ascend_910c.ops.attention_prefill import flash_mla_sparse_fwd as a3_sparse_fwd
+ 
++        if os.environ.get("DEEPINFER_TASK18_PACKED_PREFILL") == "1":
++            from deepinfer.ascend_910c.ops.attention_prefill_packed import prefill_packed_if_supported
++
++            packed = prefill_packed_if_supported(
++                query, kv_a_with_mqa, index_topk, softmax_scale, attn_sink,
++                index_length, a3_sparse_fwd,
++            )
++            if packed is not None:
++                return packed
+         output, _max_logits, lse = a3_sparse_fwd(
+             query, kv_a_with_mqa, index_topk.unsqueeze(1), sm_scale=softmax_scale,
+             attn_sink=attn_sink, topk_length=index_length,

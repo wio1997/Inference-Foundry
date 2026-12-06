@@ -616,3 +616,11 @@ DeepInfer 原生 BF16 显式索引在 512 行、16384 key 的固定合成样本�
 ACL 合成夹具的页表、逻辑索引和上下文可在捕获后变化。五查询行和 131072 压缩 KV 位置的对照从 14.95 ms 降至 3.59 ms，额外峰值约 891→19.9 MiB，图重放 BF16 最大绝对差为 6.1e-5。32768 KV 的单行对照未提速，组合只对至少 131072 个压缩位置的图路径启用。独立整机包已装配，当前逆 RoPE 正式回合仍用原解码路径。[ACL 回执](xllm-v41-csa2-paged-decode-acl-device.json) · [长档补丁](xllm-v41-csa2-paged-long-decode.patch)
 
 DeepInfer 在另一颗 910C 逻辑卡上用九次重复的两组子进程，未复现早先大误差。两进程是否导入 stock 模块都通过采样，这项差异无法解释已有反例。绕过原生显式索引的密集分页已找到 band 模式参数约束，修正后进入单卡队列。[对照回执](deepinfer-native-import-and-dense-band.json)
+
+### DeepInfer 以密集分页替代显式索引 Prefill
+
+在固定 910C provider 上按每条查询的选中 KV 构造 128 行页，用原生 band 注意力评分，然后合并 FP32 log-sum-exp 并计入一次真实 sink。2048 行、64 行分块的单设备合成对照从 80.21 ms 降至 19.17 ms，额外峰值约 453→349 MiB。512 行混合夹具含 250 行新路径，空行、变长和无效索引继续用原实现。回退行逐值相等，新路径 BF16 最大差 0.000488，LSE 最大差 9.54e-7。已把运行时入口接入合格配置的诊断模式，待已有整机队列释放后执行官方 Chat 与冷 32K/C16。结果仍需真实模型和正式四档确认。[设备与队列回执](deepinfer-packed-prefill-device-and-queue.json) · [入口补丁](deepinfer-v41-packed-prefill-entry.patch) · [整机队列](deepinfer-packed-service/queue_deepinfer_packed_prefill.sh)
+
+### xLLM 在已拥有的 FFN 残差缓冲中执行 mHC 后处理
+
+逆 RoPE 候选越过上一处，随后两台逻辑 rank 的 FFN mHC 后处理申请 642 MiB 时退出。仅 eager、同 dtype 且连续的本层新残差允许原位回写。原生计算分成 512 行小块，静态图和注意力的残差所有权保持原实现。CPU 所有权夹具包括空、短、尾行及不连续场景，五组通过；其底层计算用数学 stub。正式整机新一轮已起，实际内核和四档成绩待回执。[设备失败与队列](xllm-v41-eager-hc-post-reuse-queue.json) · [补丁](xllm-v41-hc-post-reuse.patch)

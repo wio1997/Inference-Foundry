@@ -1,0 +1,41 @@
+{
+  "scope": "xLLM 910C 16-rank frozen cold 32K C16 first profile. The discovered allocation is at the FFN mHC epilogue after the latest attention fixes.",
+  "prior": {
+    "exit": 1,
+    "qualifying_score": null,
+    "allocation_mib": 642,
+    "operation": "deepseek_v41.py:378 hc_post (caller: FFN residual epilogue)",
+    "ranks": [
+      {
+        "rank": 8,
+        "free_mib": 740.03
+      },
+      {
+        "rank": 10,
+        "free_mib": 725.89
+      }
+    ],
+    "attention_inverse_rope_earlier_in_same_layer": true
+  },
+  "candidate": {
+    "base_model_sha256": "df7dfa952f94e70dce9a866178ba258fffc1db0eaa04318107ab143568c75956",
+    "model_sha256": "5c087b2e1bb6cbfdd95b333e013cff40320950e21211e66f129d8cffc0f0791c",
+    "row_budget": 512,
+    "operation": "Reuse the FFN's private, newly produced residual storage. Eager executor only; native kernel and ACL capture control unchanged.",
+    "mock_cpu": {
+      "exit": 0,
+      "rows": [
+        0,
+        511,
+        513,
+        3073,
+        513
+      ],
+      "strided_final_control": true,
+      "all_exact": true,
+      "reused_only_eligible": true
+    },
+    "full_service_container_started": true,
+    "benchmark_result_pending": true
+  }
+}

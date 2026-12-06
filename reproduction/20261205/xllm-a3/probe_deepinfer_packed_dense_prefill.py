@@ -19,7 +19,10 @@ def dense_selected(q, k, idx, scale, sink, chunk):
     page_width = width // 128
     result = torch.empty_like(q)
     lse = torch.empty((rows,heads),dtype=torch.float32,device=q.device)
-    opts = dict(cmp_ratio=0,ori_mask_mode=4,cmp_mask_mode=0,ori_win_left=width-1,ori_win_right=0,
+    # The provider requires a sink tensor. This value underflows its weight
+    # to zero for finite attention data; the real sink is applied once below.
+    zero_weight_sink = torch.full_like(sink, -1e30)
+    opts = dict(cmp_ratio=0,ori_mask_mode=4,cmp_mask_mode=0,ori_win_left=127,ori_win_right=0,
                 layout_q="TND",layout_kv="PA_BBND",topk_value_mode=1)
     for start in range(0,rows,chunk):
         end=min(start+chunk,rows)
@@ -27,19 +30,26 @@ def dense_selected(q, k, idx, scale, sink, chunk):
         # Key indices remain in their original order and repeated slots contribute once
         # per occurrence, as in the stock Triton attention.
         picked=k.index_select(0,idx[start:end].reshape(-1).long()).view(-1,128,1,dimension)
-        table=torch.arange(local*page_width,dtype=torch.int32,device=q.device).view(local,page_width)
-        cu_q=torch.arange(local+1,dtype=torch.int32,device=q.device)
-        used=torch.full((local,),width,dtype=torch.int32,device=q.device)
+        queries = local*page_width
+        query = q[start:end].repeat_interleave(page_width, dim=0)
+        table=torch.arange(queries,dtype=torch.int32,device=q.device).view(-1,1)
+        cu_q=torch.arange(queries+1,dtype=torch.int32,device=q.device)
+        used=torch.full((queries,),128,dtype=torch.int32,device=q.device)
         metadata=native.npu_sparse_flash_mla_metadata(
-            heads,1,dimension,cu_seqlens_q=cu_q,seqused_ori_kv=used,batch_size=local,
-            max_seqlen_q=1,max_seqlen_ori_kv=width,has_ori_kv=True,has_cmp_kv=False,**opts,
+            heads,1,dimension,cu_seqlens_q=cu_q,seqused_ori_kv=used,batch_size=queries,
+            max_seqlen_q=1,max_seqlen_ori_kv=128,has_ori_kv=True,has_cmp_kv=False,**opts,
         )
         output, normalization=native.npu_sparse_flash_mla(
-            q[start:end],ori_kv=picked,ori_block_table=table,cu_seqlens_q=cu_q,seqused_ori_kv=used,
-            sinks=sink,metadata=metadata,softmax_scale=scale,return_softmax_lse=True,**opts,
+            query,ori_kv=picked,ori_block_table=table,cu_seqlens_q=cu_q,seqused_ori_kv=used,
+            sinks=zero_weight_sink,metadata=metadata,softmax_scale=scale,return_softmax_lse=True,**opts,
         )
-        result[start:end].copy_(output)
-        lse[start:end].copy_(normalization.reshape(local,heads))
+        normalization=normalization.reshape(local,page_width,heads).float()
+        output=output.reshape(local,page_width,heads,dimension).float()
+        one_lse=torch.logsumexp(normalization,dim=1)
+        full_lse=torch.logaddexp(one_lse,sink)
+        weights=torch.exp(normalization-full_lse[:,None,:])
+        result[start:end].copy_((output*weights.unsqueeze(-1)).sum(dim=1))
+        lse[start:end].copy_(one_lse)
     return result,lse
 
 
