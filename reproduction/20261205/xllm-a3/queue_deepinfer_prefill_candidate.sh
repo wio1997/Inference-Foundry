@@ -25,7 +25,7 @@ test -s "$baseline/aisbench/formal_32768_validated.json"
 test -s "$baseline/gpu-memory-utilization.txt"
 if [[ -n "$prior" ]]; then
     prior=$(realpath -m -- "$prior")
-    [[ "$prior" == "$root/log/deepinfer-forward-mode."*"/diagnostic.exit" || "$prior" == "$root/log/sglang-256k-prefill-delay.exit" ]]
+    [[ "$prior" == "$root/log/deepinfer-forward-mode."*"/diagnostic.exit" || "$prior" == "$root/log/sglang-256k-prefill-delay.exit" || "$prior" == "$root/log/sglang-prefill-delay-allocator."*"/run.exit" ]]
 fi
 
 exec {guard_fd}> "$root/log/$queue_lock.lock"

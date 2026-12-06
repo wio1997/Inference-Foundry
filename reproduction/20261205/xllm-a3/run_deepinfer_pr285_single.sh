@@ -75,6 +75,7 @@ if [[ -n "$prefill_overlay" ]]; then
   case "$prefill_sha" in
     78873115d4cf70fb4fe5c3aefdbfdd11971c20f5c18534542e1791d4f7b75a35) prefill_variant=normalize-once ;;
     2cd0f6d0341ea8aad8cd31c8e878c1b8376da7a06e05c789699ab5dc08157e4b) prefill_variant=normalize-once-head32 ;;
+    ae73d9ad23d15b5340afec9e01ba130cfab33b5c3d446bb31c5f874672936def) prefill_variant=online-softmax-head32 ;;
     *) printf 'Unverified DeepInfer Prefill overlay\n' >&2; exit 64 ;;
   esac
   prefill_mount=(-v "$prefill_overlay:/deepinfer-source/$prefill_target:ro"

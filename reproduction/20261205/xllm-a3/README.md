@@ -482,3 +482,13 @@ mHC 分块后的 32K/C16 预热进入共有专家路径，两个 rank 在 FP32 S
 ### xLLM 共有专家原生 BF16 SwiGLU
 
 固定 CANN 9.3.0 镜像及 910C 单卡上，复用已有 `npu_clipped_swiglu`。8192×4608 BF16 输入的单算子中位耗时从 Torch 分块版 2.417 ms 降到 0.102 ms，额外分配均约 52 MiB，原始非分块版为 1.050 ms 和约 288 MiB。数值检查覆盖 783360 个有限边界配对，逐值相等，65281 处有符号零位型不同。实际入口覆盖 5 到 32768 行，包含非连续和其它截断值的保留路径，六组下游动态 INT8 和 scale 也逐值相等。候选包已核对，原有 Torch 分块整机轮继续，端到端收益待测。[回执](xllm-v41-shared-swiglu-native-bf16-receipt.json) · [补丁](xllm-v41-shared-swiglu-native-bf16.patch) · [性能探针](probe_xllm_native_swiglu.py) · [边界配对](probe_xllm_swiglu_boundaries.py) · [入口和量化探针](probe_xllm_swiglu_dispatch.py)
+
+### xLLM CSA2 稠密 Prefill 的分数缓冲
+
+32K/C16 预热越过共有专家，随后两 rank 在 CSA2 生成概率时申请 516 MiB 失败。仅当原查询分块超过 128 MiB 的 FP32 分数预算时缩小块，分数缓冲原位转为概率。ACLGraph 保留原路径。16 头、33024 key 的单卡样例中，257 行的最大 BF16 绝对差为 0.0009766，PyTorch 峰值额外分配从约 1552 MiB 降到 197 MiB。单次设备事件 9.46→6.60 ms，未单独复测波动。候选一并启用已验证的 BF16 SwiGLU，已进双锁队列，正式端到端待测。[补丁](xllm-v41-csa2-prefill-score-workspace.patch) · [真实回执](xllm-v41-csa2-prefill-score-workspace-receipt.json) · [单卡验证](probe_xllm_csa2_budget.py)
+
+### DeepInfer 在线归一化的 32 头分块
+
+保留原在线 softmax，只调整 QK 和 PV 的头分块。固定 910C 镜像上，三个正确性样例和两个计时样例的 BF16 输出与原版逐值一致。64 头、640 TopK 时，512／2048 行算子中位分别从 20.40／80.34 ms 降至 10.36／40.46 ms。冷 32K 整机对照等同期 SGLang 释放设备，输出质量和正式吞吐待测。[设备回执](deepinfer-pr285-online-softmax-head32-device.json) · [源码补丁](deepinfer-prefill-online-head32.patch) · [整机入口](run_deepinfer_pr285_single.sh) · [队列入口](queue_deepinfer_prefill_candidate.sh)
+
+YoCo compact 保留 512 行的诊断计分窗口有 32 个成功请求，输出吞吐 65.02 token/s，原配方为 68.13。预热出现 192 个编译产物变化，整轮退出 1，当前未纳入正式基线，保留诊断边界。[诊断回执](deepinfer-pr285-yoco-compact-512-diagnostic-32k.json)

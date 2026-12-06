@@ -1,0 +1,66 @@
+{
+  "model": "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8",
+  "cann": "9.3.0",
+  "hardware": "Ascend 910C",
+  "image_config_sha256": "344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "engine_sha256": "78c607eae8a2fbba5ca1cbe3e933896840e42077cce4dca1af73ca54e9a9ae3c",
+  "previous_formal_failure": {
+    "input_tokens": 32768,
+    "concurrency": 16,
+    "exit": 1,
+    "validated_warmup": false,
+    "ranks": [
+      8,
+      10
+    ],
+    "frame": "csa2_attention.py:722 exp(scores - row_max)",
+    "requested_mib": 516,
+    "reported_free_mib": [
+      602.37,
+      619.93
+    ]
+  },
+  "original_csa2_sha256": "a8d4b0d7ba79aaec258a458926a6b0ba20c40c12b1568334e53cbc663910c90f",
+  "candidate_csa2_sha256": "a0afd754100eb9161f70d5b154f96333c7ece8ad56afc52b9e6aa6c98166a64f",
+  "patch_sha256": "e687741adf1b8b26504e0607264b916afbef9581d08d57f6649fc436dd053dc8",
+  "scope": "One physical 910C pair locked, testing one die with synthetic BF16 inputs, paired device events plus allocation from Torch.",
+  "candidate_end_to_end": "Dual-lock job live. Candidate also uses native clipped BF16 SwiGLU. No accepted 32K warmup or throughput at this checkpoint.",
+  "single_device": {
+    "checks": [
+      {
+        "queries": 256,
+        "heads": 16,
+        "keys": 16384,
+        "sinks": false,
+        "candidate_query_rows_per_tile": 128,
+        "max_abs_bf16_error": 0.0009765625,
+        "all_equal": false,
+        "reference": {
+          "device_ms": 5.056119918823242,
+          "additional_peak_allocated_bytes": 809519616
+        },
+        "candidate": {
+          "device_ms": 3.115760087966919,
+          "additional_peak_allocated_bytes": 176164864
+        }
+      },
+      {
+        "queries": 257,
+        "heads": 16,
+        "keys": 33024,
+        "sinks": true,
+        "candidate_query_rows_per_tile": 63,
+        "max_abs_bf16_error": 0.0009765625,
+        "all_equal": false,
+        "reference": {
+          "device_ms": 9.458259582519531,
+          "additional_peak_allocated_bytes": 1627425280
+        },
+        "candidate": {
+          "device_ms": 6.595019817352295,
+          "additional_peak_allocated_bytes": 207065088
+        }
+      }
+    ]
+  }
+}
