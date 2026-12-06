@@ -1,0 +1,36 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -690,7 +690,6 @@
+             kv_seq = torch.where(ctx_len > 0, kv_seq, 0)
+             positions_seq = prev_ctx + torch.arange(q_len, device=q.device)
+             col_pos = torch.cat((ring_pos, positions_seq), dim=0)
+-            window_idxs = _window_visible_idxs(positions_seq, col_pos, self.sliding_window)
+ 
+             compress_kv = None
+             if compressed_rows is not None:
+@@ -707,18 +706,21 @@
+                 compress_kv.masked_fill_(~valid_rows.unsqueeze(-1), 0)
+             if compress_kv is not None:
+                 kv_cat = torch.cat((ring_rows, kv_seq, compress_kv), dim=0)
+-                idxs = torch.cat((window_idxs, topk[seq][:q_len]), dim=-1)
+             else:
+                 kv_cat = torch.cat((ring_rows, kv_seq), dim=0)
+-                idxs = window_idxs
+             kv_cat_f = kv_cat.to(torch.float32)
+-            row_mask = _picked_row_mask(idxs, kv_cat.size(0))
+ 
+             for tile_start in range(0, q_len, _ATTENTION_QUERY_TILE):
+                 tile_end = min(tile_start + _ATTENTION_QUERY_TILE, q_len)
++                # The visibility indices and row mask have the same query
++                # dimension as the score tile, even during long Prefill.
++                idxs = _window_visible_idxs(positions_seq[tile_start:tile_end], col_pos, self.sliding_window)
++                if compress_kv is not None:
++                    idxs = torch.cat((idxs, topk[seq, tile_start:tile_end]), dim=-1)
++                row_mask = _picked_row_mask(idxs, kv_cat.size(0))
+                 scores = torch.einsum("shd,nd->shn", q_seq[tile_start:tile_end].to(torch.float32), kv_cat_f)
+                 scores = scores * scale
+-                scores = scores.masked_fill(~row_mask[tile_start:tile_end].unsqueeze(1), float("-inf"))
++                scores = scores.masked_fill(~row_mask.unsqueeze(1), float("-inf"))
+                 row_max = scores.amax(dim=-1).clamp_min(_NEG_INF_FLOOR)
+                 probs = torch.exp(scores - row_max.unsqueeze(-1))
+                 sum_exp = probs.sum(dim=-1)

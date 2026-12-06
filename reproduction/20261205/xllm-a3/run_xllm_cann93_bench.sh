@@ -35,6 +35,11 @@ if [[ -n "$engram_lock_overlay" ]]; then
   engram_lock_overlay=$(realpath -- "$engram_lock_overlay")
   [[ -n "$local_smoke_stage" && "$engram_lock_overlay" == "$root/"* && -s "$engram_lock_overlay" ]]
 fi
+csa2_query_tile_overlay=${TASK18_XLLM_CSA2_QUERY_TILE_OVERLAY:-}
+if [[ -n "$csa2_query_tile_overlay" ]]; then
+  csa2_query_tile_overlay=$(realpath -- "$csa2_query_tile_overlay")
+  [[ "$smoke_no_draft" == 1 && "$csa2_query_tile_overlay" == "$root/"* && -s "$csa2_query_tile_overlay" ]]
+fi
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
   if [[ "$runtime_profile" == current ]]; then
@@ -135,6 +140,12 @@ if [[ -n "$engram_lock_overlay" ]]; then
   [[ $(sha256sum "$engram_lock_overlay" | cut -d ' ' -f 1) == 182edbbf979c58d66b1549664ede67b0073ed5d4ccc36e778a043d293df63fbb ]]
   python_overlays+=(-v "$engram_lock_overlay:$engram_loader:ro")
 fi
+if [[ -n "$csa2_query_tile_overlay" ]]; then
+  csa2_attention="$package/xllm/python/attention/csa2_attention.py"
+  [[ $(sha256sum "$csa2_attention" | cut -d ' ' -f 1) == 185385106bf9d97fd0d441d2c395a160b3415fbd2c51a9850b00d15f67784131 ]]
+  [[ $(sha256sum "$csa2_query_tile_overlay" | cut -d ' ' -f 1) == 313f336dd3b0db4a7cb8c4b6328e3793077967659d02362f5d57cac74b5ed542 ]]
+  python_overlays+=(-v "$csa2_query_tile_overlay:$csa2_attention:ro")
+fi
 
 if [[ -n "$local_smoke_stage" ]]; then
   run=$(mktemp -d -- "$root/xllm-a3-current-peer-smoke.XXXXXX")
@@ -156,6 +167,9 @@ if [[ -n "$initializer_overlay" ]]; then
 fi
 if [[ -n "$engram_lock_overlay" ]]; then
   sha256sum "$engram_lock_overlay" >"$run/engram-lock-overlay.sha256"
+fi
+if [[ -n "$csa2_query_tile_overlay" ]]; then
+  sha256sum "$csa2_query_tile_overlay" >"$run/csa2-query-tile-overlay.sha256"
 fi
 source "$root/acquire_910c_node.sh"
 device_wait=${TASK18_XLLM_DEVICE_WAIT_SECONDS:-2700}

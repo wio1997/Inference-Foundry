@@ -20,6 +20,10 @@ Engram 哈希文件由当前引擎的 `build_engram_hash_state` 在 CPU 容器�
 
 草稿缓存分支沿用 V4.1 的形状、显存估算、分区和存储路径。主模型包含 C1/C2 时，投机分配保留原目标分组容量和共同块号。六个相关翻译单元已用固定 Arm64/CANN 镜像和原编译数据库通过语法检查。下一阶段仍需验证请求私有窗口、接受长度和回退状态。 [分组缓存补丁](xllm-v41-draft-grouped-cache-layout.patch) · [编译回执](xllm-v41-draft-grouped-cache-native-syntax.json) · [检查脚本](check_xllm_v41_draft_native_sources.py)
 
+新候选给 V4.1 DSpark 草稿选择 CSA2 后端。构造草稿输入时，只传入目标块表的首个 SWA 池，目标输入继续使用 SWA、C1 和 C2。固定镜像的 CPU 对照用 1017 配置核对了三层草稿的跨块槽位和目标分组，同时验证进入第 37、38、39 层的残差按配置次序拼接，草稿输出归一化只执行一次。残差值使用 CPU 夹具层验证。 [注意力后端和块表补丁](xllm-v41-draft-attention-backend.patch) · [残差补丁](xllm-v41-draft-hidden-state.patch) · [Arm64 CPU 与 C++ 语法回执](xllm-v41-draft-attention-cpu-receipt.json)
+
+五行 SWA 的 CPU 对照使用实际 CSA2 张量路径。按请求保留五行时与逐 token 提交一致。提前扩展为五条序列时，后四行会读取尚未写入的历史槽。候选在验证时保留 V4.1 请求组，叠加两处 DFlash 修改后已通过固定 Arm64/CANN 编译数据库的语法检查。仍需设备验证压缩状态、拒绝回退与 ACLGraph，原四提案启动保护继续生效。 [按请求验证补丁](xllm-v41-draft-verify-request-blocks.patch) · [SWA 对照入口](probe_xllm_v41_verify_swa.py)
+
 挂载混合投影补丁后，16 个 rank 越过原权重 scale 失败点，随后在 MoE INT8 权重布局转换报 `cce.product_init` 缺失。单卡对照中，仅用 CANN 时转换逐值一致。先导入 TileLang 会复现 CANN 错误，先执行 CANN 转换则在导入 TileLang 时缺失 TVM 类型符号。固定镜像内两套 TVM 使用相同 SONAME，文件摘要不同。 [三组设备对照](xllm-a3-cann-tilelang-linkage.json) · [顺序探针](probe_xllm_cann_tilelang_order.py)
 
 CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN TVM 的条件下，使用局部符号绑定已经能加载 TileLang 动态库。带 `RTLD_DEEPBIND` 的对照在分配器处退出。Python TVM 模块隔离、同进程设备算子和整模生成仍待验证。 [ELF 复现脚本](probe_xllm_tilelang_tvm_linkage.py)
@@ -29,6 +33,8 @@ CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN
 已拦截当前 xLLM 原生初始化首次导入 TileLang 的调用栈，入口为可选 KV 索引适配器 `xllm_kernel.ops.kv_cache.tilelang`。用 `XLLM_PREPARE_OPTIONAL_TILELANG=0` 跳过启动器中可选的四个 TileLang 适配器后，单卡原生初始化通过。V4.1 的稀疏注意力、量化索引、超连接和 MoE 路由绑定均在位。CANN INT8 格式转换逐值一致，进程正常退出，默认选择保持原有行为。整机零提案短生成使用同一投影和 Engram 修复，等待资源。 [导入和格式探针](probe_xllm_tilelang_startup_import.py) · [可选适配器诊断补丁](xllm-optional-tilelang-init.patch) · [整机验证入口](run_xllm_cann93_bench.sh)
 
 零提案启动保留全部 8 个 Engram 共享分片，仅 4 个 rank 完成权重加载。首层的 4 把文件锁仍由已关闭分片文件描述符的加载进程持有。原生 Arm64 `MAP_SHARED` 夹具复现了映射存续时的持锁行为，加入显式解锁后第二次打开可立即取锁。修复在写入和就绪标记发布之后释放锁，异常路径也释放。08:54 重跑后 16 个 rank 均确认模型初始化成功。接下来的 KV 缓存分配因分组布局缺少 INT8 索引 scale 而在 16 个 rank 退出。已为当前零提案诊断增加 `TASK18_XLLM_SMOKE_AUTO_INDEXER=1`，让索引使用镜像默认的模型 dtype。四组各 16 个模拟 rank 命令已核对，正式入口仍传入 INT8。下一次零提案实机诊断等待整机。 [源码补丁](xllm-v41-engram-mmap-lock.patch) · [Arm64 探针](probe_xllm_engram_mmap_lock.py) · [验证与重启回执](xllm-a3-engram-mmap-lock-receipt.json)
+
+09:22 启动的零提案复验用镜像默认索引缓存，在原 6 GiB KV 预算下完成 16 个 rank 的模型和分组缓存初始化。4 个 rank 随后在 CSA2 可见性索引申请 8.03 GiB 时退出。候选沿用原 256 行分块计算，仅将可见性索引与掩码构造移入同一分块。固定 Arm64 镜像的 CPU 对照覆盖 1、256、257、513 行及 SWA、C1、C2，12 组输出逐值一致，掩码最大 256 行。已排队在同样的镜像、权重和零提案设置下复验。 [分块补丁](xllm-v41-csa2-query-tile.patch) · [CPU 探针](probe_xllm_csa2_query_tile.py) · [实际失败和候选回执](xllm-a3-csa2-query-tile-receipt.json)
 
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
@@ -66,6 +72,8 @@ DeepInfer PR #285 在同一主计分节点完成四条短请求，每条返回 1
 DeepInfer 的首个 32K 轮次完成 32 条请求，实际输出 66.4473 token/s。计分期间出现 113 个 Triton 产物变化，其中 14 份为 NPU 二进制，因此该结果留作带编译诊断。当前已安排在原四档与 SGLang 消融结束后，用同节点、同镜像和同权重的编译缓存副本补测受影响档位。补测继续执行预热、输入、输出、时钟及编译活动检查。 [32K 原件索引](deepinfer-pr285-32k-compile-affected.json) · [缓存复制](seed_deepinfer_triton_cache.py) · [补测队列](queue_deepinfer_steady_retest.sh)
 
 DeepInfer 64K 完成 C16 下全部 32 条计分请求，实际输入匹配冻结数据，每条输出 1024 token，SQLite 计时落在 CLI 墙钟内，计分窗口无 Triton 编译产物变化或日志标记。输出吞吐为 43.5119 token/s，平均及 P99 TTFT 为 112.9038、222.2230 秒，平均及 P99 TPOT 为 253.5、542.2 ms/token。单轮结果覆盖当前配置。 [64K 稳态回执](deepinfer-pr285-formal-64k-qualified.json)
+
+DeepInfer 128K 同样完成 32 条冻结输入、C16、每条 1024 输出的正式请求，计分期间无编译产物变化或日志标记。输出吞吐 30.2345 token/s。平均及 P99 TTFT 为 191.2628、383.3187 秒，平均及 P99 TPOT 为 331.6、656.9 ms/token。 [128K 稳态回执](deepinfer-pr285-formal-128k-qualified.json)
 
 DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
 

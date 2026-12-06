@@ -18,6 +18,7 @@ PORT_FILES = (
     "xllm/core/kv_cache/storage/deepseek_v4_kv_cache_impl.cpp",
     "xllm/core/distributed_runtime/speculative_engine.cpp",
 )
+DRAFT_RUNTIME_FILE = "xllm/core/runtime/dflash_worker_impl.cpp"
 
 
 def syntax_arguments(command, original, replacement, overlay, compatibility):
@@ -36,6 +37,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("source", "compile_commands", "overlay", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--source-file", action="append", choices=(*PORT_FILES, DRAFT_RUNTIME_FILE))
     args = parser.parse_args()
     source, overlay, output = (path.resolve(strict=True) for path in (args.source, args.overlay, args.output))
     # Recreate the wheel header alias that xLLM's SDK build setup provides.
@@ -46,7 +48,7 @@ def main():
     alias.symlink_to(shipped_header.resolve(strict=True))
     commands = json.loads(args.compile_commands.read_bytes())
     checks = []
-    for name in PORT_FILES:
+    for name in args.source_file or PORT_FILES:
         original = source / name
         replacement = overlay / name
         entry, = (command for command in commands if Path(command["file"]) == original)

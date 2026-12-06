@@ -1,0 +1,19 @@
+--- a/xllm/core/runtime/dflash_worker_impl.cpp
++++ b/xllm/core/runtime/dflash_worker_impl.cpp
+@@ -398,8 +398,15 @@
+     const LlmForwardInput& input,
+     LlmForwardInput& validate_input) {
+   c10::StreamGuard stream_guard = prepare_stream_->set_stream_guard();
++  // CSA2 reads the request's current-chunk K/V before publishing its SWA
++  // writes. Expanding this verify block into separate sequences would read
++  // earlier proposals from cache before their K/V has been written.
++  const bool target_uses_csa2 =
++      impl_->context_.get_model_args().model_type() == "deepseek_v41";
+   SpeculativeWorkerImpl<LlmForwardInput>::prepare_validate_inputs(
+-      input, validate_input, !target_is_hybrid_recurrent_);
++      input, validate_input,
++      /*expand_decode_metadata_per_token=*/
++      !target_is_hybrid_recurrent_ && !target_uses_csa2);
+   validate_input.input_params.embedding.input_embedding = torch::Tensor();
+   if (target_is_hybrid_recurrent_) {
+     LlmModelParams& input_params = validate_input.input_params;

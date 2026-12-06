@@ -1,0 +1,52 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -40,6 +40,7 @@
+ )
+ from xllm.python.model_loader import W8A8WeightLoader
+ from xllm.python.model_loader.module_loaders import load_w8a8_dynamic_projection
++from xllm.python.models.aux_hidden_capture import AuxHiddenCapture
+ from xllm.python.models.base import PyModelBase
+ from xllm.python.models.deepseek_v4 import (
+     DeepseekV4Config,
+@@ -876,6 +877,7 @@
+             ]
+         )
+         self.norm = RMSNorm(cfg.hidden_size, cfg.rms_norm_eps, dtype, device)
++        self.aux_hidden_capture = AuxHiddenCapture(cfg.layers_to_capture, transform=lambda hidden: hidden.mean(dim=1))
+         self.rotary = RotaryEmbedding(
+             cfg.qk_rope_head_dim,
+             cfg.max_position_embeddings,
+@@ -921,8 +923,11 @@
+         )
+         return hashes, ~dead
+ 
+-    def forward(self, input_ids: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
++    def forward(
++        self, input_ids: torch.Tensor, positions: torch.Tensor
++    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+         hidden = self.embed_tokens(input_ids)
++        aux_hidden = self.aux_hidden_capture.create_buffer(hidden)
+         positions = positions.to(torch.int64).contiguous()
+         context = get_forward_context()
+         backend = context.attention_backend
+@@ -952,6 +957,8 @@
+         hidden = hidden.unsqueeze(1).expand(-1, self.cfg.hc_mult, -1).contiguous()
+         pre_mix = DeepseekV41HyperConnection.make_identity_pre_mix(hidden, self.cfg.hc_mult)
+         for layer_id, layer in enumerate(self.layers):
++            # The embedded V4.1 draft consumes the residual entering these checkpoint layers.
++            self.aux_hidden_capture.capture_layer(layer_id, hidden, None, aux_hidden)
+             layer_cos_sin_cache = (
+                 self.compress_rotary.cos_sin_cache if layer.mode.is_csa2 else self.rotary.cos_sin_cache
+             )
+@@ -966,7 +973,10 @@
+             )
+             record_layer_event(layer_id)
+         merged = self.layers[-1].hc.hc_pre(hidden, pre_mix)
+-        return self.norm(merged)
++        if self.cfg.model_type == "deepseek_v41_dspark":
++            # The draft computes its logits norm in compute_logits.
++            return merged
++        return self.aux_hidden_capture.finalize(self.norm(merged), aux_hidden)
+ 
+ 
+ class DeepseekV41ForCausalLM(PyModelBase):

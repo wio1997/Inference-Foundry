@@ -1,0 +1,58 @@
+--- a/xllm/python/model_executor/executor.py
++++ b/xllm/python/model_executor/executor.py
+@@ -104,7 +104,8 @@
+ ) -> AttentionBackend:
+     model_type = config.get("model_type", "")
+     is_npu = current_platform.is_npu()
+-    if model_type == "deepseek_v41" and not is_npu:
++    is_v41 = model_type in ("deepseek_v41", "deepseek_v41_dspark")
++    if is_v41 and not is_npu:
+         raise NotImplementedError(
+             f"DeepSeek-V4.1 runs on NPU only; no attention backend available for device type '{device.type}'"
+         )
+@@ -115,13 +116,13 @@
+             n_layers=int(config.get("n_layers", config.get("num_hidden_layers", 0))),
+             num_heads=first_attention.num_heads,
+             index_topk=int(config.get("index_topk", 512)),
+-            index_n_heads=int(config.get("index_n_heads", 32 if model_type == "deepseek_v41" else 64)),
++            index_n_heads=int(config.get("index_n_heads", 32 if is_v41 else 64)),
+             index_head_dim=int(config.get("index_head_dim", 128)),
+             rope_head_dim=int(config.get("qk_rope_head_dim", 64)),
+             device=device,
+             dtype=dtype,
+         )
+-        if model_type == "deepseek_v41":
++        if is_v41:
+             from xllm.python.attention.csa2_attention import Csa2AttentionBackend
+ 
+             serving_len = int(config.get("max_position_embeddings", 0) or 0)
+--- a/xllm/core/runtime/dflash_worker_impl.cpp
++++ b/xllm/core/runtime/dflash_worker_impl.cpp
+@@ -38,6 +38,7 @@
+ #include "core/common/types.h"
+ #include "core/framework/batch/decode_input_builder.h"
+ #include "core/framework/model/aux_hidden_capture.h"
++#include "core/framework/model/model_type.h"
+ #include "core/framework/model/seq_lens.h"
+ #include "core/framework/speculative/draft_extend_input.h"
+ #include "core/util/tensor_helper.h"
+@@ -52,8 +53,17 @@
+   auto& meta = params.meta;
+   params.attn_metadata.reset();
+   params.clear_linear_attention_state();
+-  params.attention.host.is_causal =
+-      draft_impl_->context_.get_model_args().attention_args().causal();
++  const auto& draft_args = draft_impl_->context_.get_model_args();
++  if (draft_args.model_type() == kDeepseekV41DSparkModelType) {
++    CHECK(!params.multi_block_tables.empty() || meta.num_sequences == 0)
++        << "DeepSeek-V4.1 DSpark requires the request's SWA block table.";
++    if (!params.multi_block_tables.empty()) {
++      // The draft has only the first (SWA) pool. The other tables index target
++      // C1/C2 buffers and must stay with the original target input.
++      params.multi_block_tables.resize(1);
++    }
++  }
++  params.attention.host.is_causal = draft_args.attention_args().causal();
+   const int32_t num_decode_tokens_per_req =
+       draft_impl_->context_.num_decode_tokens_per_req();
+   scale_decode_parallel_token_counts(params, num_decode_tokens_per_req);
