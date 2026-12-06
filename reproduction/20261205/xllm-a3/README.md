@@ -740,3 +740,5 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 使用双供体候选前三档和仅启用 Engram 的 256K 逐请求时钟，按 C16 的总占用时间和最长请求复算。32K 的正式吞吐暂定下限为 553.61 token/s，整批必须在 59.19 秒内完成。若保留本轮首 token 后的客户端耗时，即使把首 token 等待降到零，整批仍至少需要 63.90 秒，吞吐至多 512.81 token/s。若保持本轮平均首 token 等待 7.98 秒，平均首 token 后耗时需要从 31.95 秒降至最多 21.62 秒。128K 也有单条首 token 后耗时超过整批预算。这里使用的是客户端时间，尚需实机区分调度间隔、前向执行和结果发布。 [四档复算](sglang-short-phase-trace/phase-capacity.json) · [复算入口](sglang-short-phase-trace/sglang_client_phase_capacity.py)
 
 短档诊断已用同一镜像、原双供体开关和冻结输入完成 32K、64K 两档启动预检，预检未启动服务或取得设备。只排入 32K/C16 跟踪，等待现有 SGLang 发布实验结束，保留另一档供验证需要时使用。跟踪沿用四个 TP rank 的结果回收、下一批模式和全局 Extend 观测，报告首 token 后的耗时构成。 [预检回执](sglang-short-phase-trace/sglang-short-phase-trace-preflight.json) · [执行入口](sglang-short-phase-trace/run_sglang_mixed_trace.sh) · [队列入口](sglang-short-phase-trace/queue_sglang_short_phase_trace.sh)
+
+首次排队后发现所选采集器缺少下一批模式和拷贝就绪字段。旧等待进程在服务启动前退出，重新用已经验证过的采集器从固定调度源码生成挂载文件，并复核两档冻结输入摘要一致。新队列同时检查两个采集文件的摘要和实际产出的字段。复现时用采集器的两个位置参数传入固定调度源码和生成的 `scheduler.py`，并将通用跟踪工具与生成文件放在同一工具目录。 [采集器源码](sglang-short-phase-trace/sglang_scheduler_trace.py)
