@@ -478,3 +478,7 @@ YoCo compact 保留 512 行的 32K 诊断排在 SGLang Prefill delay 之后。�
 ### xLLM 共有专家的 SwiGLU 工作区
 
 mHC 分块后的 32K/C16 预热进入共有专家路径，两个 rank 在 FP32 SwiGLU clamp 处申请 290 MiB 失败。候选只给带 clamp 的分支增加前导行分块，保留 FP32 算术和原输出 dtype。固定镜像 ARM64 CPU 的四组对照逐值一致，涵盖 BF16、FP32、尾块和非连续输入。同机整机复验已由双锁入口接续，设备端长负载待验证。[补丁](xllm-v41-shared-swiglu-workspace-tiles.patch) · [逐值检查](probe_xllm_v41_shared_swiglu_tiles.py) · [退出与数值回执](xllm-v41-shared-swiglu-workspace-receipt.json)
+
+### xLLM 共有专家原生 BF16 SwiGLU
+
+固定 CANN 9.3.0 镜像及 910C 单卡上，复用已有 `npu_clipped_swiglu`。8192×4608 BF16 输入的单算子中位耗时从 Torch 分块版 2.417 ms 降到 0.102 ms，额外分配均约 52 MiB，原始非分块版为 1.050 ms 和约 288 MiB。数值检查覆盖 783360 个有限边界配对，逐值相等，65281 处有符号零位型不同。实际入口覆盖 5 到 32768 行，包含非连续和其它截断值的保留路径，六组下游动态 INT8 和 scale 也逐值相等。候选包已核对，原有 Torch 分块整机轮继续，端到端收益待测。[回执](xllm-v41-shared-swiglu-native-bf16-receipt.json) · [补丁](xllm-v41-shared-swiglu-native-bf16.patch) · [性能探针](probe_xllm_native_swiglu.py) · [边界配对](probe_xllm_swiglu_boundaries.py) · [入口和量化探针](probe_xllm_swiglu_dispatch.py)
