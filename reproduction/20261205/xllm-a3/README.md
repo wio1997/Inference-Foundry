@@ -798,3 +798,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### xLLM 新引擎第一轮冷 32K 预热
 
 16 条请求各返回 1024 token，输入 SHA 校验和冷前缀检查通过。首次预热的客户端墙时为 1480.45 秒，期间有 12 个编译文件发生变化，验收流程保留原件后以同一数据重跑。该轮服务器平均 TTFT 494.22 秒，首 token 后均值 914.18 秒。全部请求已获得首 token 的两次采样间隔约 101.53 秒，进程计时中的目标路径增量 57.63 秒，草稿路径 14.10 秒，验证 0.20 秒。计时包含主机准备和等待，可用于选择后续观测点。 [预热稳态检查与现场计时](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-32k-first-warmup-diagnostic.json)
+
+### xLLM 冷 32K 首轮预热的目标图捕获
+
+对 16 个 rank 的目标 ACLGraph 日志按同一主机时钟配对 48 段捕获窗口，合并重叠后为 15.62 秒，约占 1480.45 秒客户端墙时的 1.05%。所有 rank 的首个实测目标回放都使用 20 行图，12 个 rank 当轮有 20 行，4 个 rank 有 5 行。该采样支持优先分析重复执行的目标前向和同步等待。请求行布局下的实际 KV 容量由图元数据维护，回放单行日志的容量字段依赖另一处元数据。 [图捕获分析脚本](analyze_xllm_acl_capture_window.py) · [原件摘要和结果](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-32k-acl-capture-audit.json)
