@@ -1,0 +1,98 @@
+{
+  "scope": "Source and runtime-configuration inspection only, no device performance or quality claim.",
+  "source_mode": "dsv4 attention registry selects the A3 compatibility class when V4.1 and SGLANG_NPU_V41_A3_COMPAT=1.",
+  "enabled_compatibility_flag": true,
+  "observed_server_replay_flags": {
+    "decoder": false,
+    "encoder": false
+  },
+  "runtime_model_config_sha256": "43d3b2bc55626893d59275b32e04036b0fc916f5c382eb91de73bdbade9c88f7",
+  "runtime_A3_class_sha256": "234aeac7eeb5546e53635e694fe98aee82be6892a2f577dff99319a72cd934b2",
+  "runtime_A3_base_sha256": "133bbaf267be72e78870e79ec31d70e66cc83250ea29b368a963b34faad45180",
+  "runtime_A3_pair_mixin_sha256": "1ffacc57139fa2ac36380a427d07d04bafd0ca37f853f1896c0072b80ec5c486",
+  "cuda_tail_implementation_sha256": "df2b9462df9f798c20c41ce27e25abd061c19e6d0c96f77b9daf7c1d8d46d027",
+  "A3_custom_backend_declared_missing_tail_hooks": [
+    "_build_late_layer_tail_metadata",
+    "enter_late_layer_tail",
+    "exit_late_layer_tail",
+    "write_tail_source_kv"
+  ],
+  "class_current_full_row_hook": "forward_low_ratio_sources",
+  "metadata_fields_to_rebuild": [
+    "cu",
+    "seq",
+    "full_table",
+    "by_ratio",
+    "indices",
+    "lengths",
+    "candidates",
+    "qli_query_parallel",
+    "smla_query_parallel"
+  ],
+  "known_dispatch_limit": "Current G46 QLI partition path selects one 8192-row chunk with four attention TP ranks. Compact shapes need a checked fallback or generalized partition.",
+  "config": {
+    "layers": 40,
+    "window": 128,
+    "kv_sources": [
+      2,
+      8,
+      14,
+      20
+    ],
+    "index_sources": [
+      2,
+      8,
+      14,
+      20,
+      24,
+      28,
+      32,
+      36
+    ],
+    "candidate_source": 20,
+    "dspark_capture_layers": [
+      37,
+      38,
+      39
+    ],
+    "engram_layers": [
+      1,
+      14
+    ]
+  },
+  "illustrative_dependency_bound": {
+    "assumptions": [
+      "All queries that need retention lie in a suffix of at most 128 rows per late layer.",
+      "Every consumer layer has an unaltered causal 128-token local SWA dependency, including the query row.",
+      "Compressed KV is produced for all 8192 rows at the last source, and candidate indices are available in the correct row layout.",
+      "Prompt logprobs, speculative capture, multi-rank scheduling and actual chunk boundary cache state must be verified."
+    ],
+    "late_layers_including_source": 20,
+    "full_chunk_rows": 8192,
+    "candidate_inputs_by_late_layer": [
+      2668,
+      2541,
+      2414,
+      2287,
+      2160,
+      2033,
+      1906,
+      1779,
+      1652,
+      1525,
+      1398,
+      1271,
+      1144,
+      1017,
+      890,
+      763,
+      636,
+      509,
+      382,
+      255
+    ],
+    "total_candidate_late_layer_input_rows": 29230,
+    "total_dense_late_layer_input_rows": 163840,
+    "throughput_prediction": null
+  }
+}

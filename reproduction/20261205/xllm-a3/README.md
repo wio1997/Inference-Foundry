@@ -466,3 +466,11 @@ YoCo compact 保留 512 行的 32K 诊断排在 SGLang Prefill delay 之后。�
 加 FP4 分块的版本在 32K/C16 真预热的下一处失败为 mHC。两个 rank 在 `hc_mixes` 的全行 FP32 平方申请 1.25 GiB 时退出。分块版每次保留 512 个独立 token 的临时输入。按 4×5120 元素和 FP32 计算，每个切片 40 MiB。混合系数归一化继续使用原公式，短请求沿用原调用范围。
 
 固定 CANN 9.3.0 镜像上，ARM64 CPU 和 910C 单卡各完成五组算术对照。单卡系数最大绝对差为 1.669×10⁻⁶，使用同一系数计算的 `hc_pre` 输出逐值一致。候选复用原生引擎，已在 910C 起容器，同口径预热和计分待验证。[补丁](xllm-v41-hc-workspace-tiles.patch) · [数值检查](probe_xllm_v41_hc_workspace_tiles.py) · [回执](xllm-v41-hc-workspace-tile-receipt.json)
+
+### SGLang 256K Prefill delay 与分页分配编译
+
+仅 Engram 的 256K 配置上启用 Prefill delay。冷 256K/C16 第三次计分完成 32 条并通过无编译检查，输出吞吐 111.4364→105.9905 token/s，平均 TTFT 55.62→61.65 秒，平均/P99 TPOT 87.0/172.4→77.7/135.7 ms/token。以吞吐选型时保留仅 Engram。暂未复测轮间波动。
+
+前两次计分各产生 2 组 `alloc_extend_kernel` 新二进制及元数据，按协议排除。补丁改为按实际完整页数循环，保留原调用签名。固定镜像下单张 910C 页索引逐值相等，只改 token 预算时额外二进制由 1 个降至 0 个。同口径挂载复验已排队。上游文件为 CRLF，对原镜像源码应用补丁时令 Git 保留 CRLF 并使用 `-c core.whitespace=cr-at-eol`。[正式结果与编译复核](sglang-256k-prefill-delay-allocator-receipt.json) · [补丁](sglang-a3-allocator-dynamic-loop.patch) · [单卡检查](probe_sglang_a3_allocator_dynamic_loop.py) · [整机复验入口](queue_sglang_prefill_delay_allocator.sh)
+
+已核对 SGLang 运行时启用的 A3 兼容后端及其源文件指纹。现有 CUDA Decoder bounded replay 依赖独立的尾段元数据切换，A3 自定义类当前只提供全行源写入入口。A3 移植需重新验证索引、SWA 元数据及连续 8192 行的 QLI 分行快路，暂未开启。[实际运行版源码检查](sglang-a3-replay-tail-source-contract.json)

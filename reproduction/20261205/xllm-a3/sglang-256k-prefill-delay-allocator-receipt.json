@@ -1,0 +1,150 @@
+{
+  "scope": "SGLang Prefill delay against Engram-only, 910C, cold 256K input and 1024 output, C16, 16 warmup and 32 scored, same source overlays with FuseEP workspace reuse disabled.",
+  "control": {
+    "run_id": "20261206T034955Z_sglang",
+    "receipt_sha256": "0d42c5b984a25d08443237ccb639868393bf75746dc46fed1e2aebb64b60c34d",
+    "metrics": {
+      "aggregate_output_tokens_per_s": 111.4364,
+      "ttft_mean_ms": 55618.0,
+      "ttft_p99_ms": 117733.3,
+      "tpot_mean_ms": 87.0,
+      "tpot_p99_ms": 172.4
+    },
+    "wall_components_s": {
+      "waiting_only": 27.36582477390766,
+      "streaming_only": 22.22030076291412,
+      "waiting_and_streaming": 244.4651339109987,
+      "idle": 0.0
+    }
+  },
+  "prefill_delay": {
+    "run_id": "20261206T063247Z_sglang",
+    "accepted_sha256": "9afaf88a0fc2bcb45959efd051753749e79fd79e4297eed912e5881befd7a625",
+    "formal_metrics": {
+      "input_tokens": 262144,
+      "output_tokens": 1024,
+      "configured_concurrency": 16,
+      "average_concurrency": 14.609,
+      "requests": 32,
+      "successful_requests": 32,
+      "duration_s": 309.15984740000005,
+      "aggregate_output_tokens_per_s": 105.9905,
+      "aggregate_input_tokens_per_s": 27133.5624,
+      "aggregate_total_tokens_per_s": 27239.5528,
+      "ttft_mean_ms": 61654.5,
+      "ttft_p99_ms": 117860.5,
+      "tpot_mean_ms": 77.7,
+      "tpot_p99_ms": 135.7,
+      "e2el_mean_ms": 141140.9,
+      "e2el_p99_ms": 214864.9
+    },
+    "phase_checks": [
+      {
+        "input_tokens": 262144,
+        "phase": "warmup",
+        "successful": 16,
+        "output_tokens": 1024,
+        "max_concurrency": 16,
+        "exact_actual_inputs_match_shared_dataset": true,
+        "duration_s": 144.1008223,
+        "output_tokens_per_s": 113.6982,
+        "steady_activity": {
+          "compile_markers": 0,
+          "created": 0,
+          "removed": 0,
+          "modified": 0,
+          "observed_activity": false
+        }
+      },
+      {
+        "input_tokens": 262144,
+        "phase": "formal",
+        "successful": 32,
+        "output_tokens": 1024,
+        "max_concurrency": 16,
+        "exact_actual_inputs_match_shared_dataset": true,
+        "duration_s": 309.15984740000005,
+        "output_tokens_per_s": 105.9905,
+        "steady_activity": {
+          "compile_markers": 0,
+          "created": 0,
+          "removed": 0,
+          "modified": 0,
+          "observed_activity": false
+        }
+      }
+    ],
+    "excluded_formal_attempts": {
+      "formal_262144_try1": {
+        "sha256": "04e0edc19f22e8741069728bf36e67b573163e7428d0f91efc507ae2a510ba54",
+        "new_files": 12,
+        "markers": 0,
+        "artifact_family": [
+          "__grp__alloc_extend_kernel.json",
+          "alloc_extend_kernel.json",
+          "alloc_extend_kernel.npubin",
+          "alloc_extend_kernel.source",
+          "alloc_extend_kernel.ttadapter",
+          "alloc_extend_kernel.ttir"
+        ]
+      },
+      "formal_262144_try2": {
+        "sha256": "e40bb7cebf6d9dc051649e3a1cb024109718b53a5fd18115783b91bdacf627d8",
+        "new_files": 12,
+        "markers": 0,
+        "artifact_family": [
+          "__grp__alloc_extend_kernel.json",
+          "alloc_extend_kernel.json",
+          "alloc_extend_kernel.npubin",
+          "alloc_extend_kernel.source",
+          "alloc_extend_kernel.ttadapter",
+          "alloc_extend_kernel.ttir"
+        ]
+      }
+    }
+  },
+  "output_tps_delta_percent": -4.887002810571772,
+  "retained_control": "Engram-only for the highest observed throughput",
+  "explicit_tradeoff": "Mean/P99 TPOT lower; mean TTFT higher; all rows succeeded.",
+  "source_artifact": {
+    "runtime_image_id": "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+    "cann": "9.2.0",
+    "arch": "arm64",
+    "original_allocator_sha256": "246e8def385c3f28cab5c6cf041a74176c557085906d878baa906c413642214a",
+    "candidate_allocator_sha256": "4cb7ad2141edf27ffc39282efa7b62f09bc85c6ccda5b8cd21807c953db62142"
+  },
+  "allocation_compile_diagnosis": {
+    "affected": [
+      [
+        "bs_upper=4",
+        "last_loc=int32 or int64"
+      ],
+      [
+        "bs_upper=1",
+        "last_loc=int32 or int64"
+      ]
+    ],
+    "compiled_group_count_per_attempt": 2,
+    "cached_artifacts_per_group": 6,
+    "original_bound_form": "next_power_of_2(extend_num_tokens) is used as a compile-time loop bound.",
+    "candidate_bound_form": "Runtime loop count depends on the current request full-page token count. Call name and argument positions are retained."
+  },
+  "actual_npu_probe": {
+    "single_910c_logical_device": true,
+    "exact_output_against_independent_reference": true,
+    "changed_bound_alone": [
+      8192,
+      16384
+    ],
+    "original_additional_binaries": 1,
+    "candidate_additional_binaries": 0,
+    "exact_rows_in_extra_checks": [
+      1,
+      4225,
+      138,
+      144
+    ],
+    "terminal_exit": 0
+  },
+  "candidate_256k_end_to_end": "Queued behind existing DeepInfer jobs; pending."
+}
