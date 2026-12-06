@@ -766,3 +766,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 预置时将两份共享输入校验脚本与相应框架的准备入口放在同一运行目录。SGLang 移植已计分的静态资产和启动命令，DeepInfer 在原 ARM64 包基础上复用备机已核对的数据。 [共享数据准备](xllm-vllm-same-host-standby/prepare_vllm_standby_reference.py) · [共享输入核对](xllm-vllm-same-host-standby/verify_vllm_reference_runtime.py) · [SGLang 资产清单](matched-four-framework-standby-preflight/collect_sglang_standby_assets.py) · [DeepInfer 资产核对](matched-four-framework-standby-preflight/verify_deepinfer_standby.py)
 
 原 DeepInfer packed Prefill 作业在等待整机租约时退出 73，保留终态。相同候选已在另一个现成运行时中校验并接续，依次等待该宿主上的 stock Chat 检查和 SGLang 256K 诊断，然后执行候选质量检查与冷 32K/C16。备用队列确认存活，原节点的在途路由对照保持原调度。 [接续回执](matched-four-framework-standby-preflight/deepinfer-packed-backup-rearm.json) · [接续入口](matched-four-framework-standby-preflight/queue_deepinfer_packed_backup.sh)
+
+### xLLM 四提案候选启动退出
+
+复核 Quay 的 A3 ARM64 开发标签和镜像配置，固定底座仍为 CANN 9.3.0。DP Prefill 延迟候选在 910C 主机上启动后，实际二进制与收包摘要一致，16 个 rank 都在选项校验拒绝 `--num_speculative_tokens=4`。当前引擎的 V4.1 grouped-KV 路径要求零提案，服务未进入预热，无法据此判断 Prefill 调度修复或四档性能。 [镜像与启动回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-four-proposal-startup-rejection.json)
