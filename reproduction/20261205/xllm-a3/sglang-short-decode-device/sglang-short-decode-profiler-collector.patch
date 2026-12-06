@@ -1,0 +1,24 @@
+--- a/sglang_scheduler_trace.py
++++ b/sglang_scheduler_trace.py
+@@ -500,7 +500,9 @@
+ 
+     def measured(*args, **kwargs):
+         start = CLOCK()
+-        result = invoke(*args, **kwargs)
++        from profile_member import profile_member
++        trace, profile_fields = current[0]
++        result = profile_member(scheduler, trace, invoke, args, kwargs, profile_fields)
+         end = CLOCK()
+         for trace, fields in current:
+             trace.worker_calls += 1
+@@ -625,6 +627,10 @@
+         trace.step += 1
+         fields, extend_lens = batch_work(batch)
+         fields["step"] = trace.step
++        if trace.role == "mixed" and os.environ.get("SGLANG_SHORT_DECODE_PROFILE") == "1":
++            global_extend = getattr(batch, "is_extend_in_batch", None)
++            if type(global_extend) is bool:
++                fields["global_extend_for_profile"] = global_extend
+         selected = trace.selected
+         trace.selected = None
+         select_end = None

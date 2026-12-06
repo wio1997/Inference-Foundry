@@ -868,3 +868,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### xLLM 后续正式档独立复算
 
 三个正式档一旦可读，即使用已验证的 SQLite 与服务器日志复算，同时检查同阶段设备归属。在此前 32K 的全部原件上，复算得到 8.9799 token/s，并通过 116 个任务独占样本的检查。 [复算入口](audit_xllm_formal_phases.sh)
+
+### SGLang 冷 32K 的纯 Decode 图设备采样
+
+在已保存的 32K 请求时间线中，目标 TP 组找到了 93 轮同时满足本地 C4、图运行及全局无 Extend 的 Decode。新入口沿用原双供体镜像和 C16 冻结输入，只在目标 TP 首卡采一次 worker 轮。离线映射要求 scheduler 与 worker 成员唯一且图标记有效，再核对实际 host launch、设备 flow 和 kernel CSV。设备统计计算真实采样区间的并集。原配方干运行和采样条件夹具已通过，真机采样在同节点 DeepInfer 完成后接续。 [预检](sglang-short-decode-device/short-decode-profiler-preflight.json) · [采样器](sglang-short-decode-device/profile_member.py) · [设备摘要](sglang-short-decode-device/summarize_short_decode_device.py)
