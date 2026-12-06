@@ -694,3 +694,11 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### xLLM 32K 预热的输出投影工作区
 
 原组合通过 16 rank ACLGraph 重放和四提案短测。32K C16 预热在第 0 rank 的 `o_a` 分组投影申请 258 MiB 时退出。从源码回读实际失败点后，候选在长 eager BF16 路径按 1024 token 行完成同一个分组 einsum。8192 行单卡夹具逐值一致，额外峰值约 160→52 MiB。16512 行的额外峰值约 323→84 MiB，最大 BF16 差为 0.00049，设备时间 1.40→1.94 ms。短尾测试首次逐值校验失败，保留数值差异及容差结果。替换版在主机已接续原四档，备机同步同一模型文件和启动开关。正式吞吐、TTFT、TPOT 与质量待验证。 [失败和修复回执](xllm-v41-tiled-o-a/xllm-v41-tiled-o-a-warmup-recovery.json) · [补丁](xllm-v41-tiled-o-a/deepseek-v41-tiled-o-a.patch) · [单卡入口](xllm-v41-tiled-o-a/probe_xllm_grouped_output_projection.py)
+
+### xLLM 32K 预热的 Engram 门控恢复
+
+输出投影分块版完成 16-rank ACLGraph 短测。冷 32K/C16 预热持续 767.41 秒，rank 8 和 10 在原 Engram 门控申请 22 MiB 时退出。后继沿用原 KV 预算及四档，把门控从 256 行改为 64 行，客户端各阶段上限为 5400 秒。8192 行单卡逐值一致，额外分配少 78.75 MiB，设备耗时 12.88→49.90 ms。主机已接续，备机同步。 [失败与恢复回执](xllm-engram-gate-recovery/xllm-v41-engram-gate-warmup-recovery.json) · [单卡入口](xllm-engram-gate-recovery/probe_xllm_engram_gate_rows.py) · [超时条件接续](xllm-engram-gate-recovery/queue_xllm_after_warmup_timeout.sh)
+
+独立候选参考 DeepInfer 和 vLLM-Ascend 的融合门控，QuaRot 沿用 xLLM 原 32 维分块。8192 行混合旋转夹具中，128 行融合门控为 8.13 ms，64 行原门控为 51.69 ms。额外峰值约 340 与 346 MiB，BF16 最大差 0.001953125，符合该夹具的绝对和相对容差，屏蔽行逐值一致。可选服务入口已装配，真实请求的质量和性能待核对。运行时模块名为 `engram_fused_gate.py`。 [融合实现](xllm-engram-gate-recovery/xllm_engram_fused_gate.py) · [模型接入](xllm-engram-gate-recovery/engram-fused-integration.patch)
+
+在固定模型 QDQ 的 CPU 夹具中，前两种尺度分散的 Q/K 向量都能用单尺度 INT8 精确往返。扩大尺度差后，仅 1/64 个完整的 128 行键页能精确打包。通过打包的抽样点积逐值一致。真实模型分布和原生索引器待验证。 [INT8 夹具回执](xllm-csa2-fused-indexer/xllm-v41-indexer-lossless-int8-cpu.json) · [算术探针](xllm-csa2-fused-indexer/probe_xllm_indexer_lossless_int8.py)
