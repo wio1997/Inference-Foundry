@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -145,6 +146,18 @@ def run_phase(cmd: list[str], log_path: Path, deadline: float, container_id: str
                 process.wait()
 
 
+def retain_compile_affected_phase(out: Path, tag: str, attempt: int, boundary_offset: int) -> None:
+    retained = out / 'compile_flagged_attempts' / f'{tag}_try{attempt}'
+    retained.mkdir(parents=True)
+    for name in (tag, f'{tag}_command.json', f'{tag}_cli.log', f'{tag}_validated.json'):
+        (out / name).rename(retained / name)
+    shutil.copyfile(out / 'clock_anchor.json', retained / 'clock_anchor.json')
+    with (out / 'phase_boundaries.jsonl').open('rb+') as boundaries:
+        boundaries.seek(boundary_offset)
+        (retained / 'phase_boundaries.jsonl').write_bytes(boundaries.read())
+        boundaries.truncate(boundary_offset)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--task-root', type=Path, default=Path(__file__).resolve().parent)
@@ -188,6 +201,15 @@ def main() -> None:
     }
     if args.engine == 'xllm':
         scope['runtime_profile'] = server_env.get('XLLM_RUNTIME_PROFILE', 'pr2844')
+        package_location = server_env.get('XLLM_PACKAGE_DIR')
+        if scope['runtime_profile'] == 'current' and package_location:
+            package = Path(package_location).resolve()
+            if package.is_relative_to(root):
+                model_sources = package / 'xllm/python/models'
+                scope['python_model_sha256'] = {
+                    name: hashlib.sha256((model_sources / name).read_bytes()).hexdigest()
+                    for name in ('deepseek_v4.py', 'deepseek_v41.py') if (model_sources / name).is_file()
+                }
         draft_receipt = run / 'draft-verification.json'
         if draft_receipt.is_file():
             draft = json.loads(draft_receipt.read_bytes())
@@ -245,70 +267,81 @@ def main() -> None:
         cold_unverified = []
         for length in args.profiles:
             for phase, count in (('warmup', 16), ('formal', 32)):
-                if time.monotonic() >= deadline:
-                    raise TimeoutError('The configured campaign window has ended')
                 tag = f'{phase}_{length}'
-                verify_service(container_id, out, f'{tag}_before')
-                cmd = ['docker', 'exec', client, 'timeout', '--signal=TERM', '--kill-after=30', str(args.phase_seconds),
-                       'ais_bench', f'/task/configs/aisbench_{args.engine}_{tag}.py', '--mode', 'perf',
-                       '--num-warmups', '0', '--num-prompts', str(count), '--max-num-workers', '1',
-                       '--work-dir', f'/task/out/{tag}']
-                (out / f'{tag}_command.json').write_text(json.dumps(cmd))
-                compiled_before = compile_files(run)
-                if args.deepinfer_revision == 'pr285':
-                    rank_logs = [run / 'engine.log']
-                elif args.engine == 'xllm':
-                    rank_logs = list(run.glob('rank-*.log'))
-                else:
-                    rank_logs = list((run / 'torchrun').glob('*/*/*/stderr.log'))
-                log_offsets = {path: path.stat().st_size for path in rank_logs}
-                counters_before = read_xllm_counters() if args.engine == 'xllm' else {}
-                boundary('before_CLI', phase, length)
-                try:
-                    phase_deadline = min(deadline, time.monotonic() + args.phase_seconds + 40)
-                    run_phase(cmd, out / f'{tag}_cli.log', phase_deadline, container_id, tag)
-                except subprocess.CalledProcessError as error:
-                    (out / f'{tag}_failure.json').write_text(json.dumps({
-                        'phase': phase, 'input_tokens': length, 'exit_code': error.returncode,
-                        'phase_limit_seconds': args.phase_seconds,
-                    }, indent=2) + '\n')
-                    raise
-                finally:
-                    boundary('after_CLI', phase, length)
-                counters_after = read_xllm_counters() if args.engine == 'xllm' else {}
-                verify_service(container_id, out, f'{tag}_after')
-                compiled_after = compile_files(run)
-                detail, = (out / tag).rglob('*_details.jsonl')
-                request = validate_request_phase(data_root, out, detail, phase, length, count)
-                timing = verify_phase(args.reference_tools, out, detail, phase, length)
-                validation = {'request': request, 'timing': timing,
-                              'detail_sha256': hashlib.sha256(detail.read_bytes()).hexdigest()}
-                validation['changed_compile_artifacts'] = sorted(
-                    path for path in compiled_before.keys() | compiled_after.keys()
-                    if compiled_before.get(path) != compiled_after.get(path)
-                )
-                markers = []
-                for path, offset in log_offsets.items():
-                    with path.open('rb') as stream:
-                        stream.seek(offset)
-                        markers.extend(line for line in stream.read().decode(errors='replace').splitlines()
-                                       if COMPILE_LINE.search(line))
-                validation['compile_markers'] = markers
-                validation['steady_activity_passed'] = not (markers or validation['changed_compile_artifacts'])
-                if not validation['steady_activity_passed']:
-                    compile_affected.append(tag)
-                if args.engine == 'xllm':
-                    evidence = xllm_counter_evidence(counters_before, counters_after, length * count)
-                    validation['xllm_counters'] = evidence
-                    if not evidence['zero_prefix_hits_with_expected_admissions']:
+                max_attempts = 2 if scope.get('runtime_profile') == 'current' else 1
+                for attempt in range(1, max_attempts + 1):
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('The configured campaign window has ended')
+                    verify_service(container_id, out, f'{tag}_before')
+                    cmd = ['docker', 'exec', client, 'timeout', '--signal=TERM', '--kill-after=30', str(args.phase_seconds),
+                           'ais_bench', f'/task/configs/aisbench_{args.engine}_{tag}.py', '--mode', 'perf',
+                           '--num-warmups', '0', '--num-prompts', str(count), '--max-num-workers', '1',
+                           '--work-dir', f'/task/out/{tag}']
+                    (out / f'{tag}_command.json').write_text(json.dumps(cmd))
+                    compiled_before = compile_files(run)
+                    if args.deepinfer_revision == 'pr285':
+                        rank_logs = [run / 'engine.log']
+                    elif args.engine == 'xllm':
+                        rank_logs = list(run.glob('rank-*.log'))
+                    else:
+                        rank_logs = list((run / 'torchrun').glob('*/*/*/stderr.log'))
+                    log_offsets = {path: path.stat().st_size for path in rank_logs}
+                    counters_before = read_xllm_counters() if args.engine == 'xllm' else {}
+                    boundaries = out / 'phase_boundaries.jsonl'
+                    boundary_offset = boundaries.stat().st_size if boundaries.exists() else 0
+                    boundary('before_CLI', phase, length)
+                    try:
+                        phase_deadline = min(deadline, time.monotonic() + args.phase_seconds + 40)
+                        run_phase(cmd, out / f'{tag}_cli.log', phase_deadline, container_id, tag)
+                    except subprocess.CalledProcessError as error:
+                        (out / f'{tag}_failure.json').write_text(json.dumps({
+                            'phase': phase, 'input_tokens': length, 'exit_code': error.returncode,
+                            'phase_limit_seconds': args.phase_seconds,
+                        }, indent=2) + '\n')
+                        raise
+                    finally:
+                        boundary('after_CLI', phase, length)
+                    counters_after = read_xllm_counters() if args.engine == 'xllm' else {}
+                    verify_service(container_id, out, f'{tag}_after')
+                    compiled_after = compile_files(run)
+                    detail, = (out / tag).rglob('*_details.jsonl')
+                    request = validate_request_phase(data_root, out, detail, phase, length, count)
+                    timing = verify_phase(args.reference_tools, out, detail, phase, length)
+                    validation = {'request': request, 'timing': timing,
+                                  'detail_sha256': hashlib.sha256(detail.read_bytes()).hexdigest()}
+                    validation['changed_compile_artifacts'] = sorted(
+                        path for path in compiled_before.keys() | compiled_after.keys()
+                        if compiled_before.get(path) != compiled_after.get(path)
+                    )
+                    markers = []
+                    for path, offset in log_offsets.items():
+                        with path.open('rb') as stream:
+                            stream.seek(offset)
+                            markers.extend(line for line in stream.read().decode(errors='replace').splitlines()
+                                           if COMPILE_LINE.search(line))
+                    validation['compile_markers'] = markers
+                    validation['steady_activity_passed'] = not (markers or validation['changed_compile_artifacts'])
+                    verified_cold = True
+                    if args.engine == 'xllm':
+                        evidence = xllm_counter_evidence(counters_before, counters_after, length * count)
+                        validation['xllm_counters'] = evidence
+                        verified_cold = evidence['zero_prefix_hits_with_expected_admissions']
+                    if phase == 'formal':
+                        validation['aisbench'] = analyze(out, length)
+                    (out / f'{tag}_validated.json').write_text(json.dumps(validation, indent=2) + '\n')
+                    if not validation['steady_activity_passed'] and verified_cold and attempt < max_attempts:
+                        retain_compile_affected_phase(out, tag, attempt, boundary_offset)
+                        print(f'{tag}: compile-affected attempt {attempt} retained; retrying the same frozen input', flush=True)
+                        continue
+                    if not validation['steady_activity_passed']:
+                        compile_affected.append(tag)
+                    if not verified_cold:
                         cold_unverified.append(tag)
-                if phase == 'formal':
-                    validation['aisbench'] = analyze(out, length)
-                (out / f'{tag}_validated.json').write_text(json.dumps(validation, indent=2) + '\n')
-                status = 'steady activity passed' if validation['steady_activity_passed'] else 'compilation detected'
-                if args.engine == 'xllm':
-                    status += ', cold prefix verified' if tag not in cold_unverified else ', cold prefix unverified'
-                print(f'{tag}: request data and timing passed, {status}', flush=True)
+                    status = 'steady activity passed' if validation['steady_activity_passed'] else 'compilation detected'
+                    if args.engine == 'xllm':
+                        status += ', cold prefix verified' if tag not in cold_unverified else ', cold prefix unverified'
+                    print(f'{tag}: request data and timing passed, {status}', flush=True)
+                    break
         if compile_affected:
             raise RuntimeError('Phases with compilation excluded from steady-state scoring: ' + ', '.join(compile_affected))
         if cold_unverified:

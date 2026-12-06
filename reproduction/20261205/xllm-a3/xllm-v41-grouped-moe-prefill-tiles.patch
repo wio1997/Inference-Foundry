@@ -1,0 +1,43 @@
+--- a/xllm/python/models/deepseek_v4.py
++++ b/xllm/python/models/deepseek_v4.py
+@@ -1522,10 +1522,8 @@
+                 probs=(topk_weights * local_mask).to(gemm2.dtype),
+             )
+         else:
+-            routed_out = kernels.grouped_moe_with_selected_experts(
+-                hidden,
+-                topk_weights,
+-                topk_idx.to(torch.int32),
++            selected_ids = topk_idx.to(torch.int32)
++            expert_args = (
+                 self.experts_w13,
+                 self.experts_w2,
+                 self.experts_w13_scale,
+@@ -1537,6 +1535,27 @@
+                 self.num_experts_per_rank,
+                 self.cfg.swiglu_limit,
+             )
++            # Bound the W8A8 gate/up temporary for V4.1's gathered prefill.
++            # Routing stays unchanged and the expert outputs are still
++            # reduced once, after all token slices.
++            tile_rows = 8192
++            if (
++                self.cfg.model_type in ("deepseek_v41", "deepseek_v41_dspark")
++                and hidden.size(0) > tile_rows
++            ):
++                routed_out = torch.cat([
++                    kernels.grouped_moe_with_selected_experts(
++                        hidden[start:start + tile_rows],
++                        topk_weights[start:start + tile_rows],
++                        selected_ids[start:start + tile_rows],
++                        *expert_args,
++                    )
++                    for start in range(0, hidden.size(0), tile_rows)
++                ], dim=0)
++            else:
++                routed_out = kernels.grouped_moe_with_selected_experts(
++                    hidden, topk_weights, selected_ids, *expert_args
++                )
+         # 4) Shared experts + C++-ordered TP/EP reductions.
+         shared_out = self.shared_experts(hidden)
+         if self.shared_expert_gate_is_loaded:

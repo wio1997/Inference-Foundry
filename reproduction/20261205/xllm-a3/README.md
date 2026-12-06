@@ -434,3 +434,10 @@ SGLang 256K mixed chunk 在仅 Engram 基准上完成模型就绪，服务器解
 纯 SWA 修复后的 xLLM eager 实机通过模型就绪检查。第一条短生成触发分组草稿的空 DP 行数校验。DP0、2、3 的 12 个 rank 实际执行 4 行，通用 Python 传输层却把这些空组登记为目标验证宽度 5，活动 DP1 记录 4。修正只在 V4.1 DSpark 分组草稿路径将零计数填为实际草稿宽度，保留原始准入计数。固定实际源码的 CPU 用例通过，设备重验待测。[补丁与真实失败回执](xllm-v41-dspark-dp-draft-width-receipt.json) · [补丁](xllm-v41-dspark-grouped-dp-draft-width.patch)
 
 DeepInfer 256K 正式窗口中，四个 DP 驱动进程的设备前向事件均值为 1.192–1.196 秒，包含 Prefill 和 Decode。32K 原配方同类事件约为 0.393 秒。已有记录无法单独归因到 Decode 图内算子。独立单卡沿原 W8A8 Wq_b 与 BF16 Wo_a 路径比较 64 头投影与四路 16 头分片。5 行和 20 行均逐值一致，20 行两个算子合计中位由 0.0996 变为 0.0993 ms。测试覆盖两项投影本身，设备间通信、Wo_b 和整层前向仍需实测。下一项真机诊断侧重模型前向和 MoE。[256K 实际计时](deepinfer-pr285-cold-256k-host-decode-attribution.json) · [设备投影回执](deepinfer-pr285-decode-projection-shards-device.json) · [投影探针](probe_deepinfer_decode_projection_shards.py)
+
+
+四提案 xLLM eager 已完成 16 token 短生成，9 轮提出 36 个 token、接受 6 个。ACL 同机也完成 16 token，10 轮提出 40 个、接受 5 个，16 个 rank 有目标图重放。两者对同一算术提示都包含预期数字，文本摘要不同，整体质量仍需验证。ACL 随后 32K C16 预热中四个 rank 在 W8A8 分组 MoE 分配 3.38 GiB 临时结果时退出，设备剩余约 2.29–2.60 GiB。V4.1 路由专家现在按最多 8192 个 token 行切片，维持原 token 预算、权重、拓扑和归约顺序。真实源码夹具覆盖整块、余块、短请求与其他模型路径。新包保留旧 Python 文件、复用同一引擎，并将实际模型文件哈希写入测量范围。遇到编译活动且原轮已验证零前缀命中时，当前 xLLM 最多重试一次，并移走原轮计时和结果。[eager 回执](xllm-v41-dspark-four-proposal-eager-success.json) · [ACL 回执与显存失败](xllm-v41-dspark-acl-smoke-and-32k-moe-oom.json) · [分块补丁](xllm-v41-grouped-moe-prefill-tiles.patch)
+
+SGLang 256K 混合调度对照的启动参数除运行目录、容器名和唯一新增开关外完全相等。保留仅 Engram 的 111.4364 token/s，启用 mixed chunk 的完整稳态复测为 71.4233 token/s，下降 35.91%。平均 TTFT 55.6180→77.2397 秒，平均 TPOT 87.0→141.4 ms/token。客户端同时存在等待首 token 和流式输出的时段增加 166.48 秒。两组各一轮。下一对照仅启用有界 Prefill 延迟，在存在不齐的 DP 上等待下一次 Prefill 准入，保留 DSPark 与分离轮次。当前可计算的融合下限和具体时间预算见对照契约。[mixed 正式回执](sglang-256k-engram-only-mixed-chunk-audited.json) · [下一项启动核对](sglang-256k-engram-only-prefill-delayer-launch.json) · [验收下限](single-node-contract.md)
+
+DeepInfer Decode 分项设备诊断先行。head32 原队列在起服务前因缺少计分文件退出，已替换为绑定相应入口和计分脚本的独立运行包，在 Decode 完成后接续。[恢复前提及校验](deepinfer-head32-staged-retry.json)

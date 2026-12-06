@@ -10,7 +10,7 @@ numeric_summary=${4:-}
 ablation=${TASK18_SGLANG_DONOR_ABLATION:-}
 case "$ablation" in
   '') profile_args=() ;;
-  engram-off|fuseep-off|mixed-chunk)
+  engram-off|fuseep-off|mixed-chunk|prefill-delay)
     [[ -n "$benchmark_lock" ]]
     profile_args=(--profiles 262144)
     ;;
@@ -69,15 +69,19 @@ argv = json.loads(Path(source).read_text())
 assert argv[:2] == ['docker', 'run'] and argv[argv.index('--entrypoint')+2] == image
 assert 'SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH=1' in argv and 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE=1' in argv
 if ablation:
-    # The 256K mixed-chunk control keeps Engram and disables FuseEP reuse.
+    # Long-context scheduling trials keep Engram and disable FuseEP reuse.
     flag = ('SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH' if ablation == 'engram-off'
             else 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE')
     position, = (i for i, value in enumerate(argv) if value == flag + '=1' and argv[i - 1] == '-e')
     argv[position] = flag + '=0'
-    if ablation == 'mixed-chunk':
+    scheduling_flag = {
+        'mixed-chunk': '--enable-mixed-chunk',
+        'prefill-delay': '--enable-prefill-delayer',
+    }.get(ablation)
+    if scheduling_flag:
         command = argv[-1]
-        assert 'sglang.launch_server ' in command and '--enable-mixed-chunk' not in command
-        argv[-1] = command + ' --enable-mixed-chunk'
+        assert 'sglang.launch_server ' in command and scheduling_flag not in command
+        argv[-1] = f'{command} {scheduling_flag}'
     Path(launch).with_name('donor-ablation.txt').write_text(ablation + '\n')
 argv[argv.index('--name')+1] = name
 argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']
@@ -104,21 +108,27 @@ until curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:18167/v1/models > "$
 done
 mv -- "$out/models.json.next" "$out/models.json"
 mv -- "$out/health.txt.next" "$out/health.txt"
-if [[ "$ablation" == mixed-chunk ]]; then
-  curl -fsS --noproxy '*' --max-time 15 http://127.0.0.1:18167/server_info >"$out/mixed-chunk-server-info.json"
-  python3 - "$out/mixed-chunk-server-info.json" "$out/mixed-chunk-resolved.json" <<'PY'
+if [[ "$ablation" == mixed-chunk || "$ablation" == prefill-delay ]]; then
+  curl -fsS --noproxy '*' --max-time 15 http://127.0.0.1:18167/server_info >"$out/$ablation-server-info.json"
+  python3 - "$out/$ablation-server-info.json" "$out/$ablation-resolved.json" "$ablation" <<'PY'
 from pathlib import Path
 import json
 import sys
 
-source, receipt = map(Path, sys.argv[1:])
+source, receipt = map(Path, sys.argv[1:3])
+mode = sys.argv[3]
 info = json.loads(source.read_bytes())
 keys = ('enable_mixed_chunk', 'chunked_prefill_size', 'speculative_algorithm')
+if mode == 'prefill-delay':
+    keys += ('enable_prefill_delayer', 'prefill_delayer_max_delay_passes')
 resolved = {key: info[key] for key in keys}
-if (resolved['enable_mixed_chunk'] is not True
+if (resolved['enable_mixed_chunk'] is not (mode == 'mixed-chunk')
         or resolved['chunked_prefill_size'] <= 0
         or str(resolved['speculative_algorithm']).upper() != 'DSPARK'):
-    raise RuntimeError(f'The mixed-chunk DSPark configuration did not resolve as requested: {resolved}')
+    raise RuntimeError(f'The DSPark scheduling configuration did not resolve as requested: {resolved}')
+if mode == 'prefill-delay' and (resolved['enable_prefill_delayer'] is not True
+                                or resolved['prefill_delayer_max_delay_passes'] <= 0):
+    raise RuntimeError(f'The prefill delayer did not resolve as requested: {resolved}')
 receipt.write_text(json.dumps(resolved, indent=2) + '\n')
 PY
 fi

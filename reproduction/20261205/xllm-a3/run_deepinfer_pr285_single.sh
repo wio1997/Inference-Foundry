@@ -84,7 +84,7 @@ fi
 forward_overlay=${TASK18_DEEPINFER_FORWARD_MODE_OVERLAY:-}
 forward_mount=()
 run_pointer=log/active-deepinfer-pr285-single.txt
-benchmark_runner="$root/run_xllm_aisbench.py"
+benchmark_runner="$launcher_dir/run_xllm_aisbench.py"
 if [[ -n "$forward_overlay" ]]; then
   forward_overlay=$(realpath -- "$forward_overlay")
   forward_target=deepinfer/worker/worker.py
@@ -93,7 +93,6 @@ if [[ -n "$forward_overlay" ]]; then
   [[ $(sha256sum "$forward_overlay" | cut -d ' ' -f 1) == 9f16e980a4e1d2cb9f7f0671d7db581c964d402fc237a707d6a1d7b0e076ac22 ]]
   forward_mount=(-v "$forward_overlay:/deepinfer-source/$forward_target:ro" -e DEEPINFER_TASK18_FORWARD_MODE=1)
   run_pointer=log/active-deepinfer-pr285-forward-mode.txt
-  benchmark_runner="$launcher_dir/run_xllm_aisbench.py"
 fi
 test -s "$benchmark_runner"
 
