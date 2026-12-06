@@ -684,3 +684,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### xLLM 真实冷 32K 的注意力分项
 
 原分段诊断已完成。单条冻结 32768 输入、8 输出的首个内容为 146.51 秒，整个响应为 151.91 秒。四个 TP rank 的采样第 20 层中位索引耗时随容量为 760.16／844.65／893.29／947.91 ms，稠密打分为 126.75／185.09／239.04／798.21 ms，KV 准备为 0.90～1.55 ms。第 39 层复用索引，最后一块稠密打分中位为 789.99 ms。计时含诊断设备同步，仅用于定位。组合正式候选已接续到整机等待阶段，冻结四档成绩待验证。 [真实分段回执](xllm-v41-csa2-cold-stage-split-measured.json) · [解析入口](summarize_xllm_csa2_stage_split.py)
+
+### xLLM C1 Prefill 索引器的因果窗口评分
+
+第 20 层的实机索引耗时为冷 32K 的主要分项。候选融合 BF16 QK 与 FP32 头归约，每个查询块只计算因果上可能可见的压缩键，补齐屏蔽列后复用原排序与候选块选择。初次矩阵拼接版的索引不一致，保留失败数据。逐查询归约、扩大分数分块后，四个 8192 行对照的词元索引和候选块集合一致。候选块原始顺序有少量变化，消费者使用集合掩码或先按原块号排序。
+
+按容量选择通过验证的分块后，8192／16384／24576／32768 个压缩键的设备中位约为 463.48→444.83、533.17→512.76、591.99→572.58、643.18→611.94 ms。首档额外分配约 206→137 MiB，末档约 261→240 MiB。更大的分块在后两档提高额外显存，组合阶段沿用 128 行。候选只启用同形状的 C1 生产层，原正式四档入口不变。本补丁应用于既有稀疏 Prefill 候选，运行时模块文件名为 `csa2_indexer_triton.py`。实机单卡为合成输入，整机收益待测。 [对照回执](xllm-csa2-fused-indexer/xllm-v41-csa2-fused-indexer-device.json) · [实现](xllm-csa2-fused-indexer/xllm_csa2_fused_indexer.py) · [接入补丁](xllm-csa2-fused-indexer/csa2-score-integration.patch) · [探针](xllm-csa2-fused-indexer/probe_xllm_csa2_fused_indexer.py) · [Ascend Cube 指南](https://github.com/Ascend/triton-ascend/blob/main/docs/en/programming_guide/cube_operator.md)
