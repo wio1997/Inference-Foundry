@@ -94,6 +94,14 @@ if [[ -n "$forward_overlay" ]]; then
   forward_mount=(-v "$forward_overlay:/deepinfer-source/$forward_target:ro" -e DEEPINFER_TASK18_FORWARD_MODE=1)
   run_pointer=log/active-deepinfer-pr285-forward-mode.txt
 fi
+yoco_keep_tokens=${TASK18_DEEPINFER_YOCO_KEEP_TOKENS:-}
+yoco_env=()
+if [[ -n "$yoco_keep_tokens" ]]; then
+  [[ "$yoco_keep_tokens" =~ ^[1-9][0-9]*$ && "$mode" == formal && "$profiles" == 32768 ]]
+  [[ -z "$prefill_overlay" && -z "$forward_overlay" ]]
+  yoco_env=(-e DEEPINFER_YOCO_PREFILL_TRUNCATION_MODE=compact -e "DEEPINFER_YOCO_PREFILL_KEEP_TOKENS=$yoco_keep_tokens")
+  run_pointer=log/active-deepinfer-pr285-yoco-compact.txt
+fi
 test -s "$benchmark_runner"
 
 out=$(mktemp -d "$work/single-run.XXXXXX")
@@ -144,7 +152,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -e TRITON_CACHE_DIR=/run-task/triton -e ASCEND_PROCESS_LOG_PATH=/run-task/ascend \
   -e PYTHONPATH=/provider:/deepinfer-source:/flashmla:/python-deps:/benchmark-adapter \
   -v "$host_runtime/source:/deepinfer-source:ro" -v "$flashmla:/flashmla:ro" -v "$provider:/provider:ro" \
-  "${prefill_mount[@]}" "${forward_mount[@]}" \
+  "${prefill_mount[@]}" "${forward_mount[@]}" "${yoco_env[@]}" \
   -v "$python_deps:/python-deps:ro" -v "$work/benchmark-adapter:/benchmark-adapter:ro" \
   -v "$out:/run-task" -v "$model:/model:ro" \
   -w /deepinfer-source --entrypoint /bin/bash "$image" -lc '

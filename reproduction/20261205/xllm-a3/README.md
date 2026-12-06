@@ -448,3 +448,15 @@ DeepInfer Decode 分项设备诊断先行。head32 原队列在起服务前因�
 DeepInfer 的 32K C16 诊断 32 条全部合格，计分范围显式标记为诊断。四个驱动 rank 的 5/10/15/20 行 Decode 图前向事件加权均值为 53.808/56.209/59.445/60.783 ms。同一批记录的 64 个 Prefill 前向事件均值为 7471.85 ms。此区间用于选择长 Prefill 和交错调度的干预，图内层级耗时仍未知。head32 候选已以已核对的补丁起容器。[Decode/Prefill 分项](deepinfer-pr285-cold-32k-decode-graph-split.json)
 
 进一步的 BF16 显式索引单卡实验将索引顺序和重复分开。新样例的排序且无重复 512 行形状出现约 0.2934 的原生最大绝对误差，Triton 约 0.000244。同集合置换在两种长度下均失配。此前通过的排序样例仍保留，不能把排序及无重复作为此版本部署的充分条件。[反例和复现探针](deepinfer-pr285-prefill-index-order-isolated-device.json) · [索引实验](probe_deepinfer_prefill_index_order.py)
+
+### xLLM 索引器的 FP4 临时显存
+
+MoE 每块 4096 行的版本通过短请求检查，随后在 32K/C16 预热触发 FP4 索引查询的舍入临时分配，两 rank 各申请 258 MiB 后退出。沿头维保留原量化组，仅对前导行分块。固定镜像的 ARM64 CPU 对照覆盖 BF16、FP32、非连续输入和尾块，四组逐值一致。原生引擎指纹一致，候选已通过现有双锁起 910C 容器，正式预热及成绩待验证。[补丁](xllm-v41-fp4-indexer-qdq-tiles.patch) · [算术对照入口](probe_xllm_fp4_qdq_tiles.py) · [候选及失败回执](xllm-v41-fp4-indexer-qdq-tile-receipt.json)
+
+### DeepInfer 冷 32K 头分块与输出配对
+
+在 PR #285 的冷 32K/C16 配方上，单次归一化和 32 头分块联合版跑完 16 条预热与 32 条计分，计分期无新增编译。输出吞吐 68.1311→116.7942 token/s（+71.43%），平均 TTFT 64.182→31.233 秒，平均 TPOT 162.5→102.4 ms/token。同机 vLLM 为 369.0704 token/s。当前仅有一批该候选的正式运行。
+
+按相同原始输入配对，单次归一化与联合版各有 0/32 条渲染文本一致。两个同源参考批次各为 13/32 和 15/32，一批带设备计时，另一批受编译影响。语义质量未评估，保留联合版本的性能观察。已准备继续使用原在线归一化、只改 32 头分块的补丁，目标设备尚未验证。[正式计分](deepinfer-pr285-prefill-head32-cold-32k-qualified.json) · [配对回执](deepinfer-pr285-head32-32k-output-pairing.json) · [单变量补丁](deepinfer-prefill-online-head32.patch)
+
+YoCo compact 保留 512 行的 32K 诊断排在 SGLang Prefill delay 之后。它会改变消费者滑窗可见范围，按诊断口径记录，生成质量待评估。[诊断队列](deepinfer-pr285-yoco-compact-512-queue.json)
