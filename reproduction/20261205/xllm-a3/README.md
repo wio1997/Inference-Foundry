@@ -786,3 +786,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 ### SGLang 仅在 Decode 拷贝完成时提前发布
 
 已有目标请求跟踪中，目标外提交后的 Decode 等待并集约 127.74 秒，结果处理本身的主机中位为 0.365 毫秒，等待期间的真实拷贝就绪状态仍待采集。新模式复用现有不相交批次检查，只在已记录的 NPU 拷贝事件明确返回就绪时提前发布。已在固定 ARM64 镜像通过 25 个调度夹具，并与已计分的仅 Engram 启动参数核对。原对照保留独立队列，候选运行时效果待测。将增量补丁应用于同目录的旧提前发布候选。 [增量补丁](sglang-decode-before-prefill/ready-copy-publication.patch) · [预检回执](sglang-decode-before-prefill/sglang-256k-ready-copy-publication-preflight.json)
+
+### 旧 xLLM 三档最长出帧停顿复算
+
+从合格的 32K、64K 和 128K SQLite 逐请求时间戳复算最长全局无帧间隔，分别为 44.37、76.68 和 105.94 秒。保持其他区间不变时，删除这一个间隔后 32K 和 64K 仍分别比 vLLM 参考多用 150.48 和 120.56 秒。128K 追平参考需压缩 46.84 秒，短于观察到的停顿。该计算用于判断哪一档优先检查同步调度，当前 CANN 9.3 实测仍待整机。 [复算脚本](analyze_xllm_longest_stream_gap.py) · [原件摘要与结果](xllm-pr2844-longest-stream-gap.json)

@@ -61,7 +61,7 @@ def summarize(rows):
             'weighted_draft_acceptance': accepted / proposed}
 
 
-def stream_gap(phase_dir, req, client, load_times, gap):
+def read_qualified_streams(phase_dir, req, client, load_times):
     detail = phase_dir / req['details']
     if hashlib.sha256(detail.read_bytes()).hexdigest() != req['details_sha256']:
         raise ValueError('The AISBench detail source differs from its qualified digest')
@@ -76,6 +76,11 @@ def stream_gap(phase_dir, req, client, load_times, gap):
         raise ValueError('The SQLite stream source differs from the client evidence')
     with sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True) as connection:
         streams = [load_times(connection, row['time_points']['__db_ref__']) for row in rows]
+    return digest, streams
+
+
+def stream_gap(phase_dir, req, client, load_times, gap):
+    digest, streams = read_qualified_streams(phase_dir, req, client, load_times)
     origin = min(times[0] for times in streams)
     begin, end = (point + origin for point in gap)
     frames = sorted(stamp for times in streams for stamp in times[1:-1] if begin < stamp < end)
