@@ -1,0 +1,41 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -326,14 +326,34 @@
+         hc_scale: torch.Tensor,
+         hc_base: torch.Tensor,
+     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
++        # Long Prefill can materialize two full FP32 copies of the HC
++        # stream. Split only the independent token rows.
++        tile_rows = 512
++        if x.size(0) <= tile_rows:
++            mixes = self._project_hc_mixes(x, hc_fn)
++        else:
++            mixes = hc_fn.new_empty((x.size(0), hc_fn.size(0)))
++            for start in range(0, x.size(0), tile_rows):
++                end = min(x.size(0), start + tile_rows)
++                mixes[start:end].copy_(self._project_hc_mixes(x[start:end], hc_fn))
++        return _hc_split_sinkhorn(mixes, hc_scale, hc_base, self.hc_mult, self.sinkhorn_iters, self.hc_eps)
++
++    def _project_hc_mixes(self, x: torch.Tensor, hc_fn: torch.Tensor) -> torch.Tensor:
+         flattened = x.flatten(-2).float()
+         rsqrt = torch.rsqrt(flattened.square().mean(-1, keepdim=True) + self.norm_eps)
+-        mixes = F.linear(flattened, hc_fn) * rsqrt
+-        return _hc_split_sinkhorn(mixes, hc_scale, hc_base, self.hc_mult, self.sinkhorn_iters, self.hc_eps)
++        return F.linear(flattened, hc_fn) * rsqrt
+ 
+     def hc_pre(self, x: torch.Tensor, pre_mix: torch.Tensor) -> torch.Tensor:
+-        y = torch.sum(pre_mix.unsqueeze(-1) * x.float(), dim=-2)
+-        return y.to(x.dtype)
++        tile_rows = 512
++        if x.size(0) <= tile_rows:
++            return torch.sum(pre_mix.unsqueeze(-1) * x.float(), dim=-2).to(x.dtype)
++
++        output = x.new_empty((x.size(0), x.size(-1)))
++        for start in range(0, x.size(0), tile_rows):
++            end = min(x.size(0), start + tile_rows)
++            y = torch.sum(pre_mix[start:end].unsqueeze(-1) * x[start:end].float(), dim=-2)
++            output[start:end].copy_(y)
++        return output
+ 
+     def hc_post(
+         self,

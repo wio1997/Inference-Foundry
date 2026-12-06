@@ -460,3 +460,9 @@ MoE 每块 4096 行的版本通过短请求检查，随后在 32K/C16 预热触�
 按相同原始输入配对，单次归一化与联合版各有 0/32 条渲染文本一致。两个同源参考批次各为 13/32 和 15/32，一批带设备计时，另一批受编译影响。语义质量未评估，保留联合版本的性能观察。已准备继续使用原在线归一化、只改 32 头分块的补丁，目标设备尚未验证。[正式计分](deepinfer-pr285-prefill-head32-cold-32k-qualified.json) · [配对回执](deepinfer-pr285-head32-32k-output-pairing.json) · [单变量补丁](deepinfer-prefill-online-head32.patch)
 
 YoCo compact 保留 512 行的 32K 诊断排在 SGLang Prefill delay 之后。它会改变消费者滑窗可见范围，按诊断口径记录，生成质量待评估。[诊断队列](deepinfer-pr285-yoco-compact-512-queue.json)
+
+### xLLM 长 Prefill 的 mHC 显存
+
+加 FP4 分块的版本在 32K/C16 真预热的下一处失败为 mHC。两个 rank 在 `hc_mixes` 的全行 FP32 平方申请 1.25 GiB 时退出。分块版每次保留 512 个独立 token 的临时输入。按 4×5120 元素和 FP32 计算，每个切片 40 MiB。混合系数归一化继续使用原公式，短请求沿用原调用范围。
+
+固定 CANN 9.3.0 镜像上，ARM64 CPU 和 910C 单卡各完成五组算术对照。单卡系数最大绝对差为 1.669×10⁻⁶，使用同一系数计算的 `hc_pre` 输出逐值一致。候选复用原生引擎，已在 910C 起容器，同口径预热和计分待验证。[补丁](xllm-v41-hc-workspace-tiles.patch) · [数值检查](probe_xllm_v41_hc_workspace_tiles.py) · [回执](xllm-v41-hc-workspace-tile-receipt.json)
