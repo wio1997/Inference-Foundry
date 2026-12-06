@@ -7,6 +7,17 @@ model=$(realpath -- "${1:?Pinned W8A8 checkpoint directory is required}")
 pool=$(realpath -- "${2:?Shared device lock directory is required}")
 mode=${3:-formal}
 [[ "$mode" == formal || "$mode" == smoke ]]
+profile_args=()
+profiles=${TASK18_DEEPINFER_RETRY_PROFILES:-}
+if [[ -n "$profiles" ]]; then
+  [[ "$mode" == formal ]]
+  read -r -a lengths <<<"$profiles"
+  (("${#lengths[@]}" > 0))
+  for length in "${lengths[@]}"; do
+    [[ "$length" =~ ^(32768|65536|131072|262144)$ ]]
+  done
+  profile_args=(--profiles "${lengths[@]}")
+fi
 capacity_input=${TASK18_DEEPINFER_CAPACITY_INPUT:-}
 probe_args=()
 if [[ -n "$capacity_input" ]]; then
@@ -53,6 +64,14 @@ sha256sum -c "$provider/operator-archives.sha256"
 
 out=$(mktemp -d "$work/single-run.XXXXXX")
 printf '%s\n' "$gpu_memory_utilization" >"$out/gpu-memory-utilization.txt"
+if [[ -n "${TASK18_DEEPINFER_SEED_RUN:-}" ]]; then
+  [[ "$mode" == formal ]]
+  seed=$(realpath -- "$TASK18_DEEPINFER_SEED_RUN")
+  [[ "$seed" == "$work/single-run."* && -s "$seed/aisbench/measurement_scope.json" ]]
+  [[ -s "$seed/container.id" ]]
+  [[ $(docker inspect --format '{{.State.Running}}' "$(cat "$seed/container.id")" 2>/dev/null || true) != true ]]
+  ionice -c 3 nice -n 15 python3 "$root/seed_deepinfer_triton_cache.py" "$seed" "$model" "$out" "$image" "$gpu_memory_utilization"
+fi
 printf '%s\n' "$out" >log/active-deepinfer-pr285-single.txt
 source "$root/acquire_910c_node.sh"
 device_wait=${TASK18_DEEPINFER_DEVICE_WAIT_SECONDS:-2700}
@@ -116,4 +135,4 @@ python3 "$work/benchmark-adapter/verify_dp_smoke.py" http://127.0.0.1:18538/v1/c
 date -Iseconds >"$out/smoke-passed"
 [[ "$mode" != smoke ]] || exit 0
 python3 "$root/run_xllm_aisbench.py" --engine deepinfer --deepinfer-revision pr285 \
-  --run "$out" --model "$model" --reference-tools "$root/aisbench-tools" --campaign-seconds 10500
+  --run "$out" --model "$model" --reference-tools "$root/aisbench-tools" --campaign-seconds 10500 "${profile_args[@]}"

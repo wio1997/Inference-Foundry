@@ -1,0 +1,74 @@
+--- a/xllm/core/kv_cache/layout/kv_cache_shape.cpp
++++ b/xllm/core/kv_cache/layout/kv_cache_shape.cpp
+@@ -344,7 +344,7 @@
+                                         const ModelArgs& model_args,
+                                         int64_t world_size) {
+   if (has_grouped_cache_layout()) {
+-    const bool is_v41 = model_args.model_type() == "deepseek_v41";
++    const bool is_v41 = is_deepseek_v41_family(model_args.model_type());
+     key_cache_shape_ = std::vector<int64_t>{
+         kv_cache_cap.swa_count(),
+         is_v41 ? kv_cache_cap.c1_count() : kv_cache_cap.c4_count(),
+--- a/xllm/core/kv_cache/layout/kv_cache_estimation.cpp
++++ b/xllm/core/kv_cache/layout/kv_cache_estimation.cpp
+@@ -327,7 +327,7 @@
+   DeepSeekV4KVCacheEstimateCost cache_cost;
+   cache_cost.swa_count = dsv4_swa_block_count(model_args, options);
+ 
+-  if (model_args.model_type() == "deepseek_v41") {
++  if (is_deepseek_v41_family(model_args.model_type())) {
+     // Only KV-source layers allocate C1/C2 storage; reuse layers share it.
+     // One allocation unit spans two engine blocks to preserve the C1:C2 ratio.
+     for (const int32_t layer_id : model_args.kv_source_layer_ids()) {
+--- a/xllm/core/kv_cache/layout/cache_partition_builder.cpp
++++ b/xllm/core/kv_cache/layout/cache_partition_builder.cpp
+@@ -21,6 +21,7 @@
+ #include <limits>
+ #include <utility>
+ 
++#include "core/framework/model/model_type.h"
+ #include "core/kv_cache/layout/deepseek_v4_cache_policy.h"
+ #include "core/kv_cache/layout/kv_cache_capacity.h"
+ #include "core/kv_cache/layout/kv_cache_estimation.h"
+@@ -199,7 +200,7 @@
+     torch::ScalarType dtype,
+     int32_t token_stride) {
+   CHECK(is_deepseek_v4_family(model_args.model_type()));
+-  const bool is_v41 = model_args.model_type() == "deepseek_v41";
++  const bool is_v41 = is_deepseek_v41_family(model_args.model_type());
+   const auto layers = cache_layers(capacity, model_args, /*linear=*/false);
+   const CacheScalarType value_dtype = cache_scalar_type(dtype);
+   const auto cache_policy = get_dsv4_cache_policy(dtype);
+--- a/xllm/core/kv_cache/storage/deepseek_v4_kv_cache_impl.cpp
++++ b/xllm/core/kv_cache/storage/deepseek_v4_kv_cache_impl.cpp
+@@ -32,6 +32,7 @@
+ #include <sstream>
+ #include <utility>
+ 
++#include "core/framework/model/model_type.h"
+ #include "core/util/tensor_helper.h"
+ 
+ #if defined(USE_NPU)
+@@ -449,7 +450,7 @@
+         dims, torch::dtype(dtype).device(create_options.device())));
+   };
+ 
+-  if (create_options.model_type() == "deepseek_v41") {
++  if (is_deepseek_v41_family(create_options.model_type())) {
+     const int64_t c1_count = pool_counts[1];
+     const int64_t c2_count = pool_counts[2];
+     const std::vector<int32_t>& kv_source_layer_ids =
+--- a/xllm/core/distributed_runtime/speculative_engine.cpp
++++ b/xllm/core/distributed_runtime/speculative_engine.cpp
+@@ -224,7 +224,10 @@
+     draft_kv_cache_cap.cache_size_in_bytes(pool_bytes + reserved_state_bytes);
+   }
+ 
+-  if (target_kv_cache_cap.c4_count() > 0 ||
++  // Preserve the target's grouped cache pool sizes and common block IDs.
++  if (target_kv_cache_cap.c1_count() > 0 ||
++      target_kv_cache_cap.c2_count() > 0 ||
++      target_kv_cache_cap.c4_count() > 0 ||
+       target_kv_cache_cap.c128_count() > 0) {
+     draft_kv_cache_cap.n_blocks() = target_kv_cache_cap.n_blocks();
+     return allocate_target_cache(target_kv_cache_cap) &&

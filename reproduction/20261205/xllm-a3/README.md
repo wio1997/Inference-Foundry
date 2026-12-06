@@ -18,6 +18,8 @@ Engram 哈希文件由当前引擎的 `build_engram_hash_state` 在 CPU 容器�
 
 旧 PR #2844 的 V4.1 DSpark 草稿模型已移植到独立候选，包含 Python 注册、C++ 草稿参数和只使用滑窗的草稿模型构造。固定 A3 镜像内的 CPU/meta 探针用真实 1017 描述核对主模型首尾与索引投影、草稿 3 层及每 token 从 128 个专家选 3 个。探针模拟平台选择，四提案服务仍需原生窗口所有权、验证步和提交回退逻辑。原生投机校验保留。 [草稿构造补丁](xllm-v41-dspark-draft-construction.patch) · [CPU 验证回执](xllm-a3-v41-projection-and-draft-cpu.json) · [CPU 探针](probe_xllm_v41_projection_and_draft.py)
 
+草稿缓存分支沿用 V4.1 的形状、显存估算、分区和存储路径。主模型包含 C1/C2 时，投机分配保留原目标分组容量和共同块号。六个相关翻译单元已用固定 Arm64/CANN 镜像和原编译数据库通过语法检查。下一阶段仍需验证请求私有窗口、接受长度和回退状态。 [分组缓存补丁](xllm-v41-draft-grouped-cache-layout.patch) · [编译回执](xllm-v41-draft-grouped-cache-native-syntax.json) · [检查脚本](check_xllm_v41_draft_native_sources.py)
+
 挂载混合投影补丁后，16 个 rank 越过原权重 scale 失败点，随后在 MoE INT8 权重布局转换报 `cce.product_init` 缺失。单卡对照中，仅用 CANN 时转换逐值一致。先导入 TileLang 会复现 CANN 错误，先执行 CANN 转换则在导入 TileLang 时缺失 TVM 类型符号。固定镜像内两套 TVM 使用相同 SONAME，文件摘要不同。 [三组设备对照](xllm-a3-cann-tilelang-linkage.json) · [顺序探针](probe_xllm_cann_tilelang_order.py)
 
 CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN TVM 的条件下，使用局部符号绑定已经能加载 TileLang 动态库。带 `RTLD_DEEPBIND` 的对照在分配器处退出。Python TVM 模块隔离、同进程设备算子和整模生成仍待验证。 [ELF 复现脚本](probe_xllm_tilelang_tvm_linkage.py)
@@ -56,6 +58,10 @@ CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN
 下一轮用新建的独立运行目录复用原计分入口。分别设置 `TASK18_SGLANG_DONOR_ABLATION=engram-off` 或 `fuseep-off`，每次只关一个开关并限定 256K。CLI 渲染夹具已核对三个分支，实机消融待测。 [消融入口](run_sglang_two_donor_smoke.sh)
 
 DeepInfer PR #285 在同一主计分节点完成四条短请求，每条返回 16 个 token。固定镜像和内存比例 0.964 已回读。AISBench 计分流程已接续，四档原件待完成。 [主节点短生成回执](deepinfer-pr285-main-short-generation.json)
+
+主计分节点已经安排第一组 256K 消融。原 DeepInfer 计分流程终止后，队列从实测融合目录核对文件摘要并重建独立运行目录，复用冻结输入，只关闭 Engram 预取。队列保留当前运行的整机归属。 [消融队列](queue_sglang_donor_ablation.sh) · [运行目录重建](stage_sglang_two_donor_runtime.py)
+
+DeepInfer 的首个 32K 轮次完成 32 条请求，实际输出 66.4473 token/s。计分期间出现 113 个 Triton 产物变化，其中 14 份为 NPU 二进制，因此该结果留作带编译诊断。当前已安排在原四档与 SGLang 消融结束后，用同节点、同镜像和同权重的编译缓存副本补测受影响档位。补测继续执行预热、输入、输出、时钟及编译活动检查。 [32K 原件索引](deepinfer-pr285-32k-compile-affected.json) · [缓存复制](seed_deepinfer_triton_cache.py) · [补测队列](queue_deepinfer_steady_retest.sh)
 
 DeepInfer 的 W8A8 诊断采用 [PR #267](https://github.com/deepseek-ai/DeepInfer/pull/267) 的 `7c67f0617044ff416e63db73fe772e818a552a90`。上游回执使用 12 个逻辑设备和短上下文。[单机 HTTP 接入](deepinfer-serving/task18_deepinfer_service.py) 沿用该分支的请求、KV 和 state 生命周期。[HTTP 响应层](deepinfer-serving/task18_deepinfer_http.py) 基于项目公开提交 `d7b67f50625a92e35671bed981bb27edfb789e1b`，新增 AISBench 生成长度参数。本轮在 16 个逻辑设备上已验证 CP4 × DP4 下的 16-token 整模生成。TP4 切分、推测解码与 ACLGraph 仍需适配。
 

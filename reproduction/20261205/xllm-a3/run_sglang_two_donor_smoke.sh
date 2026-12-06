@@ -49,6 +49,9 @@ phase=smoke
 if [[ -n "$benchmark_lock" ]]; then
   phase=benchmark
 fi
+if [[ -n "$ablation" ]]; then
+  phase="ablation-$ablation"
+fi
 out=$(mktemp -d -- "$runtime/$phase.XXXXXX")
 printf '%s\n' "$out" > "log/active-sglang-two-donor-$phase.txt"
 name="task18-sglang-fusion-${out##*.}"
