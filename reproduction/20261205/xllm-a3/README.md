@@ -542,3 +542,11 @@ SGLang 后续针对 256K 最后一段的真实 QLI 候选采样，统计每个 C
 ### DeepInfer 质量对照按 1017 官方 Chat 编码重测
 
 原始补全文本方式下，原版在 16 条已知答案上为 0/16，这组结果无法区分头分块的影响。重测使用官方单轮 Chat 编码，两臂使用相同的短阳性对照和 16 条长检索输入，生成上限为 64。实际 tokenizer 再次核对每条长输入为 32768 token，位置、前缀及角色标记均符合构造。重跑已排在 SGLang QLI 诊断之后，未取得新质量结论。[官方编码](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1017/blob/main/encoding/README.md) · [重测证据](deepinfer-head32-quality-chat-retest-queue.json) · [探针](probe_deepinfer_head32_quality.py)
+
+### xLLM 长索引器的设备对照与显存预留容量
+
+5.875 GiB 候选的实际 16 个 rank 均为每组 1353472 token，较五条最长档请求的预算多 37612 token。短请求已通过，冷 32K/C16 预热进行中。[实际容量](xllm-v41-cache-headroom-128m-capacity-device.json)
+
+长候选重索引首次取得 910C 单卡实测。在 256 query 行上，65536／131072／262144 压缩 key 的有界稠密对照约为 2344／4674／9332 ms，选中候选均约 100 ms。三组有效 TopK 集合逐值一致。长档候选已装包，未切换当前整机运行，暂无端到端吞吐结论。[实机对照](xllm-selected-indexer-long-device.json)
+
+裸补全方式的 DeepInfer 两臂各返回 16 条输出，均未答中已知代码。保留该轮边界，官方 Chat 编码的配对对照仍在等待上一诊断。[原两臂回执](deepinfer-head32-unformatted-quality-pair-diagnostic.json)
