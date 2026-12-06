@@ -8,7 +8,13 @@ pool=$(realpath -- "$4")
 legacy=$(realpath -- "$5")
 stage=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
-[[ "$stage" == "$candidate/trial-driver" ]]
+selected=${TASK18_XLLM_SELECTED_KEY_PREFILL_OVERLAY:-}
+if [[ -n "$selected" ]]; then
+    [[ "$candidate" == "$root/log/v41-acl-candidate."* && "$stage" == "$candidate/selected-prefill-driver" ]]
+    [[ "$selected" == "$stage/attention_prefill_csa2.py" ]]
+else
+    [[ "$stage" == "$candidate/trial-driver" ]]
+fi
 case "$candidate" in
     "$root/log/v41-eager-candidate."*)
         trial_env=("TASK18_XLLM_EAGER_TRIAL_STAGE=$candidate")
@@ -19,6 +25,10 @@ case "$candidate" in
         eager=$(cat "$root/log/active-v41-eager-candidate.txt")
         [[ "$eager" == "$root/log/v41-eager-candidate."* ]]
         predecessor="$eager/trial-driver/trial.exit"
+        if [[ -n "$selected" ]]; then
+            predecessor="$candidate/trial-driver/trial.exit"
+            trial_env+=("TASK18_XLLM_SELECTED_KEY_PREFILL_OVERLAY=$selected")
+        fi
         ;;
     *) exit 64 ;;
 esac
@@ -42,6 +52,10 @@ if [[ -n "$predecessor" ]]; then
         (( SECONDS < deadline )) || exit 75
         sleep 30
     done
+fi
+if [[ -n "$selected" ]]; then
+    [[ -s "$stage/cpu.exit" && $(cat "$stage/cpu.exit") == 0 ]]
+    [[ $(cat "$predecessor") == 0 ]]
 fi
 exec {guard_fd}>"$root/log/xllm-v41-eager-trial.queue.lock"
 flock -n "$guard_fd"

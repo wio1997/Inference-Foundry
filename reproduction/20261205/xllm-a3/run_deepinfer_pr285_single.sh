@@ -61,9 +61,23 @@ provider=$(cat log/active-deepinfer-pr285-provider-binding-build.txt)
 [[ "$python_deps" == "$work/python-deps."* && -s "$python_deps/tile_kernels/__init__.py" ]]
 [[ "$provider" == "$work/operator-build."* && -s "$provider/provider-abi-registration.json" ]]
 sha256sum -c "$provider/operator-archives.sha256"
+prefill_overlay=${TASK18_DEEPINFER_PREFILL_OVERLAY:-}
+prefill_mount=()
+if [[ -n "$prefill_overlay" ]]; then
+  prefill_overlay=$(realpath -- "$prefill_overlay")
+  prefill_target=deepinfer/ascend_910c/ops/attention_prefill.py
+  [[ "$prefill_overlay" == "$root/"* && "$mode" == formal ]]
+  [[ $(sha256sum "$host_runtime/source/$prefill_target" | cut -d ' ' -f 1) == 16d67f98e5f2de5b56ee5942ac1ea8c34809760f71081f68afff32abd2d6b662 ]]
+  [[ $(sha256sum "$prefill_overlay" | cut -d ' ' -f 1) == 78873115d4cf70fb4fe5c3aefdbfdd11971c20f5c18534542e1791d4f7b75a35 ]]
+  prefill_mount=(-v "$prefill_overlay:/deepinfer-source/$prefill_target:ro"
+    -e DEEPINFER_TASK18_PREFILL_VARIANT=normalize-once)
+fi
 
 out=$(mktemp -d "$work/single-run.XXXXXX")
 printf '%s\n' "$gpu_memory_utilization" >"$out/gpu-memory-utilization.txt"
+if [[ -n "$prefill_overlay" ]]; then
+  sha256sum "$prefill_overlay" >"$out/prefill-overlay.sha256"
+fi
 if [[ -n "${TASK18_DEEPINFER_SEED_RUN:-}" ]]; then
   [[ "$mode" == formal ]]
   seed=$(realpath -- "$TASK18_DEEPINFER_SEED_RUN")
@@ -103,6 +117,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -e TRITON_CACHE_DIR=/run-task/triton -e ASCEND_PROCESS_LOG_PATH=/run-task/ascend \
   -e PYTHONPATH=/provider:/deepinfer-source:/flashmla:/python-deps:/benchmark-adapter \
   -v "$host_runtime/source:/deepinfer-source:ro" -v "$flashmla:/flashmla:ro" -v "$provider:/provider:ro" \
+  "${prefill_mount[@]}" \
   -v "$python_deps:/python-deps:ro" -v "$work/benchmark-adapter:/benchmark-adapter:ro" \
   -v "$out:/run-task" -v "$model:/model:ro" \
   -w /deepinfer-source --entrypoint /bin/bash "$image" -lc '

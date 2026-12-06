@@ -1,0 +1,101 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -49,8 +49,10 @@
+ 
+ # Softmax-scale exponent base of the sparse kernel's running-max floor.
+ _NEG_INF_FLOOR = -1e30
+-# Bound the [query, head, KV] score temporary.
++# Bound score staging for reference decode and selected KV gathering for prefill.
+ _ATTENTION_QUERY_TILE = 256
++_SELECTED_KEY_QUERY_TILE = 32
++_MIN_SELECTED_KEY_ROWS = 65536
+ # Tile query rows to bound FP32 indexer scores without changing per-row top-k.
+ _INDEXER_QUERY_TILE = 256
+ 
+@@ -275,6 +277,7 @@
+         self._kv_caches: list[Any] = []
+         self._metadata: Any | None = None
+         self._v41_shared: CSA2SharedRuntime | None = None
++        self._selected_prefill_logged = False
+ 
+     def reset_forward(self, metadata: AttentionMetadata) -> None:
+         super().reset_forward(metadata)
+@@ -689,8 +692,6 @@
+             ring_rows.masked_fill_((ring_pos < 0).unsqueeze(-1), 0)
+             kv_seq = torch.where(ctx_len > 0, kv_seq, 0)
+             positions_seq = prev_ctx + torch.arange(q_len, device=q.device)
+-            col_pos = torch.cat((ring_pos, positions_seq), dim=0)
+-
+             compress_kv = None
+             if compressed_rows is not None:
+                 shared_key_cache = shared.key_cache
+@@ -710,23 +711,57 @@
+                 kv_cat = torch.cat((ring_rows, kv_seq), dim=0)
+             kv_cat_f = kv_cat.to(torch.float32)
+ 
+-            for tile_start in range(0, q_len, _ATTENTION_QUERY_TILE):
+-                tile_end = min(tile_start + _ATTENTION_QUERY_TILE, q_len)
+-                # The visibility indices and row mask have the same query
+-                # dimension as the score tile, even during long Prefill.
+-                idxs = _window_visible_idxs(positions_seq[tile_start:tile_end], col_pos, self.sliding_window)
+-                if compress_kv is not None:
+-                    idxs = torch.cat((idxs, topk[seq, tile_start:tile_end]), dim=-1)
+-                row_mask = _picked_row_mask(idxs, kv_cat.size(0))
+-                scores = torch.einsum("shd,nd->shn", q_seq[tile_start:tile_end].to(torch.float32), kv_cat_f)
+-                scores = scores * scale
+-                scores = scores.masked_fill(~row_mask.unsqueeze(1), float("-inf"))
++            use_selected_keys = (
++                not dsa.is_acl_graph and q_len >= _SELECTED_KEY_QUERY_TILE
++                and capacity >= _MIN_SELECTED_KEY_ROWS
++            )
++            if use_selected_keys and not self._selected_prefill_logged:
++                logger.info(
++                    f"DeepSeek-V4.1 selected-key prefill active: query_rows={q_len}, "
++                    f"compressed_key_rows={capacity}"
++                )
++                self._selected_prefill_logged = True
++            query_tile = _SELECTED_KEY_QUERY_TILE if use_selected_keys else _ATTENTION_QUERY_TILE
++            if use_selected_keys:
++                window_columns = torch.arange(self.sliding_window, device=q.device)
++            else:
++                col_pos = torch.cat((ring_pos, positions_seq), dim=0)
++            for tile_start in range(0, q_len, query_tile):
++                tile_end = min(tile_start + query_tile, q_len)
++                if use_selected_keys:
++                    tile_positions = positions_seq[tile_start:tile_end, None]
++                    visible_positions = tile_positions - self.sliding_window + 1 + window_columns
++                    idxs = torch.where(visible_positions >= 0, visible_positions - ring_pos[0], -1)
++                    if compress_kv is not None:
++                        idxs = torch.cat((idxs, topk[seq, tile_start:tile_end]), dim=-1)
++                    # The original visibility mask selects a set of KV rows.
++                    # Deduplicate before gathering to preserve that contract.
++                    idxs = idxs.sort(dim=-1).values
++                    valid = (idxs >= 0) & (idxs < kv_cat_f.size(0))
++                    valid[:, 1:] &= idxs[:, 1:] != idxs[:, :-1]
++                    safe_idxs = torch.where(valid, idxs, 0)
++                    selected = kv_cat_f.index_select(0, safe_idxs.reshape(-1)).reshape(
++                        tile_end - tile_start, idxs.size(1), head_dim
++                    )
++                    selected.masked_fill_(~valid.unsqueeze(-1), 0)
++                    scores = torch.bmm(q_seq[tile_start:tile_end].to(torch.float32), selected.transpose(1, 2))
++                    scores = (scores * scale).masked_fill(~valid.unsqueeze(1), float("-inf"))
++                else:
++                    idxs = _window_visible_idxs(positions_seq[tile_start:tile_end], col_pos, self.sliding_window)
++                    if compress_kv is not None:
++                        idxs = torch.cat((idxs, topk[seq, tile_start:tile_end]), dim=-1)
++                    row_mask = _picked_row_mask(idxs, kv_cat_f.size(0))
++                    scores = torch.einsum("shd,nd->shn", q_seq[tile_start:tile_end].to(torch.float32), kv_cat_f)
++                    scores = (scores * scale).masked_fill(~row_mask.unsqueeze(1), float("-inf"))
+                 row_max = scores.amax(dim=-1).clamp_min(_NEG_INF_FLOOR)
+                 probs = torch.exp(scores - row_max.unsqueeze(-1))
+                 sum_exp = probs.sum(dim=-1)
+                 if sinks is not None:
+                     sum_exp = sum_exp + torch.exp(sinks - row_max)
+-                tile_out = torch.einsum("shn,nd->shd", probs, kv_cat_f)
++                if use_selected_keys:
++                    tile_out = torch.bmm(probs, selected)
++                else:
++                    tile_out = torch.einsum("shn,nd->shd", probs, kv_cat_f)
+                 # Empty-DP queries have no visible values and no required sink.
+                 tile_out = tile_out / sum_exp.clamp_min(torch.finfo(torch.float32).tiny).unsqueeze(-1)
+                 out[token_offset + tile_start : token_offset + tile_end] = tile_out.to(q.dtype)

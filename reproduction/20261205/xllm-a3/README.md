@@ -46,17 +46,19 @@ CPU 上把 TileLang 的 TVM 依赖改为独立 ELF 名称后，在先加载 CANN
 
 09:45 启动的零提案实例于 09:50:36 通过整机短生成。固定镜像和 Eco-Tech 1017 W8A8 权重完成 16 rank 模型初始化和分组 KV 初始化。实际请求收到 11 个输入 token 和 16 个生成 token，文本非空，启动脚本退出 0。四提案诊断队列依赖独立原生构建，按实际请求统计核验每个验证轮提出 4 个 token。保留图执行和正式四档仍待真机验收。 [16-token 回执](xllm-a3-v41-zero-draft-generation.json) · [四提案诊断队列](queue_xllm_v41_eager_trial.sh)
 
+xLLM 选中键 CSA2 候选在单卡 512 query 行、16 heads、C2 的合成对照中，130560 token 前缀从 174.1765 ms 降为 37.42 ms。32768 token 前缀从 11.445 ms 升为 36.8125 ms。独立候选只对至少 65536 个压缩 key 且至少 32 行 query 的 eager Prefill 开启。ACL 验证和普通 Decode 继续使用参考路径。原 ACL 验证结束后，使用冻结 256K 输入和 16 输出核对该路径的实际触发。 [设备回执](xllm-csa2-selected-prefill-device-receipt.json) · [带门槛补丁](xllm-csa2-selected-key-prefill-only.patch)
+
 1017 checkpoint 的两层 Engram 表使用 I8 代码和 group32 的 F8_E8M0 scale。固定版本的 xLLM 读取层将 F8_E8M0 暴露为 uint8，昇腾 Python loader 要求 FP32 scale，并把 Engram 表切片放到模型设备。这个差异会影响权重加载和 TP4×DP4 的显存预算。
 
 [适配补丁](deepseek-v41-a3-engram-uva.patch) 保留 xLLM 原有 TP 行归属及 TP all-gather。候选把每层每个 TP rank 的切片放入容器私有 tmpfs，由同机 DP replicas 共用。UVA 查表沿用 [Foundry A3 INT8/E8M0 实现](../../../compat/runtime/g30/engram_npu_uva.py)，以原始 code 和 scale 字节查表。启用方式为给 `XLLM_V41_ENGRAM_SHM_DIR` 指定本次服务独占的私有 tmpfs 目录。[A3 数值与图重放探针](check_engram_uva.py) 用 17 行 × 256 的确定性数据在单个逻辑设备上验证了 eager、越界行和改写静态输入后的 ACLGraph replay。完整 Engram 表、多 rank 共享加载和整模生成-推理路径仍待验证。[探针与输入核对回执](verified-inputs-and-probe.json)
 
 计分复用四档原始输入与端到端时钟定义，32K、64K、128K、256K 输入，1024 输出，C16。单机每档预热 16 条，计分 32 条。八份文件的 SHA-256 均与参考清单一致，其中 128K 和 256K 正式输入用原始生成规则重建。PD 32K 参考结论合并两批。TP4×DP4、EP16、KV 页与类型、prefill 预算、Engram 和投机配置需要在服务启动后逐项核实。参考版本和配置见 [单机四提案](../../20261128/width4-steady/README.md) 和 [1P1D](../../20261129/1p1d/README.md)。
 
-## 单机三框架目标
+## 单机四框架目标
 
-先对照 SGLang、xLLM 和 DeepInfer 的单机混部 TTFT、TPOT 和输出 TPS。 新版 xLLM 正式入口按 Foundry 顺序运行 32K、64K、128K、256K，保留原预热、计分次数和结束条件。每档冻结三框架同口径输出 TPS 的最大值，融合版 SGLang 的目标为该值的 1.5 倍。以请求时间线核对收益来自排队、Prefill、Decode 或多个阶段。保留 vLLM 单机与 1P1D 的原配方复跑。已独立核对的历史吞吐比例见 [Foundry 归档复算](reference-recheck.json)。
+在同一 910C、冻结输入和同等启动约束下，xLLM 与 DeepInfer 都须在 32K、64K、128K、256K 各档达到高于 vLLM 0.32.0rc1 的输出 TPS。原版 SGLang 也参与各档比较。融合 SGLang 结合 xLLM、DeepInfer 和 vLLM 的有效机制，各档目标是四个合格单框架最佳吞吐的 1.5 倍。保留 TTFT、TPOT、正确性、请求计数和 1P1D 参考复现。 [完整单机契约](single-node-contract.md) · [vLLM 实测审计](vllm032rc1-single-four-tier-audit.json)
 
-[四档归并脚本](compare_task18_four_tiers.py) 读取 SGLang 审核回执和两个引擎的实际 AISBench 输出。每个纳入档位需通过预热、正式请求、长度、时间及镜像核对。SGLang 回执应先与当前同一主机、模型和冻结输入的原件交叉核对，再在归并时传入 `--same-host-reviewed`。三套成绩齐全且范围匹配的档位才计算冻结分母和 1.5 倍目标。
+[四档归并脚本](compare_task18_four_tiers.py) 读取 SGLang 审核回执和两个引擎的实际 AISBench 输出。每个纳入档位需通过预热、正式请求、长度、时间及镜像核对。SGLang 回执应先与当前同一主机、模型和冻结输入的原件交叉核对，再在归并时传入 `--same-host-reviewed`。四套成绩齐全且范围匹配的档位才冻结分母和 1.5 倍目标。
 
 07:26 正式计分节点的新版 xLLM 四提案启动已退出。启动器生成 16 份 rank 命令，其中 12 份日志记录相同的分组 KV 投机校验失败。该轮未进入 AISBench。 [正式节点启动回执](xllm-a3-current-real-launch-receipt.json)
 
@@ -86,6 +88,10 @@ DeepInfer 64K 完成 C16 下全部 32 条计分请求，实际输入匹配冻结
 DeepInfer 128K 同样完成 32 条冻结输入、C16、每条 1024 输出的正式请求，计分期间无编译产物变化或日志标记。输出吞吐 30.2345 token/s。平均及 P99 TTFT 为 191.2628、383.3187 秒，平均及 P99 TPOT 为 331.6、656.9 ms/token。 [128K 稳态回执](deepinfer-pr285-formal-128k-qualified.json)
 
 DeepInfer 256K 的 16 条预热通过。正式客户端到达 1200 秒时限并退出 124，保留 11 条实际 262144 输入、1024 输出的成功中间记录。32K 编译影响和 256K 超时已纳入同机补测，客户端每阶段允许 5400 秒。两档仍执行输入、时钟及编译稳态检查，并在 SGLang 消融后接续。 [原轮超时证据](deepinfer-pr285-256k-phase-timeout.json) · [补测入口](queue_deepinfer_steady_retest.sh)
+
+历史分支 `deepinfer-dsv41-910c` 确认 10 月 30 日同机两轮 DeepInfer 为 608.90、605.91 token/s，分别比当时 vLLM 高 31.6%、15.4%。历史测试为 32K、C8、DP2×TP8、约 90% KV 命中。当前 C16 冷前缀的 DeepInfer 32K 编译稳态补测完成 32/32，输出 68.1311 token/s，平均及 P99 TTFT 64.1818、125.5922 秒，平均及 P99 TPOT 162.5、287.7 ms/token。同档 vLLM 冷前缀实测为 369.0704 token/s。 [历史来源与当前冷测差距](deepinfer-historical-win-current-cold-gap.json) · [32K 稳态回执](deepinfer-pr285-formal-32k-qualified.json)
+
+当前 DeepInfer A3 Prefill 使用拆分的 Triton QK/PV。将历史分页 BF16 SparseFlashMla 绑定应用于当前显式索引，在 512 行的独立 FP32 抽查发现显著输出偏差。BF16 概率高低位双点积通过数值检查，512 和 2048 行耗时均增加。只归一化一次的 Triton 候选复用原 score 缓冲并保留 FP32 PV，在单卡 512 和 2048 行减少约 38.7% 和 36.5% 的算子耗时。冻结 32K C16 的端到端对照已排队。 [原生核拒绝证据](deepinfer-pr285-native-prefill-device-rejection.json) · [双点积设备对照](deepinfer-pr285-prefill-pv-hilo-device.json) · [单次归一化设备回执](deepinfer-pr285-prefill-pv-normalize-once-device.json) · [单次归一化补丁](deepinfer-prefill-pv-normalize-once.patch) · [冷测队列](queue_deepinfer_prefill_candidate.sh)
 
 主计分 910C 的 SGLang 256K Engram-off 消融通过正式 32/32 请求，输出为 97.0437 token/s。双供体同时启用时为 93.3139 token/s，原版为 101.4954 token/s。相较双供体组合，关闭 Engram 预取使等待和流式输出并行的区间减少 15.22 秒，平均及 P99 TPOT 从 106.9、243.4 降到 97.2、210.0 ms/token。平均 TTFT 从 55.62 增至 57.64 秒。反向 FuseEP-off 消融已排在 DeepInfer 的两档补测之后。 [消融正式与 SQLite 复核回执](sglang-256k-engram-off-audited.json)
 

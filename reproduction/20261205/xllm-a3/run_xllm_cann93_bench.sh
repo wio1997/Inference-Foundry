@@ -57,6 +57,13 @@ if [[ -n "$csa2_query_tile_overlay" ]]; then
   csa2_query_tile_overlay=$(realpath -- "$csa2_query_tile_overlay")
   [[ "$smoke_no_draft" == 1 && "$csa2_query_tile_overlay" == "$root/"* && -s "$csa2_query_tile_overlay" ]]
 fi
+selected_prefill=${TASK18_XLLM_SELECTED_KEY_PREFILL_OVERLAY:-}
+if [[ -n "$selected_prefill" ]]; then
+  selected_prefill=$(realpath -- "$selected_prefill")
+  [[ "$acl_trial" == 1 && "$selected_prefill" == "$trial_stage/selected-prefill-driver/"* ]]
+  selected_inputs="$trial_stage/selected-prefill-driver/formal_input_262144.jsonl"
+  [[ $(sha256sum "$selected_inputs" | cut -d ' ' -f 1) == 96800fc0904f5bee2cd90bd9f9ae9ad934123eeef616c52a0b2cd303a67becaf ]]
+fi
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
   if [[ "$runtime_profile" == current ]]; then
@@ -171,10 +178,17 @@ if [[ -n "$csa2_query_tile_overlay" ]]; then
   [[ $(sha256sum "$csa2_query_tile_overlay" | cut -d ' ' -f 1) == 313f336dd3b0db4a7cb8c4b6328e3793077967659d02362f5d57cac74b5ed542 ]]
   python_overlays+=(-v "$csa2_query_tile_overlay:$csa2_attention:ro")
 fi
+if [[ -n "$selected_prefill" ]]; then
+  csa2_attention="$package/xllm/python/attention/csa2_attention.py"
+  [[ $(sha256sum "$csa2_attention" | cut -d ' ' -f 1) == a8d4b0d7ba79aaec258a458926a6b0ba20c40c12b1568334e53cbc663910c90f ]]
+  [[ $(sha256sum "$selected_prefill" | cut -d ' ' -f 1) == f4f83ab0e5698b437fd8ba4e0309a98aaf68fa1121c2742598c2144a135fc97f ]]
+  python_overlays+=(-v "$selected_prefill:$csa2_attention:ro")
+fi
 
 if [[ -n "$trial_stage" ]]; then
   trial_profile=eager
   [[ "$acl_trial" == 0 ]] || trial_profile=acl
+  [[ -z "$selected_prefill" ]] || trial_profile=selected-prefill
   run=$(mktemp -d -- "$root/xllm-v41-$trial_profile-trial.XXXXXX")
   pointer="log/active-xllm-v41-$trial_profile-trial.txt"
 elif [[ -n "$local_smoke_stage" ]]; then
@@ -200,6 +214,9 @@ if [[ -n "$engram_lock_overlay" ]]; then
 fi
 if [[ -n "$csa2_query_tile_overlay" ]]; then
   sha256sum "$csa2_query_tile_overlay" >"$run/csa2-query-tile-overlay.sha256"
+fi
+if [[ -n "$selected_prefill" ]]; then
+  sha256sum "$selected_prefill" >"$run/csa2-selected-prefill-overlay.sha256"
 fi
 source "$root/acquire_910c_node.sh"
 device_wait=${TASK18_XLLM_DEVICE_WAIT_SECONDS:-2700}
@@ -269,11 +286,30 @@ if [[ -n "$trial_stage" ]]; then
   trial_request_id="task18-$trial_profile-${run##*.}"
   request_headers=(-H "x-request-id: $trial_request_id")
 fi
-curl --noproxy '*' --fail-with-body -sS --max-time 180 http://127.0.0.1:18518/v1/completions \
-  -H 'Content-Type: application/json' "${request_headers[@]}" \
-  -d '{"model":"Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8","prompt":"Continue with a sentence about arithmetic: two plus two equals","max_tokens":16,"min_tokens":16,"temperature":0,"ignore_eos":true}' \
+request_timeout=180
+request_body='{"model":"Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8","prompt":"Continue with a sentence about arithmetic: two plus two equals","max_tokens":16,"min_tokens":16,"temperature":0,"ignore_eos":true}'
+expected_prompt_tokens=
+if [[ -n "$selected_prefill" ]]; then
+  python3 - "$selected_inputs" "$run/selected-prefill-request.json" "$request_body" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+inputs, request = map(Path, sys.argv[1:3])
+with inputs.open() as rows:
+    prompt = json.loads(next(rows))['question']
+payload = json.loads(sys.argv[3])
+payload['prompt'] = prompt
+request.write_text(json.dumps(payload))
+PY
+  request_body="@$run/selected-prefill-request.json"
+  request_timeout=1200
+  expected_prompt_tokens=262144
+fi
+curl --noproxy '*' --fail-with-body -sS --max-time "$request_timeout" http://127.0.0.1:18518/v1/completions \
+  -H 'Content-Type: application/json' "${request_headers[@]}" --data-binary "$request_body" \
   >"$run/generation.json"
-python3 - "$run/generation.json" "$trial_request_id" "$acl_trial" <<'PY'
+python3 - "$run/generation.json" "$trial_request_id" "$acl_trial" "$expected_prompt_tokens" <<'PY'
 import json
 from pathlib import Path
 import re
@@ -283,6 +319,8 @@ generation = Path(sys.argv[1])
 response = json.loads(generation.read_bytes())
 assert response['usage']['completion_tokens'] == 16
 assert response['choices'][0]['text'].strip()
+if sys.argv[4]:
+    assert response['usage']['prompt_tokens'] == int(sys.argv[4])
 request_id = sys.argv[2]
 if request_id:
     rank_zero = generation.parent / 'rank-0.log'
@@ -299,13 +337,20 @@ if request_id:
         rank.name for rank in generation.parent.glob('rank-*.log')
         if 'Python serving ACL graph replay: model=DeepseekV41ForCausalLM ' in rank.read_text()
     ]
+    selected_prefill_ranks = [
+        rank.name for rank in generation.parent.glob('rank-*.log')
+        if 'DeepSeek-V4.1 selected-key prefill active:' in rank.read_text()
+    ]
     (generation.parent / 'draft-verification.json').write_text(json.dumps({
         'request_id': request_id, 'verified_rounds': rounds,
         'proposed_tokens': proposed, 'accepted_tokens': accepted,
         'target_graph_replay_ranks': len(graph_replays),
+        'selected_prefill_ranks': len(selected_prefill_ranks),
     }, indent=2) + '\n')
     if sys.argv[3] == '1':
         assert len(graph_replays) == 16
+    if sys.argv[4]:
+        assert selected_prefill_ranks
 PY
 date -Iseconds >"$run/smoke-passed"
 [[ -z "$local_smoke_stage" ]] || exit 0

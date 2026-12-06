@@ -189,6 +189,9 @@ def main() -> None:
         scope['runtime_profile'] = server_env.get('XLLM_RUNTIME_PROFILE', 'pr2844')
     else:
         scope['deepinfer_revision'] = args.deepinfer_revision
+        if 'DEEPINFER_TASK18_PREFILL_VARIANT' in server_env:
+            scope['prefill_variant'] = server_env['DEEPINFER_TASK18_PREFILL_VARIANT']
+            scope['prefill_source_sha256'] = (run / 'prefill-overlay.sha256').read_text().split()[0]
     (out / 'measurement_scope.json').write_text(json.dumps(scope, indent=2) + '\n')
     if args.deepinfer_revision == 'pr285':
         (out / 'scope.txt').write_text('PR 285 native DeepInfer, W8A8, CP4×DP4, EP16. '

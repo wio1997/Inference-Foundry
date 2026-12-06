@@ -1,0 +1,111 @@
+--- a/deepinfer/ascend_910c/ops/attention_prefill.py
++++ b/deepinfer/ascend_910c/ops/attention_prefill.py
+@@ -49,11 +49,33 @@
+                  scores, (head[:, None] < H) & (lane[None, :] < TOPK))
+ 
+ 
++@triton.jit(do_not_specialize=["N"])
++def _prefill_normalize(SCORES, SINK, MAXLOG, LSE,
++                       H: tl.constexpr, TOPK: tl.constexpr, N,
++                       BLOCK: tl.constexpr, HAS_SINK: tl.constexpr):
++    lane = tl.arange(0, BLOCK)
++    for task in range(tl.program_id(0), N * H, tl.num_programs(0)):
++        score = tl.load(SCORES + task * TOPK + lane, lane < TOPK, other=-float("inf"))
++        maximum = tl.max(score, 0)
++        finite = maximum != -float("inf")
++        probability = tl.exp(score - tl.where(finite, maximum, 0.))
++        denominator = tl.sum(probability, 0)
++        lse = maximum + tl.log(denominator)
++        if HAS_SINK:
++            sink = tl.load(SINK + task % H)
++            factor = tl.where(finite, 1. / (1. + tl.exp(sink - lse)), 0.)
++        else:
++            factor = tl.where(finite, 1., 0.)
++        weight = probability / tl.where(finite, denominator, 1.) * factor
++        tl.store(SCORES + task * TOPK + lane, weight, lane < TOPK)
++        tl.store(MAXLOG + task, maximum)
++        tl.store(LSE + task, tl.where(finite, lse, float("inf")))
++
++
+ @triton.jit(do_not_specialize=["SK", "N"])
+-def _prefill_pv(KV, IDX, LENGTH, SINK, SCORES, OUT, MAXLOG, LSE,
+-                H: tl.constexpr, D: tl.constexpr, SK, TOPK: tl.constexpr, N,
+-                K0: tl.constexpr, I0: tl.constexpr, HAS_LENGTH: tl.constexpr,
+-                HAS_SINK: tl.constexpr, HAS_KV: tl.constexpr):
++def _prefill_pv(KV, IDX, LENGTH, SCORES, OUT, H: tl.constexpr,
++                D: tl.constexpr, SK, TOPK: tl.constexpr, N, K0: tl.constexpr, I0: tl.constexpr,
++                HAS_LENGTH: tl.constexpr, HAS_KV: tl.constexpr):
+     head_tiles = tl.cdiv(H, 16)
+     fragments = tl.cdiv(D, 128)
+     for task in range(tl.program_id(0), N * head_tiles * fragments, tl.num_programs(0)):
+@@ -63,20 +85,13 @@
+         column = fragment * 128 + tl.arange(0, 128)
+         lane = tl.arange(0, 64)
+         length = tl.load(LENGTH + row) if HAS_LENGTH else TOPK
+-        maximum = tl.full((16,), -float('inf'), tl.float32)
+-        denominator = tl.full((16,), 0., tl.float32)
+         accumulator = tl.full((16, 128), 0., tl.float32)
+         for block in range(tl.cdiv(TOPK, 64)):
+             position = block * 64 + lane
+             index = tl.load(IDX + row * I0 + position, position < TOPK, other=-1)
+             valid = (position < TOPK) & (position < length) & (index >= 0) & (index < SK)
+-            score = tl.load(SCORES + (row * H + head[:, None]) * TOPK + position[None, :],
+-                            (head[:, None] < H) & (position[None, :] < TOPK), other=-float('inf'))
+-            new_maximum = tl.maximum(maximum, tl.max(score, 1))
+-            safe = tl.where(new_maximum == -float('inf'), 0., new_maximum)
+-            rescale = tl.exp(maximum - safe)
+-            probability = tl.exp(score - safe[:, None])
+-            denominator = denominator * rescale + tl.sum(probability, 1)
++            probability = tl.load(SCORES + (row * H + head[:, None]) * TOPK + position[None, :],
++                                  (head[:, None] < H) & (position[None, :] < TOPK), other=0.)
+             if HAS_KV:
+                 safe_index = tl.where(valid, index, 0)
+                 value = tl.load(KV + safe_index[:, None] * K0 + column[None, :],
+@@ -84,23 +99,9 @@
+                 value = tl.where(valid[:, None], value, 0.)
+             else:
+                 value = tl.full((64, 128), 0., tl.bfloat16)
+-            accumulator = accumulator * rescale[:, None] + tl.dot(
+-                probability, value.to(tl.float32), allow_tf32=False,
+-            )
+-            maximum = new_maximum
+-        nonempty = denominator > 0.
+-        lse = tl.where(nonempty, maximum + tl.log(denominator), float('inf'))
+-        if HAS_SINK:
+-            sink = tl.load(SINK + head, head < H, other=0)
+-            factor = tl.where(nonempty, 1. / (1. + tl.exp(sink - lse)), 0.)
+-        else:
+-            factor = tl.where(nonempty, 1., 0.)
+-        result = tl.where(nonempty[:, None], accumulator / denominator[:, None] * factor[:, None], 0.)
+-        tl.store(OUT + (row * H + head[:, None]) * D + column[None, :], result,
++            accumulator += tl.dot(probability, value.to(tl.float32), allow_tf32=False)
++        tl.store(OUT + (row * H + head[:, None]) * D + column[None, :], accumulator,
+                  (head[:, None] < H) & (column[None, :] < D))
+-        if fragment == 0:
+-            tl.store(MAXLOG + row * H + head, maximum, head < H)
+-            tl.store(LSE + row * H + head, lse, head < H)
+ 
+ 
+ def flash_mla_sparse_fwd(q, kv, indices, sm_scale, d_v=512, attn_sink=None, topk_length=None):
+@@ -121,9 +122,16 @@
+                 q.stride(0), q.stride(1), kv.stride(0), indices.stride(0), sm_scale, topk_length is not None,
+                 kv.shape[0] > 0,
+             )
+-        _prefill_pv[(min(cores, sq * head_tiles * triton.cdiv(dim, 128)),)](
+-            kv, indices, length, sink, scores, out, maxlog, lse,
+-            heads, dim, kv.shape[0], topk, sq, kv.stride(0), indices.stride(0),
+-            topk_length is not None, attn_sink is not None, kv.shape[0] > 0,
+-        )
++            _prefill_normalize[(min(cores, sq * heads),)](
++                scores, sink, maxlog, lse, heads, topk, sq,
++                triton.next_power_of_2(topk), attn_sink is not None,
++            )
++            _prefill_pv[(min(cores, sq * head_tiles * triton.cdiv(dim, 128)),)](
++                kv, indices, length, scores, out, heads, dim, kv.shape[0],
++                topk, sq, kv.stride(0), indices.stride(0), topk_length is not None, kv.shape[0] > 0,
++            )
++        else:
++            out.zero_()
++            maxlog.fill_(float("-inf"))
++            lse.fill_(float("inf"))
+     return out, maxlog, lse
