@@ -670,3 +670,9 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 原入口轮询分发。32K/C16 的最快合格控制为 normalize-once-head32 的 116.7942 token/s。其正式窗口 8 次四组同步采样中，2 次出现满组积压和另一组留空。原注意力的分段诊断也有 2/8 次。样本来自原始 StatsLogger，无法换算该现象占用的墙钟比例。
 
 候选按在途请求数选择 DP，同数时按轮询优先。CPU 夹具验证初始 16 条均分、两条完成并取消一条后的 3 次改派、请求参数和回传。同一 head32、原冻结 32K／1024／C16 条件已经入队，依赖现有 packed 对照终态。吞吐、TTFT、TPOT、生成质量及其余三档待测。 [采样和夹具回执](deepinfer-inflight-routing/deepinfer-pr285-inflight-routing-occupancy.json) · [路由补丁](deepinfer-inflight-routing/task18_deepinfer_pr285.py.patch) · [启动补丁](deepinfer-inflight-routing/run_deepinfer_pr285_single.patch) · [接续脚本](deepinfer-inflight-routing/queue_deepinfer_inflight_routing.sh) · [CPU 探针](deepinfer-inflight-routing/probe_deepinfer_inflight_routing.py) · [日志复算](summarize_deepinfer_dp_occupancy.py)
+
+### SGLang 256K 在下一轮 Prefill 前发布 Decode 结果
+
+旧 256K 目标请求的 152 个长等待窗口并集为 127.74 秒，进入结果处理后主机中位为 0.365 ms。候选在同一主机的已规划 Prefill 或 Idle 槽位与上一轮 Decode 请求互斥时，先执行现有 Decode 结果处理。额外限制为普通混部、单 Pipeline stage、同步 DP 前馈和普通 KV 分配路径。共享请求、混合轮次和未启用开关时沿用原顺序。提前处理会先等待上一轮 D2H，可能改变设备和主机的重叠程度，须通过正式吞吐和耗时交叉验证。
+
+13 个 CPU 夹具覆盖结果顺序、无重复回传和原有分支。固定镜像已核对 ForwardMode 接口。以 111.4364 token/s 的仅 Engram 256K 作为控制，归一化实际 Docker 参数后仅增加调度补丁和开关。隔离候选沿用冻结 256K／1024／C16、16 次预热和 32 次正式请求，真实成绩与质量仍待验证。正式队列同时检查路径实际触发。 [预检回执](sglang-decode-before-prefill/sglang-256k-decode-before-prefill-preflight.json) · [调度补丁](sglang-decode-before-prefill/scheduler.patch) · [启动补丁](sglang-decode-before-prefill/run_sglang_two_donor_smoke.patch) · [CPU 夹具](sglang-decode-before-prefill/probe_sglang_decode_before_prefill.py) · [启动差异核对](sglang-decode-before-prefill/verify_sglang_decode_before_prefill_launch.py) · [接续脚本](sglang-decode-before-prefill/queue_sglang_decode_before_prefill.sh)

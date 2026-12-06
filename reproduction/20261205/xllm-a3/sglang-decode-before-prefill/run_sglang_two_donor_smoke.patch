@@ -1,0 +1,62 @@
+--- a/run_sglang_two_donor_smoke.sh
++++ b/run_sglang_two_donor_smoke.sh
+@@ -1,21 +1,28 @@
+ #!/usr/bin/env bash
+ set -euo pipefail
+ 
+-root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
++launcher_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
++root=$(realpath -- "${TASK18_SGLANG_TASK_ROOT:-$launcher_dir}")
+ cd -- "$root"
+ runtime=$(realpath -- "${1:?Staged fusion runtime is required}")
+ pool=$(realpath -- "${2:?Shared device lock directory is required}")
+ benchmark_lock=${3:-}
+ numeric_summary=${4:-}
+ ablation=${TASK18_SGLANG_DONOR_ABLATION:-}
++scheduler_overlay=
+ case "$ablation" in
+   '') profile_args=() ;;
+-  engram-off|fuseep-off|mixed-chunk|prefill-delay)
++  engram-off|fuseep-off|mixed-chunk|prefill-delay|decode-before-prefill)
+     [[ -n "$benchmark_lock" ]]
+     profile_args=(--profiles 262144)
+     ;;
+   *) exit 64 ;;
+ esac
++if [[ "$ablation" == decode-before-prefill ]]; then
++  scheduler_overlay="$launcher_dir/scheduler.py"
++  [[ "$launcher_dir" == "$root/log/sglang-decode-before-prefill."* ]]
++  printf '%s  %s\n' cf71f00b8ed893da85e6f76ec19c2d4351e29d44a4f73449f7cc1d55797e9ec1 "$scheduler_overlay" | sha256sum --check --quiet
++fi
+ [[ "$runtime" == "$root/sglang-fusion-inputs/two-donor-runtime."* ]]
+ [[ -s "$runtime/fusion-launch-argv.json" && -s "$runtime/fusion-source-receipt.json" ]]
+ recipe="$root/foundry-reference-verified/reproduction/20261128/width4-steady"
+@@ -61,10 +68,10 @@
+ TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" "$device_wait"
+ [[ -z $(ss -Hl 'sport = :18167') ]]
+ [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
+-python3 - "$runtime/fusion-launch-argv.json" "$out/launch.sh" "$name" "$image" "$ablation" <<'PY'
+-import json, shlex, sys
++python3 - "$runtime/fusion-launch-argv.json" "$out/launch.sh" "$name" "$image" "$ablation" "$scheduler_overlay" <<'PY'
++import hashlib, json, shlex, sys
+ from pathlib import Path
+-source, launch, name, image, ablation = sys.argv[1:]
++source, launch, name, image, ablation, scheduler = sys.argv[1:]
+ argv = json.loads(Path(source).read_text())
+ assert argv[:2] == ['docker', 'run'] and argv[argv.index('--entrypoint')+2] == image
+ assert 'SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH=1' in argv and 'SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE=1' in argv
+@@ -82,6 +89,14 @@
+         command = argv[-1]
+         assert 'sglang.launch_server ' in command and scheduling_flag not in command
+         argv[-1] = f'{command} {scheduling_flag}'
++    if ablation == 'decode-before-prefill':
++        suffix = '/sglang/srt/managers/scheduler.py:ro'
++        mount, = (i for i, value in enumerate(argv) if argv[i - 1] == '-v' and value.endswith(suffix))
++        source_file, destination = argv[mount].split(':', 1)
++        digest = hashlib.sha256(Path(source_file).read_bytes()).hexdigest()
++        assert digest == '1855767c1c11cf866a602a9241016f9952f059e1bada0f5f7d9de4d911018990'
++        argv[mount] = f'{scheduler}:{destination}'
++        argv[mount+1:mount+1] = ['-e', 'SGLANG_PUBLISH_DECODE_BEFORE_PREFILL=1']
+     Path(launch).with_name('donor-ablation.txt').write_text(ablation + '\n')
+ argv[argv.index('--name')+1] = name
+ argv[2:2] = ['--label', 'task=TASK-18', '--label', f'task18.run={name}']

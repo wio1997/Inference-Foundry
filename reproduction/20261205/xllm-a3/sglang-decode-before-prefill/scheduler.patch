@@ -1,0 +1,63 @@
+--- a/scheduler.py
++++ b/scheduler.py
+@@ -356,6 +356,7 @@
+ from sglang.srt.mem_cache.kv_weight_version_tracker import KvWeightVersionTracker
+ from sglang.srt.mem_cache.static_kv_storage import StaticPoolShape, kv_storage_of
+ from sglang.srt.model_executor.forward_batch_info import PPProxyTensors
++from sglang.srt.model_executor.forward_mode import ForwardMode
+ from sglang.srt.model_executor.runner_utils.pool import prewarm_graph_pool_borrow
+ from sglang.srt.model_loader.utils import get_resolved_model_impl
+ from sglang.srt.models.unlimited_ocr_v2_support.admission import UocrPrefillAdder
+@@ -2194,6 +2195,8 @@
+     def event_loop_overlap(self):
+         """A scheduler loop that overlaps the CPU processing and GPU computation."""
+         self.enable_skip_finishing_decode = True
++        publish_before_prefill = os.environ.get("SGLANG_PUBLISH_DECODE_BEFORE_PREFILL") == "1"
++        reported_early_publication = False
+         self.result_queue: Deque[
+             Tuple[ScheduleBatch, Union[GenerationBatchResult, EmbeddingBatchResult]]
+         ] = deque()
+@@ -2235,6 +2238,17 @@
+             batch = plan.batch_to_run
+             self.cur_batch_for_debug = batch
+ 
++            if (
++                publish_before_prefill
++                and not process_last_batch_early
++                and self.can_publish_decode_before_prefill(self.last_batch, batch)
++            ):
++                pop_and_process()
++                process_last_batch_early = True
++                if not reported_early_publication:
++                    logger.info("Published a decode result before launching a disjoint prefill round")
++                    reported_early_publication = True
++
+             # Launch the current batch
+             if batch:
+                 batch_result = self.run_batch(batch)
+@@ -2263,6 +2277,25 @@
+ 
+             self.invariant_checker.run(CheckPhase.BUSY, batch)
+ 
++    def can_publish_decode_before_prefill(
++        self, last_batch: Optional[ScheduleBatch], batch: Optional[ScheduleBatch]
++    ) -> bool:
++        """Check that an already planned prompt cannot read the prior decode state."""
++        if (
++            last_batch is None
++            or batch is None
++            or not self.require_mlp_sync
++            or self.disaggregation_mode != DisaggregationMode.NULL
++            or self.enable_unified_memory
++            or get_parallel().pp_size != 1
++            or not last_batch.forward_mode.is_decode()
++            or not batch.is_extend_in_batch
++            or batch.forward_mode not in (ForwardMode.EXTEND, ForwardMode.IDLE)
++        ):
++            return False
++        previous_requests = {req.rid for req in last_batch.reqs}
++        return previous_requests.isdisjoint(req.rid for req in batch.reqs)
++
+     def should_process_last_batch_early(
+         self, last_batch: Optional[ScheduleBatch]
+     ) -> bool:
