@@ -6,6 +6,8 @@ root=$(realpath -- "$1")
 source_runtime=$(realpath -- "$2")
 receipt=$(realpath -- "$3")
 pool=$(realpath -- "$4")
+export TASK18_LEGACY_NPU_LOCK_DIR
+TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -- "$8")
 benchmark_lock=$(realpath -- "$5")
 numeric=$(realpath -- "$6")
 prior=$(realpath -- "$7")
@@ -14,7 +16,7 @@ cd -- "$root"
 [[ "$stage" == "$root/log/sglang-prefill-delay-allocator."* ]]
 [[ "$source_runtime" == "$root/sglang-fusion-inputs/two-donor-runtime."* ]]
 [[ "$prior" == "$root/log/deepinfer-prefill-online-head32."*"/probe.exit" ]]
-[[ -f "$benchmark_lock" ]]
+[[ -f "$benchmark_lock" && -d "$pool" && -d "$TASK18_LEGACY_NPU_LOCK_DIR" ]]
 (cd "$stage" && sha256sum --check --quiet SHA256SUMS)
 exec {queue_fd}>"$root/log/sglang-prefill-delay-allocator.lock"
 flock -n "$queue_fd"
