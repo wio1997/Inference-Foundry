@@ -1,0 +1,13 @@
+--- a/run_deepinfer_pr285_single.sh
++++ b/run_deepinfer_pr285_single.sh
+@@ -156,6 +156,10 @@
+ for port in 18538 18640 18641 18642 18643; do
+   [[ -z $(ss -Hl "sport = :$port") ]]
+ done
++
++if [[ "$mode" == quality ]]; then
++  bash "$launcher_dir/retire-packed-backup.sh" "$root" "$out" >"$out/packed-lease-handoff.log" 2>&1
++fi
+ 
+ name="task18-deepinfer285-${out##*.}"
+ cleanup() {

@@ -820,3 +820,7 @@ DeepInfer 的四个驱动 rank 在原对照与候选窗口内，主机 Decode �
 ### SGLang 32K 实测拷贝就绪与 Prefill 关联等待
 
 固定 C16 诊断的 32 条各完整生成 1024 token。目标请求四个 TP rank 各记录 310 次观察，后继批次提交前的拷贝事件全部为 pending。50 次全局 Extend 后继批次中，每个 rank 的结果等待约 34.43 秒，包含的后继批次主机提交约 34.02 秒，占 98.8%。这 50 个窗口在每个 rank 内无重叠。现有仅就绪提前发布模式在观测窗口没有触发机会，后续优先定位 Prefill 提交中的主机等待与设备工作。 [32K 跟踪及原件指纹](sglang-short-phase-trace/sglang-32k-copy-readiness-measured.json)
+
+### DeepInfer packed 由取得整机租约的节点接续
+
+两次准备期间均出现空闲卡从 8 张降到 7 张的情况。新的独立等待入口在原主机取得两套设备锁并通过闲卡检查后，才核实备机 packed 进程仍只有一个等待子进程。验证其终态后进入原样的 quality 和 formal 路径。备机已进入实际测试时由它继续执行。部署预检通过，两端在已采样时刻仍处于等待，当前无 packed 正式分数。 [等待移交回执](matched-four-framework-standby-preflight/deepinfer-packed-lease-gated-handoff.json) · [租约后移交的入口差异](matched-four-framework-standby-preflight/lease-gated-backup-handoff.patch)
