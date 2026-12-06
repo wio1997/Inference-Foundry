@@ -99,6 +99,8 @@ DeepInfer 256K 的 16 条预热通过。正式客户端到达 1200 秒时限并�
 
 基线从首 token 到响应结束平均 166.22 秒，占平均请求时延的 72.1%。如果这部分耗时维持不变，即使首 token 等待为零，C16 下的理论输出吞吐也至多为 98.57 token/s。vLLM 参考为 369.07 token/s。四个 DP 驱动进程的 NPU 前向计时均值约为 393 ms，覆盖 Prefill 和 Decode 两种轮次。现有数据支持优先定位 Decode 前向。主模型图重放、前向区间的设备活动及异步轮次归属还需单独核对。[实际阶段耗时及计算假设](deepinfer-pr285-cold-32k-host-decode-attribution.json) · [复算脚本](summarize_deepinfer_32k_decode.py)
 
+两轮启动均确认 16 个 rank 完成主模型和草稿图捕获，原配方主模型记录到 1、2、4、5、10、15、20 行的图。当前 910C 不支持图内计时，原前向计时混合了 Prefill 和 Decode。诊断补丁按 Prefill、Decode eager 和图行数拆计，复用已记录的 NPU Event，在既有的输出事件同步后读时长。启动入口独立记录诊断范围和源码指纹，默认计分入口维持原参数。补丁已在固定源码通过应用检查和 CPU 流程验证，尚无真机分项结果。[启动与诊断回执](deepinfer-pr285-32k-graph-mode-scope.json) · [事件归类补丁](deepinfer-worker-forward-mode.patch)
+
 32-head 分块在单卡 512 和 2048 query 行与单次归一化基线逐值相等。2048 行、65536 key 时，四次交错对照中位从 50.747 降到 28.4595 ms，正式对照仍在队列。独立的原生 SparseFlashMla 对有序、无重复的显式索引才得到有效结果。2048 行、65536 key、有序满行的三次计时中位为原 Triton 80.168 ms、原生路径 22.549 ms。原生路径尚需核对线上索引顺序及运行成本，在部分或空行沿用 Triton。[32-head 补丁](deepinfer-prefill-head-tile.patch) · [32-head 设备回执](deepinfer-pr285-prefill-head-tile-device.json) · [有序满行设备回执](deepinfer-pr285-prefill-native-sorted-long-device.json)
 
 xLLM 的稳定 TopK 替代实现通过 12 个设备数值样例。256 query 行、131072 key、Top-512 的中位耗时从 12.396 增至 30.099 ms，另外两档也退化，因此停用。[实现补丁](xllm-csa2-stable-topk.patch) · [设备回执](xllm-csa2-stable-topk-device.json)

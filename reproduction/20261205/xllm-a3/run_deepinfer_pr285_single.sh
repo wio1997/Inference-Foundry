@@ -80,10 +80,26 @@ if [[ -n "$prefill_overlay" ]]; then
     -e "DEEPINFER_TASK18_PREFILL_VARIANT=$prefill_variant")
 fi
 
+forward_overlay=${TASK18_DEEPINFER_FORWARD_MODE_OVERLAY:-}
+forward_mount=()
+run_pointer=log/active-deepinfer-pr285-single.txt
+if [[ -n "$forward_overlay" ]]; then
+  forward_overlay=$(realpath -- "$forward_overlay")
+  forward_target=deepinfer/worker/worker.py
+  [[ "$forward_overlay" == "$root/"* && "$mode" == formal && "$profiles" == 32768 && -z "$prefill_overlay" ]]
+  [[ $(sha256sum "$host_runtime/source/$forward_target" | cut -d ' ' -f 1) == ad32e595d9ab289dff1a7709136431ac60dae709e9e5123ae42eb0ebf7c30cbb ]]
+  [[ $(sha256sum "$forward_overlay" | cut -d ' ' -f 1) == 9f16e980a4e1d2cb9f7f0671d7db581c964d402fc237a707d6a1d7b0e076ac22 ]]
+  forward_mount=(-v "$forward_overlay:/deepinfer-source/$forward_target:ro" -e DEEPINFER_TASK18_FORWARD_MODE=1)
+  run_pointer=log/active-deepinfer-pr285-forward-mode.txt
+fi
+
 out=$(mktemp -d "$work/single-run.XXXXXX")
 printf '%s\n' "$gpu_memory_utilization" >"$out/gpu-memory-utilization.txt"
 if [[ -n "$prefill_overlay" ]]; then
   sha256sum "$prefill_overlay" >"$out/prefill-overlay.sha256"
+fi
+if [[ -n "$forward_overlay" ]]; then
+  sha256sum "$forward_overlay" >"$out/forward-mode-overlay.sha256"
 fi
 if [[ -n "${TASK18_DEEPINFER_SEED_RUN:-}" ]]; then
   [[ "$mode" == formal ]]
@@ -93,7 +109,7 @@ if [[ -n "${TASK18_DEEPINFER_SEED_RUN:-}" ]]; then
   [[ $(docker inspect --format '{{.State.Running}}' "$(cat "$seed/container.id")" 2>/dev/null || true) != true ]]
   ionice -c 3 nice -n 15 python3 "$root/seed_deepinfer_triton_cache.py" "$seed" "$model" "$out" "$image" "$gpu_memory_utilization"
 fi
-printf '%s\n' "$out" >log/active-deepinfer-pr285-single.txt
+printf '%s\n' "$out" >"$run_pointer"
 source "$root/acquire_910c_node.sh"
 device_wait=${TASK18_DEEPINFER_DEVICE_WAIT_SECONDS:-2700}
 TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$out/npu-before.txt" "$device_wait"
@@ -125,7 +141,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -e TRITON_CACHE_DIR=/run-task/triton -e ASCEND_PROCESS_LOG_PATH=/run-task/ascend \
   -e PYTHONPATH=/provider:/deepinfer-source:/flashmla:/python-deps:/benchmark-adapter \
   -v "$host_runtime/source:/deepinfer-source:ro" -v "$flashmla:/flashmla:ro" -v "$provider:/provider:ro" \
-  "${prefill_mount[@]}" \
+  "${prefill_mount[@]}" "${forward_mount[@]}" \
   -v "$python_deps:/python-deps:ro" -v "$work/benchmark-adapter:/benchmark-adapter:ro" \
   -v "$out:/run-task" -v "$model:/model:ro" \
   -w /deepinfer-source --entrypoint /bin/bash "$image" -lc '

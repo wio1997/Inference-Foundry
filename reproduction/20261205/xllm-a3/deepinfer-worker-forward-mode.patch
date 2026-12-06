@@ -1,0 +1,44 @@
+--- a/deepinfer/worker/worker.py
++++ b/deepinfer/worker/worker.py
+@@ -5,6 +5,7 @@
+ 
+ from __future__ import annotations
+ 
++import os
+ from collections.abc import Callable
+ from dataclasses import dataclass
+ from typing import NamedTuple
+@@ -29,6 +30,7 @@
+ from deepinfer.worker.zos_status import MetadataZOS, WorkerStepState
+ 
+ logger = init_logger(__name__)
++TRACE_FORWARD_BY_MODE = os.environ.get("DEEPINFER_TASK18_FORWARD_MODE") == "1"
+ 
+ 
+ class _SeqlensCorrection(NamedTuple):
+@@ -135,7 +137,8 @@
+             and not is_placeholder
+             and graph_size > 0
+         )
+-        forward_events = cuda_timer.latest_event_pair("device_forward") if record_runtime else None
++        trace_forward = TRACE_FORWARD_BY_MODE and self.is_driver_worker and not is_placeholder
++        forward_events = cuda_timer.latest_event_pair("device_forward") if record_runtime or trace_forward else None
+         input_metadata = main_model_output.input_metadata
+         model_output = Movable(main_model_output.model_output)
+         del main_model_output
+@@ -261,6 +264,15 @@
+ 
+         with cpu_timer.record("worker.post_process.sync"):
+             step_state.sample_end_evt.synchronize()
++        if TRACE_FORWARD_BY_MODE and step_state.forward_events is not None:
++            start, end = step_state.forward_events
++            if step_state.is_prompt:
++                name = "device_forward_prefill"
++            elif step_state.graph_size > 0:
++                name = f"device_forward_decode_graph_b{step_state.graph_size}"
++            else:
++                name = "device_forward_decode_eager"
++            cuda_timer.add_time(name, start.elapsed_time(end) / 1000)
+         with cpu_timer.record("worker.post_process.graph_timer_flush"):
+             # flush the time of completed graph, no effect on the running graph.
+             cuda_graph_timer.flush_out()

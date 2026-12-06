@@ -194,6 +194,9 @@ def main() -> None:
         if 'DEEPINFER_TASK18_PREFILL_VARIANT' in server_env:
             scope['prefill_variant'] = server_env['DEEPINFER_TASK18_PREFILL_VARIANT']
             scope['prefill_source_sha256'] = (run / 'prefill-overlay.sha256').read_text().split()[0]
+        if server_env.get('DEEPINFER_TASK18_FORWARD_MODE') == '1':
+            scope['diagnostic_only'] = True
+            scope['forward_mode_source_sha256'] = (run / 'forward-mode-overlay.sha256').read_text().split()[0]
     (out / 'measurement_scope.json').write_text(json.dumps(scope, indent=2) + '\n')
     if args.deepinfer_revision == 'pr285':
         (out / 'scope.txt').write_text('PR 285 native DeepInfer, W8A8, CP4×DP4, EP16. '
