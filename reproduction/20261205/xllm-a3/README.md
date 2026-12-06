@@ -676,3 +676,7 @@ FIAS 单卡合成试验使用 16 个 Q 头、1 个 KV 头、512 维和 640 个�
 旧 256K 目标请求的 152 个长等待窗口并集为 127.74 秒，进入结果处理后主机中位为 0.365 ms。候选在同一主机的已规划 Prefill 或 Idle 槽位与上一轮 Decode 请求互斥时，先执行现有 Decode 结果处理。额外限制为普通混部、单 Pipeline stage、同步 DP 前馈和普通 KV 分配路径。共享请求、混合轮次和未启用开关时沿用原顺序。提前处理会先等待上一轮 D2H，可能改变设备和主机的重叠程度，须通过正式吞吐和耗时交叉验证。
 
 13 个 CPU 夹具覆盖结果顺序、无重复回传和原有分支。固定镜像已核对 ForwardMode 接口。以 111.4364 token/s 的仅 Engram 256K 作为控制，归一化实际 Docker 参数后仅增加调度补丁和开关。隔离候选沿用冻结 256K／1024／C16、16 次预热和 32 次正式请求，真实成绩与质量仍待验证。正式队列同时检查路径实际触发。 [预检回执](sglang-decode-before-prefill/sglang-256k-decode-before-prefill-preflight.json) · [调度补丁](sglang-decode-before-prefill/scheduler.patch) · [启动补丁](sglang-decode-before-prefill/run_sglang_two_donor_smoke.patch) · [CPU 夹具](sglang-decode-before-prefill/probe_sglang_decode_before_prefill.py) · [启动差异核对](sglang-decode-before-prefill/verify_sglang_decode_before_prefill_launch.py) · [接续脚本](sglang-decode-before-prefill/queue_sglang_decode_before_prefill.sh)
+
+### xLLM 四档计分备机准备
+
+备机已有 CANN 9.3.0 基础镜像、相同原生引擎和 1017 W8A8 权重。将正式组合候选的运行包清单与备机逐项核对，1787 项复用 1774 项，传输 13 项差异文件和冻结计分资产。重建后全部条目与原包校验一致。八份冻结输入、六份模型控制文件和 142 个分片均核对，原生引擎在固定镜像中通过 CPU 帮助入口，AISBench 客户端为原 ARM64 镜像。最后快照七张物理卡空闲，备机尚未启动整机计分。 [预检回执](xllm-formal-standby/xllm-a3-formal-standby-preflight.json) · [按内容复用运行包](xllm-formal-standby/stage_xllm_standby_package.py) · [备机校验](xllm-formal-standby/verify_xllm_standby_assets.sh) · [同口径四档入口](xllm-formal-standby/run_xllm_formal_standby.sh)
