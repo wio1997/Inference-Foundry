@@ -508,3 +508,11 @@ YoCo compact 保留 512 行的诊断计分窗口有 32 个成功请求，输出�
 ### DeepInfer 在线稀疏内核在 xLLM 镜像上的对照
 
 使用 DeepInfer 原在线归一化和显式索引，在 xLLM 的固定镜像验证 16 头、512 维。输入索引去重并保留无效位。2048 query、131072 压缩 key 样例中的中位设备时间约 49.28 ms，配对有界稠密对照为 2069.75 ms。选中 BF16 gather 的同形状独立批为 143.98 ms。以短 16640 key 为负对照时，有界稠密仍更快。仅完成真实单卡合成探针，暂未切入整机。按回执的 DeepInfer 版本和相对路径准备原件，使用现有选中 KV 探针的计时入口。[单卡回执](xllm-deepinfer-online-sparse-donor-device.json) · [迁移探针](probe_xllm_deepinfer_sparse_donor.py)
+
+### DeepInfer 在线 softmax head32 的冷 32K 整机对照
+
+保持原归一化，仅改 QK/PV 的头分块。同一台 910C 上冷 32K/C16 和 1024 输出，16 条预热及 32 条正式均无新增编译。吞吐 68.1311→94.7894 token/s，约 +39.13%。平均/P99 TTFT 为 42.04/88.10 秒，平均/P99 TPOT 为 121.5/261.0 ms/token。同机 vLLM 为 369.0704 token/s。相同输入配对中 9/32 条渲染文本完全一致，共同前缀中位 253 字符。两组同源参考分别为 13/32 和 15/32，受诊断及编译条件影响。独立任务准确性待测。[正式计分及配对](deepinfer-pr285-online-softmax-head32-32k-validated.json)
+
+### xLLM 长 Prefill 的 DeepInfer Triton 实现
+
+在固定 xLLM CANN 9.3 镜像实际执行接入函数。8192 行、262144 压缩 key 的选中 BF16 Torch 路径为 574.74 ms，额外峰值约 188 MiB。DeepInfer 在线稀疏内核采用 1024 行分块时为 198.56 ms，额外峰值约 191 MiB。改用 2048 行只再少 1.59 ms，额外峰值升至约 251 MiB。四组最大 BF16 绝对差 0.00024414，覆盖重复候选、无效位、无 sink 和尾块。当前补丁为长档可选入口，默认关闭，整机结果待验证。[补丁](xllm-csa2-triton-donor-integration.patch) · [设备回执](xllm-csa2-triton-donor-integrated-device.json) · [探针](probe_xllm_csa2_triton_integration.py)
