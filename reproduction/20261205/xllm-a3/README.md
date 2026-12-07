@@ -1014,3 +1014,11 @@ CANN 9.3 已生成 QLI V2 和两个 Sparse MLA 设备对象。首次安装流程
 SGLang split 22/5 的 64K、128K、256K 各档通过正式两臂的独立审计，总计 288 条预热和正式请求。256K 吞吐 101.3642→100.6598 token/s（−0.69%），P99 TPOT 下降 10.38%，均值 TPOT 上升 7.13%。这档完整输出为 1/32 相同。相同 provider 的冷 32K 复跑仍待完成。[长档审计回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-long-verified.json)
 
 xLLM 单卡 QLI 失败的最早错误是候选块大小 64，原生算子要求 8。新 CANN 9.3 provider 的 QLI mode 3 通过 C1/C2 单步精确 Top-512；Sparse MLA 的最早错误是夹具未传必要的 sinks。已按实际 1017 配置更正 QLI 夹具，并补充了每头负 sink logit，正确夹具的设备结果待收。实际原生 Options 与 CPU 存储夹具确认了 ACL 准入、INT8 与 FP16 scales 的目标层分配及草稿 SWA 布局。[设备报错与修订回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/corrected-attention-probe-evidence.json)
+
+### xLLM 原生索引跨层传递与 DeepInfer 双臂审计
+
+实际 Python 层入口检查复现了原生 QLI 没发布 Top-K 的问题，复用层随后读不到共享结果。补齐写回后，C1/C2 在等宽和混合宽度的源层、重索引层与复用层四组对照通过。运行包已更新，原生 C++ 引擎摘要保持一致。新补丁使用计分 ACL 前置源码。[跨层夹具和运行包回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/measured-qli-reuse-evidence.json)
+
+当前 xLLM 冷 128K 正式期间，rank 0 的单个 20 秒只读窗口约增加 8190 个已处理输入 token。生成和草稿计数未增长，正式结果待原作业回执。[计数窗口](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/xllm-v41-formal128-live-counters.json)
+
+DeepInfer 冷 64K 的双臂审计覆盖实际调度扩展、预算、冻结数据、SQLite 客户端时间和资源归属。旧 packed 正式原件的试读复算为 102.1355 token/s，32 条输出可逐一配对。新双臂仍在采集。[审计入口](deepinfer-packed-service/mixed-prefill-budget/audit_mixed_prefill_budget_pair.py)

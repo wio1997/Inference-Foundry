@@ -212,9 +212,11 @@ def edit_python(source):
             if dsa is None:
                 raise RuntimeError("V4.1 grouped INT8 needs the active DSA lengths")
             if not q_lens:
+                shared.topk_idxs = None
                 return None
             weights = layer.indexer_weights(ctx.x)
-            return self._run_native_indexer(layer_id, q_idx, weights, dsa, q_lens, shared)
+            shared.topk_idxs = self._run_native_indexer(layer_id, q_idx, weights, dsa, q_lens, shared)
+            return shared.topk_idxs
         q_idx = fp4_act_qdq_e8m0(q_idx, 32)
         weights = layer.indexer_weights(ctx.x)""",
     )
