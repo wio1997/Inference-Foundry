@@ -1304,3 +1304,9 @@ DeepInfer 将每条查询展开到五个选中页。备用镜像的 910C 单卡�
 冷 32K/C16 的四提案诊断采集成功。16 个服务 rank 均提交 C1 的模式 1 和 2、C2 的模式 3，并观测到 5 行和 20 行 ACLGraph 重放。采集期间 16 条请求持续 Decode，新增前缀命中为零。rank 0 和 rank 4 的 CANN DB 分别记录 64 次 `XllmKernelQuantLightningIndexerV3Va` 设备任务和 64 次对应 ACLNN 下发，原广播掩码诊断的两个 DB 均无 V3 任务。[16 rank 见证](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/xllm-qli-v3-cold32-live-capture.json) [设备复算](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/xllm-qli-v3-model-device-task-witness.json)
 
 固定这两张设备的四卡 AllGather，基线和 V3 窗口各配对 215 和 344 次。启动差中位为 20.46 和 8.51 ms，P95 为 44.18 和 20.17 ms。两个窗口的工作量有别，差异用于决定正式复验。冷 32K 的 V2/V3 两臂复用同一执行文件、注意力源码、INT8 数据布局、图与四提案设置，并关闭 profiling。两臂切换原生供应包和 V3 分支，正式回执另从客户端 SQLite 核对。[正式配对入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/run_xllm_qli_formal_pair.sh)
+
+### DeepInfer W8A8 共享专家与路由通信重叠
+
+Foundry 历史领先的 32K/C8 数据来自约 90% KV 命中、TP8×DP2 的服务。该历史配方的共享专家多流单项由 568.48 提升至 583.97 token/s。当前 PR #285 W8A8 在路由合并后串行计算共享专家。本候选提前在侧流执行共享上投影和 SwiGLU，末端仍按原方式累加到路由输出。Prefill 保留原执行路径。[历史原件](https://github.com/wio1997/Inference-Foundry/blob/ea3b18d3222259902d9c31957e635724f5ef5d3e/projects/deepinfer-dsv41-910c/optimizations/20261028-device-hash-overlap/RESULTS.md)
+
+在固定 910C 和 CANN 9.2.1 镜像，模型形状的 5、20、64 行均通过严格捕获、变化输入和四次图重放，输出逐值一致。无通信时图时延增加约 4%–8%。加入两段真实 HCCL AllToAll 时，两 rank 图时延均减少约 17%–21%。路由投影仍使用合成矩阵，设备结果用于选择冷 64K/C16 的 EP16 单机 A/B。正式两臂复用同一 packed 预填充、图、四提案和模型文件，仅切换侧流。独立 SQLite 审计已排队。[设备原件](deepinfer-shared-expert-overlap/deepinfer-shared-overlap-device-screening.json) [源码生成器](deepinfer-shared-expert-overlap/prepare_deepinfer_shared_overlap.py) [整模配对入口](deepinfer-shared-expert-overlap/run_deepinfer_shared_overlap_pair.sh)
