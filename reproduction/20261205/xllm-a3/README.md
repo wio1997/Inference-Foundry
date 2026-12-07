@@ -1042,3 +1042,9 @@ xLLM 以实际 1017 配置与计分引擎的 6308233216-byte KV 预算复算。�
 xLLM 原生探针的备用入口按既有非零逻辑卡成功记录复用 login shell 与同一驱动版本。重新划定逻辑设备范围由实际物理资源和原双锁决定。当前备用探针保护租约尚未取得。[备用探针入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/compose_corrected_attention_probe.py)
 
 预算 4096 的冷 64K 实验臂原整轮退出 1，原因仍是预热编译。该臂随后的正式 32 条均完成，正式窗口无新编译。只对该段独立复算，预算 0→4096 为 103.5316→90.9876 token/s（−12.12%），混跑客户端墙时增加 35.08 秒。真实输入匹配的 32 条完整文本有 1 条相同。该结果保留为诊断，种子缓存重跑的验收进程仍待机位。[正式窗口诊断](deepinfer-packed-service/mixed-prefill-budget/deepinfer-4096-formal-only-diagnostic.json)
+
+### xLLM 原生调用见证与备用设备映射
+
+更新后的 INT8 运行包首次看到 C1/C2 的 native QLI 调用时按 rank 记录数据类型、行数和候选块大小。计分脚本在完成原有验收后检查实际引擎、16 个 rank 参数、两种压缩比率和三个 provider 文件摘要。对照臂核对仍为 auto，且没有原生 INT8 调用标记。实际 Python 入口的四组 CPU 夹具通过，空调用回执和无效 provider 摘要被拒绝。整模指标仍待在 910C 检验。[调用见证回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-witness/native-witness-package.json)
+
+非零逻辑卡 10 备用探针已取得物理 5 的双锁并实际起容器。QLI 与 MLA 两个进程均在 TorchNPU 可见设备检查退出，未运行算子。主节点物理 0 的原修正夹具仍等待原有资源队列。
