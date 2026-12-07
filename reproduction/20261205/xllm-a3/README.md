@@ -1002,3 +1002,9 @@ CANN 9.3 已生成 QLI V2 和两个 Sparse MLA 设备对象。首次安装流程
 冷 64K split 22→5 的正式吞吐经独立 SQLite 复算为 247.46→265.0129 token/s。P99 TTFT 上升 8.47%，P99 TPOT 下降 8.75%。客户端仅流式输出区间缩短 9.47 秒，混跑区间增加 0.66 秒。[64K 两臂回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-64k-qualified.json)
 
 冷 32K 和 64K 各按 data_id 和输入摘要匹配 32 个正确长度的响应，两档完整流式文本都为 0/32 相同。冷 32K 的两臂采样配置完全一致，四条 16-token 冒烟逐条相同。已排队按相同 split 5、镜像、输入、并发和长度复跑冷 32K。输出重复性与任务准确性仍待核对。[32K 逐请求回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-32k-output-text.json) [同算子包复跑验证](sglang-decode-replica-reuse/check_fuseep_same_provider_repeat.py)
+
+### xLLM 分组 INT8 对齐实际 ACL 引擎
+
+旧原型的容量估算和存储对象来自较早源码，且未覆盖四提案入口的 `auto` 限制。新候选逐项匹配实际 ACL 的源码与测量配方，保留 DSpark 草稿的 SWA 布局。四个对象已编译，原引擎按摘要复现后重链接，CLI 与 CPU 索引夹具通过。原 vendor 和新 CANN 9.3 vendor 已在同一 CPU 进程加载，解析到了原生 QLI/MLA。16 rank 启动参数干跑通过，26 个运行文件核验通过。完整模型和设备端索引仍待验证。[计分引擎对齐回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/measured-acl-qualification.json)
+
+冷 128K FuseEP 两臂的独立复算为 158.7379→165.6356 token/s（+4.35%）。P99 TTFT 和 TPOT 分别下降 9.03% 和 15.96%。配对的 32 条完整流式文本有 2 条相同。[128K 两臂回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-128k-qualified.json)
