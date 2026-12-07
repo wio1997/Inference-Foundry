@@ -1104,3 +1104,9 @@ DeepInfer packed Prefill 现有五段分别复制查询并做归一化合并。�
 同机修复版已在 910C 返回 16-token 短请求。16 个 rank 均发生目标 ACLGraph 重放及原生 INT8 QLI 调用，实际覆盖 C1 与 C2。服务端记录 9 轮、每轮 4 个提案。KV 容量 1501440 token/rank。冷 32K 已进入预热，当前短用例未覆盖新增分页桶，整模吞吐待收。[实机生成和 QLI 回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-witness/bridge-without-glog/repaired-bridge-live-smoke.json)
 
 候选冷 32K C16 正常进入分页验证。实跑 16 个 rank 均观察到每槽五行、四请求槽的 C1/34816 和 C2/17408 两种分页桶。当前仍在预热，待完整的客户端稳态和正式回执。[实际分页调用](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-witness/bridge-without-glog/repaired-bridge-warmup-paged.json)
+
+### xLLM 冷 32K 预热和两条 Prefill 诊断
+
+分组 INT8 加分页候选冷 32K 的首轮预热完成 16/16，实际冻结输入和零前缀均通过。客户端原始时间跨度 900.16 秒，12 个编译产物发生变化，控制器保留原件并自动重新预热。当前正式吞吐待收。已设置同一结果目录的原始 SQLite 审计。[预热及诊断摘要](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/warmup32-and-prefill-recovery.json)
+
+同一节点的历史 CANN 9.1 xLLM 包源码包含原生分页 SWA 和压缩 MLA 路径。当前候选的原生 MLA 有零缓存反例，因此保留现有参考 Prefill。已编译精确的输出缓冲区初始化变体，用零值和固定非零值区分部分未写入输出与上游错误。另一条共享 KV 的 BF16 fused Prefill 在 CPU 通过掩码、空行和有无 sink 对照，备用设备使用现有 Ascend Runtime 与显式设备挂载都在 HAL 枚举阶段退出。两条均无新设备成绩。[输出缓冲探针](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/prepare_native_mla_output_probe.py) [共享 KV 探针](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/probe_xllm_shared_kv_prefill.py)
