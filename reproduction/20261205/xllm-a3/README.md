@@ -1160,3 +1160,9 @@ xLLM 共享 KV 的 cold 32K 预热期间，全部输入计数达到 524299 后�
 ### xLLM 原候选冷 256K 进入正式计分
 
 同一 ARM64/CANN 9.3.0 镜像、引擎和四提案配置下，冷 256K 预热 16/16 条完整生成 1024 token，冻结输入和零前缀核对通过，未出现编译产物或编译日志变化。SQLite 计时 9462.56 秒。18:00:57 +08:00 开始正式计分，1.7315 token/s 属于预热。[正式开始时的预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-256k-warmup-qualified.json)
+
+### QLI 精确平分对照和 DeepInfer 页融合归并
+
+同卡测试中，三组普通合成输入的原生与虚拟布局 Top-K 全部逐值相同。两套 QLI 对象在同一布局各重复三次，输出摘要均一致。采用新回写的 256K 几何模拟，原始布局 24.81→30.26 ms，压缩布局 9.10→13.11 ms。保留原内核。精确平分时，在 253952/262144 键的两组 2048 行中，压缩页仅 2/0 行与原始索引集一致。只拆查询组或只将物理页视图切成 16 项且保留原逻辑位置，均 2048/2048 行一致。原模型差异的参考分数采集在独立备用 910C 上接续。[两臂和归因夹具](virtual-service/qli-token-merge/qli-token-merge-device-ties-and-layout.json)
+
+DeepInfer 页归并在原 Ascend Triton 中将有效页的 bool 指针负载降成了 i8。显式比较后得到掩码，四组固定设备对照输出逐值一致、LSE 位级一致，严格同步保护通过。2048 行规则输入中额外峰值减少 20 MiB，耗时 30.50→283.31 ms，保留当前 packed 归并。另一个按同一查询的相邻 head 分块的候选已排入设备验证。[布尔修复和设备对照](deepinfer-packed-service/fused-page-merge/packed-fused-page-merge-boolean-device.json)

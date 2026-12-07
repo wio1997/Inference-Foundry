@@ -1,0 +1,90 @@
+{
+  "scope": "Same 910C device and pinned DeepInfer packed-prefill provider, with synthetic BF16 query and keys. No end-to-end serving comparison.",
+  "platform": "Ascend 910C/Linux ARM64",
+  "image_config": "sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c",
+  "cann": "9.2.1",
+  "physical_device": 1,
+  "logical_device": 2,
+  "initial_launch_exit": 125,
+  "initial_compile_failure": {
+    "exit": 1,
+    "receipt_sha256": "a0de4e60202a7227a1a98b4daedda62de730e69d329aff89a271d7cf564b9dc9",
+    "issue": "Ascend Triton lowers a bool pointer load to i8, rejected as tt.load mask."
+  },
+  "mask_fix_source_sha256": "b93e2cbcc2c8abc4c9405030e0fb1111961c39ffe1bcc8c96be776c022eb5477",
+  "bool_mask_comparison": {
+    "exit": 0,
+    "receipt_sha256": "78ec0362ed69ac8f731a3ae3fda89bd53c912fee701763dba094dc1238a70308",
+    "cases": [
+      {
+        "scope": "NPU packed Prefill, identical page provider and inputs",
+        "rows": 512,
+        "irregular": true,
+        "sink": true,
+        "output_max_abs": 0,
+        "lse_bitwise_equal": true,
+        "strict_sync_guard": true,
+        "baseline": {
+          "median_ms": 9.525499820709229,
+          "peak_extra_bytes": 265204736
+        },
+        "fused_merge": {
+          "median_ms": 72.60689926147461,
+          "peak_extra_bytes": 244233216
+        }
+      },
+      {
+        "scope": "NPU packed Prefill, identical page provider and inputs",
+        "rows": 517,
+        "irregular": true,
+        "sink": false,
+        "output_max_abs": 0,
+        "lse_bitwise_equal": true,
+        "strict_sync_guard": true,
+        "baseline": {
+          "median_ms": 10.093180179595947,
+          "peak_extra_bytes": 265533440
+        },
+        "fused_merge": {
+          "median_ms": 74.08499145507812,
+          "peak_extra_bytes": 244561920
+        }
+      },
+      {
+        "scope": "NPU packed Prefill, identical page provider and inputs",
+        "rows": 2048,
+        "irregular": false,
+        "sink": true,
+        "output_max_abs": 0,
+        "lse_bitwise_equal": true,
+        "strict_sync_guard": true,
+        "baseline": {
+          "median_ms": 30.49983024597168,
+          "peak_extra_bytes": 366261248
+        },
+        "fused_merge": {
+          "median_ms": 283.30995178222656,
+          "peak_extra_bytes": 345289728
+        }
+      },
+      {
+        "scope": "NPU packed Prefill, identical page provider and inputs",
+        "rows": 2048,
+        "irregular": true,
+        "sink": true,
+        "output_max_abs": 0,
+        "lse_bitwise_equal": true,
+        "strict_sync_guard": true,
+        "baseline": {
+          "median_ms": 37.71575927734375,
+          "peak_extra_bytes": 366261248
+        },
+        "fused_merge": {
+          "median_ms": 290.7325439453125,
+          "peak_extra_bytes": 345289728
+        }
+      }
+    ]
+  },
+  "decision": "Retain the current packed reduction for grading given the observed slowdown. The separate head-tile implementation is a new experiment."
+}

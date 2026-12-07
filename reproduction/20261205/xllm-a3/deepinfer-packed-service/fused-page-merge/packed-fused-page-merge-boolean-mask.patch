@@ -1,0 +1,9 @@
+--- a/attention_prefill_packed.py
++++ b/attention_prefill_packed.py
+@@ -30,5 +30,5 @@
+         for page in tl.static_range(0, pages):
+             packed_row = row * pages + page
+-            page_active = tl.load(has_keys + packed_row, mask, other=False)
++            page_active = tl.load(has_keys + packed_row, mask, other=0) != 0
+             valid = mask & page_active
+             weight = tl.load(probability + packed_row * heads + head, valid, other=0)
