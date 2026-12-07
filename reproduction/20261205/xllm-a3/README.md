@@ -1130,3 +1130,5 @@ xLLM 原生 QLI 初次单卡回放未复现整模故障。扩展对照在同一�
 ### 备用 910C 的容器设备枚举
 
 两台备用节点分别显示 3 张与 7 张物理卡无运行进程。选取后一台沿双锁以单逻辑设备、同物理卡双逻辑设备、显式设备及驱动挂载做归并组件预检。宿主 `drvGetDevNum` 成功返回 16，两个容器入口均返回 87 和 0 个设备，安装头文件定义为 `DRV_ERROR_RESOURCE_OCCUPIED`。读到数个已有运行容器声明了全部逻辑设备可见。已释放诊断租约，原机型的 DeepInfer 对照保留，组件尚未执行。[设备枚举原件索引](deepinfer-packed-service/fused-page-merge/merge-portability-hal-evidence.json)
+
+xLLM 共享 KV 的 cold 32K 预热期间，全部输入计数达到 524299 后采样约 20 秒。该窗口没有新增输入，rank 0 的 56 轮草稿对应目标推理计时计数增加 17.95 秒、草稿约 1.75 秒。按同一进程的计数折算，约为每轮 320.54 和 31.26 ms。计数包含实际设备和执行等待，尚未分摊到 QLI、MLA 或通信，未作为端到端吞吐。该证据把后续归因重点放在目标验证段。[进程计数器原件](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-decode-window.json)
