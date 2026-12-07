@@ -924,3 +924,7 @@ rank 12 的目标步 8、native 257 满足纯 Decode 与本地 C4。沿同一请
 ### xLLM 运行主机的 vLLM 同机四档参考
 
 同一 910C 上的 vLLM 0.32.0rc1 完成 192 条预热和正式请求。独立 SQLite 审计的 32K/64K/128K/256K 正式输出为 345.4006/250.0639/146.88/69.7362 token/s。该配方实际配置 5 个 DSpark 草稿，运行镜像中的 proposer 采样量使用该参数。原 xLLM 短生成每轮 4 个提案，四提案同机配方已通过启动命令和就绪检查预检，排在当前缺档续测之后。 [四档参考回执](vllm-same-host-reference/vllm032rc1-same-host-four-tiers-verified.json) · [四提案预检](vllm-same-host-reference/four-proposal-reference-preflight.json)
+
+### 同机原版参考启动修复
+
+SGLang 首次启动在加载 FuseEP 原生库时退出。按原版计分运行包补齐 FuseEP 供应包、绑定及缺失的 10 个 A3 文件，保留原启动参数。固定 ARM64 镜像只读挂载回查 26 项文件指纹一致。准备脚本现纳入通过 Docker 环境变量引用的原生文件，预检记录摘要供复跑入口核对。DeepInfer 首次启动报告 ACL 507899 和 Resource_Busy，具体来源未确认。新队列在两个标记同时出现且尚未加载权重的情况下只重试一次。两项真机参考排在同机四提案 vLLM 之后。 [修复回执](matched-four-framework-standby-preflight/same-host-stock-reference-repair.json) · [二进制摘要](matched-four-framework-standby-preflight/sglang-stock-repaired-native.sha256)

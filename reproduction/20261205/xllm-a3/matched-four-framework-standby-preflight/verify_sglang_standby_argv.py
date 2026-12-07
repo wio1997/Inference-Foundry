@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import shlex
 
+from collect_sglang_standby_assets import native_files_for
+
 
 IMAGE = "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517"
 MEASURED_LAUNCH = {
@@ -62,11 +64,16 @@ def rewrite(runtime, model, arm):
     pins = json.loads((runtime / "asset-plan.json").read_bytes())["files"]
     for rel, expected in pins.items():
         assert digest(runtime / rel) == expected, rel
+    native = {
+        str(relative): digest(runtime / relative)
+        for relative in sorted(native_files_for(runtime, translated))
+    }
     new = runtime / "standby-launch-argv.json"
     new.write_text(json.dumps(translated, indent=2) + "\n")
     print(json.dumps({"arm": arm, "measured_run": source_run, "measured_launch_sha256": old_sha,
                       "preflight_argv_sha256": digest(new), "runtime_image": IMAGE,
                       "asset_plan_files_verified": len(pins), "used_measured_launch_flags": True,
+                      "native_assets": native,
                       "engram_prefetch": arm == "fusion", "fuseep_workspace": arm == "fusion",
                       "model_service_started": False}, indent=2))
 

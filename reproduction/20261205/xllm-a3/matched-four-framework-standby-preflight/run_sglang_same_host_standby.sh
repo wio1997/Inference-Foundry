@@ -27,7 +27,10 @@ from pathlib import Path
 runtime, receipt = map(Path, sys.argv[1:3])
 name = sys.argv[3]
 raw = (runtime / "standby-launch-argv.json").read_bytes()
-assert hashlib.sha256(raw).hexdigest() == json.loads(receipt.read_bytes())["preflight_argv_sha256"]
+preflight = json.loads(receipt.read_bytes())
+assert hashlib.sha256(raw).hexdigest() == preflight["preflight_argv_sha256"]
+for relative, expected in preflight.get("native_assets", {}).items():
+    assert hashlib.sha256((runtime / relative).read_bytes()).hexdigest() == expected, relative
 argv = json.loads(raw)
 argv[argv.index("--name") + 1] = name
 for index, token in enumerate(argv):
