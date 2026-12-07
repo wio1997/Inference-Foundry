@@ -1200,3 +1200,7 @@ DeepInfer 两臂的原 packed 归并正式通过同一节点冷 32K/C16。32 条
 DeepInfer 的 8-head 臂正式段 32/32、零前缀和零新增编译，记录 176.131 token/s；第二次预热仍有 113 项编译产物变化，整轮排除。已从同宿主同镜像同候选复制 1991 个缓存文件，其中 241 个设备二进制，重跑保持同一模型、四提案及冷 32K/C16 冻结输入。[排除边界和重跑缓存](deepinfer-packed-service/fused-page-merge/head-tiles-qualified-formal-phase-warmup-rejected.json)
 
 原 SGLang 服务的 Engram memfd 在三个 worker 里，两个大表的地址相对 2 MiB 均错开 704 KiB，worker 的 `ShmemPmdMapped` 为零，宿主的共享大页总量计数并非零。CPU 同一 16 MiB memfd 的两个映射中，2 MiB 对齐的别名全部以 PMD 映射，错开 64 KiB 的别名未以 PMD 映射。该证据区分了共享页背书与进程虚拟映射。候选仅提升虚拟地址对齐，大小仍按原布局。已在同节点安排当前正式对照后的隔离 UVA 测试，实际映射状态、输出及延迟待设备回执。[Engram 映射与隔离测试](engram-shmem-alignment/engram-shmem-cpu-alias-proof.json)
+
+SGLang 首轮原组通过预热后，正式入口发现 52 份 worker 校验文件与本轮 16 个运行进程不一致。复用诊断资产时遗留了旧文件。两臂重建时排除旧输出和临时缓存目录，生成新的空校验目录，由本轮 worker 写入。新原组启动中，首轮未产生正式成绩。[计分重新启动的校验记录](virtual-service/qli-token-merge/score-probe/formal-pair-fresh-worker-evidence.json)
+
+910C 隔离 UVA 探针用同一个 66 MiB 共享 Engram 表、两个虚拟别名测试 8192 个索引。对齐别名在 CANN 注册前后均保留 67584 KiB PMD 映射，错开 64 KiB 的别名为零，两者输出逐值相同。随机读两次对齐测量的组中位数为 0.2570 和 0.2825 ms，错开两组为 0.2716 和 0.2721 ms，局部连续读同样没有一致改善。该范围与真实约 96 GiB 表的访问不同，尚未验证整模收益。[Engram 设备同背书对照](engram-shmem-alignment/engram-shmem-alias-npu-proof.json)

@@ -59,7 +59,11 @@ def prepare(source, overlay, wave_path, output):
         arm = output / arm_name
         arm.mkdir()
         runtime = arm / "runtime"
-        shutil.copytree(source, runtime, symlinks=True, ignore=shutil.ignore_patterns("mixed-trace.*", "__pycache__"))
+        shutil.copytree(
+            source, runtime, symlinks=True,
+            ignore=shutil.ignore_patterns("mixed-trace.*", "__pycache__", "combined_qli_validation", "results", "client-tmp"),
+        )
+        (runtime / "combined_qli_validation").mkdir()
         assets = runtime / "assets-state.json"
         assert not assets.is_symlink()
         info = json.loads(assets.read_bytes())
