@@ -96,7 +96,7 @@
       }
     },
     "pending": [
-      "IOMMU single-node control and successful 256K capacity sample",
+      "Validate full real 2P1D requests after enabling MCCL non-P2P on Prefill. An IOMMU boot control still requires approval.",
       "measured initial four-tier baseline",
       "best-parameter baseline",
       "framework and operator outcome"
@@ -110,6 +110,31 @@
       "decode_outcome": "KV waiting timeout after 300 seconds for each length",
       "prefill_outcome": "AMD-Vi IO_PAGE_FAULT and lost health response on the two respective Prefill replicas",
       "usable_long_performance_results": 0
+    },
+    "collective_isolation": {
+      "same_target_image": true,
+      "single_gpu_direct_mapped_host_reads": {
+        "private_backing_bytes": [
+          4096,
+          268435456
+        ],
+        "shared_memfd_backing_bytes": 268435456,
+        "kernel_readback": "passed"
+      },
+      "eight_gpu_bf16_allgather": {
+        "default_communication": "MCCL P2P/IPC",
+        "default_outcome": "AMD-Vi IO_PAGE_FAULT and timeout",
+        "control": "MCCL_P2P_DISABLE=1",
+        "effective_p2p_level": "LOC",
+        "verified_per_rank_sizes_mib": [
+          2,
+          32,
+          96
+        ],
+        "verified_rank_size_pairs": 24
+      },
+      "service_trial": "Both Prefill ranks restarted with MCCL non-P2P and existing Mooncake TCP; Decode unchanged.",
+      "performance_status": "pending real long requests and benchmark matrix"
     }
   }
 }
