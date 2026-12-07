@@ -12,6 +12,12 @@ if [[ "${1:-}" == --prepare ]]; then
     prepare_inputs=("$2" "$3" "$4")
     shift 4
 fi
+splits=(22 5)
+if [[ "${1:-}" == --split ]]; then
+    [[ "$2" == 22 || "$2" == 5 ]]
+    splits=("$2")
+    shift 2
+fi
 if (( $# == 0 )); then
     set -- 32768
 fi
@@ -57,7 +63,7 @@ test "$(cat preflight.exit)" = 0
 sha256sum --check --quiet SHA256SUMS
 model=$(cat model.path)
 
-for split in 22 5; do
+for split in "${splits[@]}"; do
     arm="$stage/split-$split"
     name=$(cat "$arm/name")
     runtime=$(cat "$arm/runtime.path")

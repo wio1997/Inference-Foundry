@@ -996,3 +996,9 @@ CANN 9.3 已生成 QLI V2 和两个 Sparse MLA 设备对象。首次安装流程
 ### DeepInfer 混跑阶段的 Prefill 预算
 
 按正式请求的 SQLite 时间边界读四个驱动 rank 的日志。纯 Decode 活跃窗口中，设备前向均值约 55–58 ms。混跑窗口中，本地 Decode 步间隔约 427–1134 ms，包含等待和其他 rank 的工作。先以调度候选检验这些等待能否减少。候选复用现有投票，在有活跃 Decode 时限制当轮 Prefill，下一轮让出一个 Decode 步。四 rank CPU 夹具验证了单组和全组活跃时的步型、预算与恢复。冷 64K 同扩展双臂已通过预检，等待先行作业释放资源。[计时、编译与调度回执](deepinfer-packed-service/mixed-prefill-budget/mixed-prefill-budget-evidence.json)
+
+### FuseEP 64K 对照与逐请求输出
+
+冷 64K split 22→5 的正式吞吐经独立 SQLite 复算为 247.46→265.0129 token/s。P99 TTFT 上升 8.47%，P99 TPOT 下降 8.75%。客户端仅流式输出区间缩短 9.47 秒，混跑区间增加 0.66 秒。[64K 两臂回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-64k-qualified.json)
+
+冷 32K 和 64K 各按 data_id 和输入摘要匹配 32 个正确长度的响应，两档完整流式文本都为 0/32 相同。冷 32K 的两臂采样配置完全一致，四条 16-token 冒烟逐条相同。已排队按相同 split 5、镜像、输入、并发和长度复跑冷 32K。输出重复性与任务准确性仍待核对。[32K 逐请求回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-32k-output-text.json) [同算子包复跑验证](sglang-decode-replica-reuse/check_fuseep_same_provider_repeat.py)
