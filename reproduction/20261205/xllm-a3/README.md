@@ -1266,3 +1266,9 @@ QLI V3 补齐 CANN 注册、AiCPU、OP API 与 Torch 绑定后，构建机仍未
 同一主机的 vLLM 四档通过独立 SQLite、冻结输入及稳态检查。32K、64K、128K、256K 输出吞吐分别为 369.9151、225.0175、127.7705、72.8107 token/s。当前 xLLM 已验收的前三档均低于这组参考，256K 待续测。256K 首次续测因私有 runner 未传入任务根在客户端预检退出，已显式传入任务根并重新启动同配方。[四档参考及延迟](vllm-same-host-reference/xllm-host-vllm-four-proposal-4tier-qualified.json)
 
 xLLM 共享 KV/auto 的另一台 910C 冷 64K 正式通过独立检查。32 条请求各输出 1024 token，零编译，吞吐为 4.7745 token/s。客户端平均/P99 TTFT 为 630.649/1861.413 秒，平均/P99 TPOT 为 2698.6/5186.4 ms/token；混合等待和流式输出覆盖批次墙时约 79.78%。两台主机的结果暂缺配对控制。[共享 KV 冷 64K 回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-formal64-qualified.json)
+
+### xLLM QLI V3 模型调用与通信计数
+
+在已验证的广播掩码源码上加入显式 V3 路径。候选生产端把设备计数传给消费端，消费端在同一候选池内复用稀疏元数据。CPU 调用对照核实 C1/C2、V2/V3、候选池更新、五行输出索引与填充。以单卡已验的相同供应包重建隔离运行环境，清单和启动入口复现相同。固定冷 32K/C16 四提案的模型诊断等同机掩码配对释放设备后开始。验收入口要求 16 个 rank 均有原生提交和 V4.1 图重放记录，并核对两个压缩比例和生产消费模式。[源码与排队回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/xllm-qli-v3-model-dispatch-and-queued-profile.json) [运行包生成入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/prepare_xllm_qli_v3_profile_runtime.py)
+
+使用 CANN 通信汇总复核上一组掩码配对。四份设备记录各显示 245 次 AllGather 和 430 次 AllReduce，调用数相同而时长不同。后续需要把通信活动与各 rank 的输入就绪和同步边界对应，确定可减少的等待。[CANN 汇总回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-mask-cann-collective-counts.json)
