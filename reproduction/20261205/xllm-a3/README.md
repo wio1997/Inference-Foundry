@@ -928,3 +928,9 @@ rank 12 的目标步 8、native 257 满足纯 Decode 与本地 C4。沿同一请
 ### 同机原版参考启动修复
 
 SGLang 首次启动在加载 FuseEP 原生库时退出。按原版计分运行包补齐 FuseEP 供应包、绑定及缺失的 10 个 A3 文件，保留原启动参数。固定 ARM64 镜像只读挂载回查 26 项文件指纹一致。准备脚本现纳入通过 Docker 环境变量引用的原生文件，预检记录摘要供复跑入口核对。DeepInfer 首次启动报告 ACL 507899 和 Resource_Busy，具体来源未确认。新队列在两个标记同时出现且尚未加载权重的情况下只重试一次。两项真机参考排在同机四提案 vLLM 之后。 [修复回执](matched-four-framework-standby-preflight/same-host-stock-reference-repair.json) · [二进制摘要](matched-four-framework-standby-preflight/sglang-stock-repaired-native.sha256)
+
+### DeepInfer packed 四档正式与客户端时间线
+
+冷 256K 的正式 C16 完成 32 条满长输出，冻结输入及零编译检查通过。SQLite 复算为 32.6006 token/s，平均 TTFT 为 175.504 秒，平均 TPOT 为 302.2 ms/token。packed 冷 32K/64K/128K/256K 为 171.8183/102.1355/54.9294/32.6006 token/s，既有同机五提案 vLLM 四档为 369.0704/215.9573/121.9227/66.0263 token/s。 [256K 正式回执](deepinfer-packed-service/packed-256k-steady-qualified.json) · [同机参考](deepinfer-pr285-vllm-standalone-four-tiers.json)
+
+64K、128K 和 256K 中，保留逐请求从首 token 到结束的实际耗时，仅缩短首 token 前的等待，C16 理论上限分别为 144.64、65.89 和 41.64 token/s。256K 的 1005.13 秒墙时中，约 855.93 秒同时有请求等待首 token 和请求在流式输出。该客户端时间边界同时覆盖调度、模型执行与流式返回。能减少混跑期间干扰的 Prefill 改动也可能缩短首 token 后的耗时。 [SQLite 分解与上限](deepinfer-packed-service/packed-cold-long-client-window-comparison.json) · [复算入口](deepinfer-packed-service/compare_cold_client_windows.py)
