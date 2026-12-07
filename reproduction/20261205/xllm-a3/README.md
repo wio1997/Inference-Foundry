@@ -1028,3 +1028,9 @@ DeepInfer 冷 64K 的双臂审计覆盖实际调度扩展、预算、冻结数�
 预算 0 的 DeepInfer 冷 64K 对照臂通过 16 条预热和 32 条正式，独立 SQLite 复算 103.5316 token/s。均值/P99 TTFT 46.869/87.853 秒，均值/P99 TPOT 106.1/222.0 ms。预算 4096 的结果待收。[对照臂回执](deepinfer-packed-service/mixed-prefill-budget/deepinfer-mixed-budget-arm0-64k-qualified.json)
 
 xLLM 以实际 1017 配置与计分引擎的 6308233216-byte KV 预算复算。现用 BF16 索引的每 rank 压缩容量 1353472 与记录吻合。同一预算下，INT8 估算为 1501440，若将草稿固定缓存也计入该预算，则为 1461760，两者均高于五条 256K 请求所需的 1315860。正式 INT8 运行的容量与性能待真机确认。[容量推算](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/measured-grouped-capacity-projection.json)
+
+### SGLang 256K 虚拟页对照的收益边界
+
+现有仅 Engram 候选距临时墙时目标约 78.82 秒，需缩短正式批次 26.80%。单个末段 8192-token Prefill 设备窗口的 QLI 活动并集为 166.63 ms，占该窗口设备活动并集约 20.02%。该比例只覆盖所采设备窗口。[256K 前后设备窗口](sglang-256k-prefill-window-pair.json)
+
+原生虚拟页的合成 2048 行夹具逐值通过末端排序。单次含页表准备、评分和回映射耗时 22.62 ms，原路径 24.77 ms。如果在一次实际前向内由多个调用共享同一次准备，才有机会扩大算子级收益。已将此前因等卡退出的 C16/256K 实际对照重新排入原双锁队列，验证 C1 最后一段的 Top-K 和复用计数。[计算与条件](virtual-service/sglang-256k-virtual-qli-budget.json) [设备对照入口](virtual-service/queue_sglang_qli_virtual_service.sh)
