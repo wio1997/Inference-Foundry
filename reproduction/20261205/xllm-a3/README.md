@@ -1126,3 +1126,7 @@ DeepInfer C1 前缀与滑窗合并候选已在可用逻辑设备运行到 Sparse
 DeepInfer 原 packed Prefill 继续调用已验证的五页 MLA。新的可选归并把页输出掩码、BF16 转换、加权和写回合并到一个 kernel，并沿用原 FP32 归一化。完整 64 行块省去两个各约 40 MiB 的 FP32 中间张量。CPU 索引夹具验证了被屏蔽的 NaN 页与空行结果，实际设备耗时和数值仍待对照。[开发与预检](deepinfer-packed-service/fused-page-merge/packed-fused-page-merge-preflight.json)
 
 xLLM 原生 QLI 初次单卡回放未复现整模故障。扩展对照在同一图重放前插入 8192-token eager Prefill，并改写共享的 INT8 KV 行及其尺度，再复验 C1/C2 的页表更新与空槽。原单卡对照保留，扩展用例已排入设备租约。auto 索引及共享 KV 配方继续原计分队列，两者按各自的运行版本独立留证。[扩展设备入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/probe_native_qli_graph_replay.py)
+
+### 备用 910C 的容器设备枚举
+
+两台备用节点分别显示 3 张与 7 张物理卡无运行进程。选取后一台沿双锁以单逻辑设备、同物理卡双逻辑设备、显式设备及驱动挂载做归并组件预检。宿主 `drvGetDevNum` 成功返回 16，两个容器入口均返回 87 和 0 个设备，安装头文件定义为 `DRV_ERROR_RESOURCE_OCCUPIED`。读到数个已有运行容器声明了全部逻辑设备可见。已释放诊断租约，原机型的 DeepInfer 对照保留，组件尚未执行。[设备枚举原件索引](deepinfer-packed-service/fused-page-merge/merge-portability-hal-evidence.json)
