@@ -1040,3 +1040,5 @@ xLLM 以实际 1017 配置与计分引擎的 6308233216-byte KV 预算复算。�
 预算 4096 首轮冷 64K 的 16 条预热均通过输入和时间检查，检测到 120 个编译产物变动，稳态验收未通过。重跑入口沿用现有计分规则，等待原控制器退出后检查编译排除原因，使用同一预算臂自己的编译缓存。仅恢复实验臂，保留已合格的预算 0。恢复的两次实际运行分别按 SQLite、冻结输入及设备归属审计。[重跑预检](deepinfer-packed-service/mixed-prefill-budget/deepinfer-4096-compile-recovery-preflight.json) [接续入口](deepinfer-packed-service/mixed-prefill-budget/recover_compiled_mixed_budget_arm.sh)
 
 xLLM 原生探针的备用入口按既有非零逻辑卡成功记录复用 login shell 与同一驱动版本。重新划定逻辑设备范围由实际物理资源和原双锁决定。当前备用探针保护租约尚未取得。[备用探针入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/compose_corrected_attention_probe.py)
+
+预算 4096 的冷 64K 实验臂原整轮退出 1，原因仍是预热编译。该臂随后的正式 32 条均完成，正式窗口无新编译。只对该段独立复算，预算 0→4096 为 103.5316→90.9876 token/s（−12.12%），混跑客户端墙时增加 35.08 秒。真实输入匹配的 32 条完整文本有 1 条相同。该结果保留为诊断，种子缓存重跑的验收进程仍待机位。[正式窗口诊断](deepinfer-packed-service/mixed-prefill-budget/deepinfer-4096-formal-only-diagnostic.json)
