@@ -950,3 +950,7 @@ DeepInfer packed 的 0 臂在同一扩展上通过冷 64K 正式，32 条满长�
 xLLM 重启后的首次冷 64K 预热完成 16 条满长输出，客户端耗时 2112.45 秒。窗口内 12 项 QK、PV 及 launcher 编译产物变化，计分入口保留本轮并重做预热。日志中 16 rank 的目标图捕获并集为 15.52 秒，占客户端墙时 0.73%。rank 0 的 target、draft、validation 累计分别为 1858.42、60.77、0.68 秒，计数涵盖的执行边界需要进一步拆解。旧缓存的组数据仍指向旧运行目录，PV 二进制不同且缺两份 launcher，当前续测继续使用本轮已生成的缓存。 [预热诊断](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-64k-recovery-compile-affected-warmup.json) · [复算入口](audit_xllm_compile_affected_warmup.py)
 
 DeepInfer 的 4 臂完成同机冷 64K 正式。两臂各 16 条预热、32 条正式，输入、1024 输出和稳态均通过。相同调度扩展和缓存种子下，0/4 两臂输出吞吐为 104.8383 / 107.3190 token/s，平均 TTFT 为 47.508 / 43.029 秒，平均 TPOT 为 103.6 / 98.0 ms/token。单次观察到的吞吐差为 +2.37%，可重复性、输出质量及其他长度待验证。DeepInfer 退出后，SGLang EP16 路由诊断在同一节点取得设备锁并开始启动。 [双臂正式回执](deepinfer-prefill-coalescing/packed-coalescing-64k-qualified-pair.json)
+
+SGLang 冷 32K/C16 诊断完成 32 条满长请求，留下 6 轮 96 个 EP16 路由文件。该运行时的全局模式字段为空。固定的目标校验图、实际本地模式和 graph key、跨 rank 时间重叠、每层 DP 有效行共同约束关联。按真实路由离线重放，单发送端限峰仍让 240 个层次窗口中的 31 个增加接收峰值。同接收端内合并保持流量，累计活跃物理专家从 14533 降至 14509，约 0.17%。当前保留原路由，后续优先测覆盖更大的关键路径。 [实机路由回执](sglang-decode-replica-reuse/ep16-actual-decode-route-distribution.json)
+
+xLLM 的第二次冷 64K 预热通过 16 条满长、冻结输入、零前缀命中和零编译变化检查。正式阶段已于 09:49:11 UTC+08:00 开跑，尚无正式得分。 [第二次预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-64k-recovery-second-warmup-qualified.json)

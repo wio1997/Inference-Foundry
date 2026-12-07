@@ -91,7 +91,7 @@ def summarize_layer(send_routes, placement):
     }
 
 
-def analyze(directory, placement_path):
+def analyze(directory, placement_path, allow_unset_global_mode=False):
     placement_raw = placement_path.read_bytes()
     placement = json.loads(placement_raw)["physical_to_logical_map"]
     if len(placement) != LAYERS or any(
@@ -107,10 +107,25 @@ def analyze(directory, placement_path):
             continue
         rows = {tuple(sample["global_dp_rows"]) for sample in samples}
         modes = {sample["global_forward_mode"] for sample in samples}
+        keys = {sample["graph_key"] for sample in samples}
         latest_start = max(sample["before_submit_monotonic_ns"] for sample in samples)
         earliest_end = min(sample["after_copy_monotonic_ns"] for sample in samples)
-        if len(rows) != 1 or len(next(iter(rows))) != 4 or modes != {"TARGET_VERIFY"} or latest_start >= earliest_end:
+        valid_modes = modes == {"TARGET_VERIFY"} or (allow_unset_global_mode and modes == {None})
+        if len(rows) != 1 or len(next(iter(rows))) != 4 or not valid_modes or len(keys) != 1 or latest_start >= earliest_end:
             rejected.append({"ordinal": ordinal, "reason": "inconsistent schedule or non-overlapping observations"})
+            continue
+        schedule = next(iter(rows))
+        local_modes = {sample["forward_mode"] for sample in samples}
+        if not local_modes <= {"TARGET_VERIFY", "IDLE"} or "TARGET_VERIFY" not in local_modes:
+            rejected.append({"ordinal": ordinal, "reason": "local phases differ from target verify"})
+            continue
+        # With the fixed TP4 x DP4 sender mapping, each DP group's active rows
+        # occur exactly once across that group's four EP senders.
+        if any(
+            sum(sum(by_rank[rank]["active_rows"][layer]) for rank in range(dp * 4, dp * 4 + 4)) != expected
+            for layer in range(LAYERS) for dp, expected in enumerate(schedule)
+        ):
+            rejected.append({"ordinal": ordinal, "reason": "valid rows differ from the DP schedule"})
             continue
         layers = [
             summarize_layer([active_routes(sample, layer) for sample in samples], placement[layer])
@@ -118,7 +133,9 @@ def analyze(directory, placement_path):
         ]
         complete.append({
             "ordinal": ordinal,
-            "global_dp_rows": next(iter(rows)),
+            "global_dp_rows": schedule,
+            "global_mode_in_source": next(iter(modes)),
+            "graph_key": next(iter(keys)),
             "overlap_ns": earliest_end - latest_start,
             "sample_sha256_by_rank": {rank: sample["sample_sha256"] for rank, sample in by_rank.items()},
             "layers": layers,
@@ -127,8 +144,9 @@ def analyze(directory, placement_path):
         "placement_sha256": hashlib.sha256(placement_raw).hexdigest(),
         "complete": complete,
         "rejected": rejected,
-        "scope": "Diagnostic route simulation. All-rank windows require matching local ordinal, "
-                 "matching global verify schedule and overlapping host intervals. This does not measure device time.",
+        "scope": "Diagnostic route simulation. All-rank windows require matching ordinal and graph key, "
+                 "matching DP schedule and local verify phases, consistent masks and overlapping host intervals. "
+                 "This does not measure device time.",
     }
 
 
@@ -136,5 +154,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture_directory", type=Path)
     parser.add_argument("placement", type=Path)
+    parser.add_argument("--allow-unset-global-mode", action="store_true",
+                        help="Use with the pinned target-verify-only capture on runtimes that omit the global mode")
     args = parser.parse_args()
-    print(json.dumps(analyze(args.capture_directory, args.placement), indent=2))
+    print(json.dumps(analyze(args.capture_directory, args.placement, args.allow_unset_global_mode), indent=2))
