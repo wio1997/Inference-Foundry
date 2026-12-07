@@ -1156,3 +1156,7 @@ xLLM 共享 KV 的 cold 32K 预热期间，全部输入计数达到 524299 后�
 大档服务诊断的首处差异发生在原始候选域内。按当前真机 QLI 的构建配方重建，设备对象和元数据与实测原包逐字节一致。同一设备源码的候选块归并已用纯 V 管线整数回写规避跨流水线依赖，token 归并仍用通用回写。新候选仅在 mode 2 的 token 归并沿用现有位精确整数回写。固定 CANN 9.2.0 编译已通过，元数据仅变化对象摘要。原节点未通过 TorchNPU 枚举，独立备用节点的同卡两臂和 DeepInfer 页归并各在标准双锁下排队。[构建及设备预检](virtual-service/qli-token-merge/qli-token-merge-build-and-device-preflight.json)
 
 原 910C 设备路径不返回 QLI 分数。对已定位的不同 token，新增小范围诊断采用源代码的 FP16 中间量和宽精度累加，报告候选切分附近的参考分数以及半精度次正规数条件。CPU 夹具覆盖确切平分、分数差异和负点积。原逐值保护仍有效，端到端影响待真实 trace。[分数诊断补丁](virtual-service/qli-token-merge/qli-virtual-score-margin.patch)
+
+### xLLM 原候选冷 256K 进入正式计分
+
+同一 ARM64/CANN 9.3.0 镜像、引擎和四提案配置下，冷 256K 预热 16/16 条完整生成 1024 token，冻结输入和零前缀核对通过，未出现编译产物或编译日志变化。SQLite 计时 9462.56 秒。18:00:57 +08:00 开始正式计分，1.7315 token/s 属于预热。[正式开始时的预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-256k-warmup-qualified.json)
