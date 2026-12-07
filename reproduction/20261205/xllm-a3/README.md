@@ -957,7 +957,7 @@ xLLM 的第二次冷 64K 预热通过 16 条满长、冻结输入、零前缀命
 
 ### DeepInfer 所在节点的四提案 vLLM
 
-在 DeepInfer 所在的 910C 上复用原 vLLM 镜像和已计分配方。实际启动参数仅将 DSpark 提案数由 5 改为 4，运行目录和容器名随隔离路径更新。32K、64K、128K 的正式 32 条均通过，独立 SQLite 复算为 320.5675、238.7727、132.2746 token/s。64K 首次正式检测到 8 项产物生成，保存原件后重测通过。256K 已按原入口接续。 [四提案阶段回执](vllm-same-host-reference/spec4-deepinfer-host-qualified-prefix.json)
+在 DeepInfer 所在的 910C 上复用原 vLLM 镜像和已计分配方。实际启动参数仅将 DSpark 提案数由 5 改为 4，运行目录和容器名随隔离路径更新。32K、64K、128K、256K 的正式 32 条均通过，独立 SQLite 复算为 320.5675、238.7727、132.2746、75.2351 token/s。64K 首次正式检测到 8 项产物生成，保存原件后重测通过。 [四提案完整回执](vllm-same-host-reference/spec4-deepinfer-host-qualified-prefix.json)
 
 ### SGLang FuseEP 稀疏小批流水候选
 
@@ -965,4 +965,4 @@ xLLM 的第二次冷 64K 预热通过 16 条满长、冻结输入、零前缀命
 
 原小批 EP16 目标图的六个回放中，11008/14533 个活动物理专家组只有 1–2 行，最大组为 25 行。当前按每个接收端 25 个本地专家在第 22 个之后通知 SwiGLU。用活动专家数作为负载代理，将候选分界提前到 5，可让更重分段的累计活动专家由 13967 降至 9843。有两段实际工作的接收端与层窗口由 540 增至 2698。源码候选只匹配已测的 W8A8、EP16、小批形状，已在原部署源校验并应用。算子重新构建、正确性和真机耗时仍待验证。 [分析与预检](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-split-preflight.json) · [候选补丁](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-split.patch)
 
-原版与候选已在同一 ARM64 CANN 9.2.1 镜像内接续构建。首次离线配置缺失 makeself，在下载阶段退出。恢复原成功构建中的两份缓存文件并核对摘要后，原版越过配置和 tiling sink，开始算子编译。两份算子包、设备数值及速度对照待收。 [构建阶段回执](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-build-stage.json) · [构建入口](sglang-decode-replica-reuse/build_fuseep_epilogue_pair.sh)
+原版与候选在同一 ARM64 CANN 9.2.1 镜像构建，均已生成算子包。离线构建先后遇到 makeself 和 JSON 源文件缺失，复用原成功构建的缓存后通过。两份包的 DispatchFFNCombine 导出符号一致，三个设备对象摘要均改变，解出的头文件与预期分界一致。已将两份包复制到 EP16 测试节点并校验。真机数值及速度对照待收。 [构建回执](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-built-pair.json) · [构建入口](sglang-decode-replica-reuse/build_fuseep_epilogue_pair.sh)
