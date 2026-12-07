@@ -227,6 +227,8 @@ def compare(reference, candidate, *, reference_oracle=None, candidate_oracle=Non
         for field in ("benchmark_contract_sha256", "measurement_client_sha256"):
             if not reference_manifest.get(field) or reference_manifest[field] != candidate_manifest.get(field):
                 raise ValueError(f"Formal runs need matching {field}")
+        if reference_manifest.get("gateway_health_check_timeout_secs") != candidate_manifest.get("gateway_health_check_timeout_secs"):
+            raise ValueError("Formal framework comparison requires the same gateway health-check timeout")
     return {"rows": result, "mean_throughput_ratio": average, "target": 1.5,
             "fixed_route_oracle_receipts": oracle_receipts,
             "formal_eligible": formal_eligible, "hits_throughput_target": formal_eligible and average >= 1.5}
