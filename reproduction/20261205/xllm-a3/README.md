@@ -1264,3 +1264,5 @@ QLI V3 补齐 CANN 注册、AiCPU、OP API 与 Torch 绑定后，构建机仍未
 ### xLLM 主机上的 vLLM 四提案参考
 
 同一主机的 vLLM 四档通过独立 SQLite、冻结输入及稳态检查。32K、64K、128K、256K 输出吞吐分别为 369.9151、225.0175、127.7705、72.8107 token/s。当前 xLLM 已验收的前三档均低于这组参考，256K 待续测。256K 首次续测因私有 runner 未传入任务根在客户端预检退出，已显式传入任务根并重新启动同配方。[四档参考及延迟](vllm-same-host-reference/xllm-host-vllm-four-proposal-4tier-qualified.json)
+
+xLLM 共享 KV/auto 的另一台 910C 冷 64K 正式通过独立检查。32 条请求各输出 1024 token，零编译，吞吐为 4.7745 token/s。客户端平均/P99 TTFT 为 630.649/1861.413 秒，平均/P99 TPOT 为 2698.6/5186.4 ms/token；混合等待和流式输出覆盖批次墙时约 79.78%。两台主机的结果暂缺配对控制。[共享 KV 冷 64K 回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-formal64-qualified.json)
