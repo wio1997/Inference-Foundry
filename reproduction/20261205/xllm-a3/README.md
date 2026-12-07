@@ -1286,3 +1286,9 @@ DeepInfer 将每条查询展开到五个选中页。备用镜像的 910C 单卡�
 在原正式镜像与原生算子包中，复用静态页表并将分块增至 128 行，使 515 行和 2048 行 packed Prefill 分别从 11.97 降至 10.26 ms、43.71 降至 36.57 ms，输出及 LSE 逐值一致。2048 行 TorchNPU 额外峰值增加约 121 MiB。256 行在该形状下降至 35.67 ms，相对 128 行多用约 253 MiB。选择 128 行进行冷 64K/C16 同机整模配对，独立核验已排队。函数级结果尚未换算为正式吞吐。[分块实测](deepinfer-packed-service/packed-prefill-geometry/deepinfer-packed-query-geometry-device-qualification.json) [配对入口](deepinfer-packed-service/packed-prefill-geometry/run_deepinfer_packed_geometry_pair.sh)
 
 用已验 DeepInfer 客户端流式记录与同机四提案 vLLM 比较。保持每条请求首 token 后的时长时，64K、128K、256K 的 C16 批次耗时下界仍比参照多 89.31、249.63、351.47 秒。该计算把首 token 当作立即可用，用于检验是否必须缩短观察到的首 token 后区间。此区间含 Prefill 和 Decode 的交错影响。[对照耗时下界](deepinfer-packed-service/packed-prefill-geometry/deepinfer-mixed-headroom.json)
+
+### SGLang 昇腾 Engram 融合门控
+
+已计分的昇腾 Engram 层在门控使用逐算子路径，实测 `aten::copysign.out` 回退到 CPU。沿用 SGLang 原有 FP32 融合归约，并参考 xLLM 的昇腾启动方式，为 4 路、5120 隐藏维加入原生 Triton 门控。固定镜像单卡上，5 行为 0.6400→0.1263 ms，8192 行为 12.1778→2.8316 ms。BF16 最大绝对差 0.00390625，图像屏蔽行保持逐值一致。5、20、512 行各完成四次更换输入与屏蔽掩码的 ACLGraph 重放。[原件与时延](sglang-engram-a3-gate/sglang-a3-engram-gate-device-and-model-preflight.json) [运行源码生成](sglang-engram-a3-gate/prepare_sglang_a3_engram_gate.py)
+
+冷 256K/C16 同机正式配对和独立审计均已排队。两臂保留同一套选择性四行组和关闭路由工作区的配方，唯一启动差是 `SGLANG_NPU_FUSED_ENGRAM_GATE`。等待整机和生成回执，设备级结果尚未换算为 TPS。[整模配对入口](sglang-engram-a3-gate/prepare_sglang_a3_engram_gate_pair.py) [实际挂载检查](sglang-engram-a3-gate/audit_sglang_a3_engram_pair_live.py)
