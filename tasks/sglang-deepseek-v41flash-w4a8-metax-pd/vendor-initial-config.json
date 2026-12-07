@@ -96,7 +96,7 @@
       }
     },
     "pending": [
-      "Validate full real 2P1D requests after enabling MCCL non-P2P on Prefill. An IOMMU boot control still requires approval.",
+      "Default MCCL postboot retest and full 2P1D capacity/performance",
       "measured initial four-tier baseline",
       "best-parameter baseline",
       "framework and operator outcome"
@@ -135,6 +135,70 @@
       },
       "service_trial": "Both Prefill ranks restarted with MCCL non-P2P and existing Mooncake TCP; Decode unchanged.",
       "performance_status": "pending real long requests and benchmark matrix"
+    },
+    "iommu_boot_control": {
+      "nodes_changed": 1,
+      "scope": "one-time boot of the original kernel",
+      "kernel": "5.15.0-78-generic",
+      "iommu": "passthrough",
+      "gpu_groups_identity": 8,
+      "available_cards": 8,
+      "grub_temporary_entry_removed": true,
+      "boot_current_stayed_same": true,
+      "firmware_boot_order_readback": "one duplicate Ubuntu entry was no longer listed after boot"
+    },
+    "single_prefill_nonp2p_diagnostic": {
+      "conditions": {
+        "prefill_replicas": 1,
+        "decode_replicas": 1,
+        "concurrency": 1,
+        "requests_per_length": 1,
+        "output_tokens": 600,
+        "kv_transport": "Mooncake TCP",
+        "prefill_collective": "MCCL P2P disabled"
+      },
+      "points": {
+        "81920": {
+          "e2e_seconds": 22.090340371010825,
+          "ttft_seconds": 2.5074129180284217,
+          "tpot_seconds": 0.03269196791984048,
+          "successful_output_tokens_per_second": 27.161193079097167
+        },
+        "32768": {
+          "e2e_seconds": 14.138698812981602,
+          "ttft_seconds": 1.2787166769849136,
+          "tpot_seconds": 0.021468677452473103,
+          "successful_output_tokens_per_second": 42.436719809683154
+        },
+        "65536": {
+          "e2e_seconds": 9.84054260601988,
+          "ttft_seconds": 2.231862476968672,
+          "tpot_seconds": 0.012701751457493074,
+          "successful_output_tokens_per_second": 60.97224757026654
+        },
+        "131072": {
+          "e2e_seconds": 13.11866745899897,
+          "ttft_seconds": 3.907682017015759,
+          "tpot_seconds": 0.01537655225044617,
+          "successful_output_tokens_per_second": 45.73635255830956
+        },
+        "262144": {
+          "e2e_seconds": 19.290130456967745,
+          "ttft_seconds": 7.782486993994098,
+          "tpot_seconds": 0.019210686439081547,
+          "successful_output_tokens_per_second": 31.103988712698172
+        }
+      },
+      "sources": [
+        {
+          "sha256": "b6da60a42d3ecd92d84b6e5d0a719647f36f6189762b50e78920acbadc599830",
+          "time_utc": "20261207T045323Z"
+        },
+        {
+          "sha256": "a31357d3fc8e4be3c7f95efe64cfca81491091deb3ce6945ab428d7c0813d59d",
+          "time_utc": "20261207T045526Z"
+        }
+      ]
     }
   }
 }
