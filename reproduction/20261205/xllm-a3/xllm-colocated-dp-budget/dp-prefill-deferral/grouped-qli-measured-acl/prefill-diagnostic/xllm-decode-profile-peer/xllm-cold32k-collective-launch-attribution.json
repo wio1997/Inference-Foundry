@@ -1,0 +1,87 @@
+{
+  "scope": "广播掩码整模诊断的同一次冷 32K/C16 四提案采集。使用固定 CANN 9.3.0 对现有原始数据重新导出 SQLite。",
+  "capture_sha256": "c620ab44fc4c46d0ef83ea87ce288b3ac02ae054f13e7339041ec05564d1895a",
+  "database_sha256": {
+    "rank0": "86c73371bf56aa50e368ed7359bcfb0e37dffe8c0e6cc330c1b57c751ca677ac",
+    "rank1": "aeb4e03921e52a467befea783e27eceff6cbe46478e20ca302568e8ace0daa29",
+    "rank4": "7965ea75f15de93175288986cb459527bf3f7fbf5357c1ad576d256f818286fb"
+  },
+  "analysis_sha256": {
+    "communication_pairing": "ff134bb078097746b52708075da8b4dbe44e148de635032faedd98d4c0617ac8",
+    "late_device_work": "918e3a65805d5f28a6d42a0173478af5e0b256e376df58d89114c4cbfff72d57",
+    "launch_and_acl_api": "5466f8945736ef43f677c0bf95617f5d2caf03fc1cc3b8354042996a078e8282"
+  },
+  "paired_collectives": [
+    {
+      "ranks": [
+        0,
+        4
+      ],
+      "group": "group_name_1",
+      "participants": 4,
+      "operation": "AllGather",
+      "pairs": 215,
+      "earlier_rank4": 215,
+      "median_start_gap_ms": 20.45607,
+      "median_end_gap_ms": 0.01847,
+      "p95_start_gap_ms": 44.179372,
+      "p95_end_gap_ms": 0.032082
+    },
+    {
+      "ranks": [
+        0,
+        1
+      ],
+      "group": "group_name_5",
+      "participants": 4,
+      "operation": "AllReduce",
+      "pairs": 215,
+      "median_start_gap_ms": 1.16439,
+      "median_end_gap_ms": 0.00123
+    },
+    {
+      "ranks": [
+        0,
+        1
+      ],
+      "group": "group_name_9",
+      "participants": 16,
+      "operation": "AllReduce",
+      "pairs": 215,
+      "median_start_gap_ms": 5.91665,
+      "median_end_gap_ms": 0.00141
+    },
+    {
+      "ranks": [
+        0,
+        4
+      ],
+      "group": "group_name_9",
+      "participants": 16,
+      "operation": "AllReduce",
+      "pairs": 215,
+      "median_start_gap_ms": 0.09607,
+      "median_end_gap_ms": 0.01833
+    }
+  ],
+  "rank0_later_allgather": {
+    "peer_active_before_rank0_device_start_ms": 5236.34399,
+    "rank0_compute_union_in_those_windows_ms": 1230.44487,
+    "rank0_four_rank_allreduce_union_in_those_windows_ms": 703.32127,
+    "no_observed_compute_or_collective_ms": 3302.57785,
+    "before_linked_node_launch_entry_ms": 4918.83978,
+    "inside_linked_node_launch_ms": 13.49085,
+    "after_linked_node_launch_return_ms": 304.01336,
+    "acl_api_union_before_entry_ms": 3615.72699,
+    "uncovered_before_entry_ms": 1303.11279,
+    "leading_acl_api_union_ms": {
+      "aclrtLaunchKernelWithHostArgs": 649.65761,
+      "aclnnReduceSumGetWorkspaceSize": 307.60427,
+      "aclnnReduceSum": 305.59449,
+      "aclnnAdds": 283.45799,
+      "aclnnDiv": 243.40932
+    }
+  },
+  "inference_boundary": "主要差异发生在较晚 rank 的关联 launch 节点进入前。该区间的活动并集不能作为可以全部消除的吞吐损失；尚未证明具体 Python 调用点根因。",
+  "followup": "已验 QLI V3 整模后自动生成同口径 rank 0/4 数据库。"
+}

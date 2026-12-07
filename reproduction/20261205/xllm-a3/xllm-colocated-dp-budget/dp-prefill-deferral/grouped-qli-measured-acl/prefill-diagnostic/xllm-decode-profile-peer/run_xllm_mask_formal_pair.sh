@@ -15,6 +15,34 @@ trap finish EXIT
 trap 'exit 143' TERM
 sha256sum --check --quiet preparation.sha256
 
+if [[ -s preceding-pair.path ]]; then
+    prior=$(realpath -- "$(cat preceding-pair.path)")
+    profile=$(realpath -- "$(cat preceding-profile.path)")
+    [[ "$prior" == "$root/log/xllm-mask-formal-pair."* && "$profile" == "$root/log/xllm-qli-v3-model-profile."* ]]
+    exec {prior_guard}<"$prior/pair.lock"
+    flock -s -w 36000 "$prior_guard"
+    previous_status=$(cat "$prior/pair.exit")
+    exec {prior_guard}<&-
+    if [[ "$previous_status" == 0 ]]; then
+        printf '%s\n' 'The preceding pair already qualified.' >retry-status.txt
+        exit 0
+    fi
+    python3 - "$(cat compile-affected-warmup.path)" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+receipt = json.loads(Path(sys.argv[1]).read_bytes())
+assert not receipt['steady_activity_passed'] and receipt['changed_compile_artifacts']
+assert receipt['request']['phase'] == 'warmup' and receipt['request']['input_tokens'] == 32768
+assert receipt['xllm_counters']['zero_prefix_hits_with_expected_admissions']
+PY
+    exec {profile_guard}<"$profile/profile.lock"
+    flock -s -w 18000 "$profile_guard"
+    test -s "$profile/profile.exit"
+    exec {profile_guard}<&-
+fi
+
 original=$(realpath -- "$(cat original-runtime.path)")
 candidate=$(realpath -- "$(cat candidate-runtime.path)")
 [[ "$original" == "$root/paged-capsule."* && "$candidate" == "$root/paged-capsule.mask-broadcast."* ]]
@@ -34,7 +62,9 @@ for arm in original candidate; do
     if [[ "$arm" == original ]]; then runtime=$original; else runtime=$candidate; fi
     export TASK18_XLLM_GROUPED_QLI_RUNTIME="$runtime"
     printf '%s\n' "$arm" >active-arm
-    bash "$runtime/run-xllm-grouped-recovery.sh" "$(cat "$root/model.path")" "$pool" "$root/benchmark.lock" \
+    launcher="$runtime/run-xllm-grouped-recovery.sh"
+    if [[ -f run-xllm-qualification.sh ]]; then launcher="$stage/run-xllm-qualification.sh"; fi
+    bash "$launcher" "$(cat "$root/model.path")" "$pool" "$root/benchmark.lock" \
         32768 >"$arm.log" 2>&1
     run=$(realpath -- "$(cat "$root/log/active-xllm-grouped-qli-auto.txt")")
     [[ "$run" == "$root/xllm-v41-acl-trial."* ]]

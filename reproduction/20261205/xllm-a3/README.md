@@ -1272,3 +1272,9 @@ xLLM 共享 KV/auto 的另一台 910C 冷 64K 正式通过独立检查。32 条�
 在已验证的广播掩码源码上加入显式 V3 路径。候选生产端把设备计数传给消费端，消费端在同一候选池内复用稀疏元数据。CPU 调用对照核实 C1/C2、V2/V3、候选池更新、五行输出索引与填充。以单卡已验的相同供应包重建隔离运行环境，清单和启动入口复现相同。固定冷 32K/C16 四提案的模型诊断等同机掩码配对释放设备后开始。验收入口要求 16 个 rank 均有原生提交和 V4.1 图重放记录，并核对两个压缩比例和生产消费模式。[源码与排队回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/xllm-qli-v3-model-dispatch-and-queued-profile.json) [运行包生成入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/prepare_xllm_qli_v3_profile_runtime.py)
 
 使用 CANN 通信汇总复核上一组掩码配对。四份设备记录各显示 245 次 AllGather 和 430 次 AllReduce，调用数相同而时长不同。后续需要把通信活动与各 rank 的输入就绪和同步边界对应，确定可减少的等待。[CANN 汇总回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-mask-cann-collective-counts.json)
+
+### xLLM AllGather 的提交前时间
+
+用同一广播掩码采集重导出 rank 0、1 和 4 的 CANN 数据库。按通信组、原始操作标识、参与设备数和元素数配对。rank 0/4 共享四卡组的 215 次 AllGather 中，rank 4 每次都先开始，两路开始时间差的中位数为 20.456 ms，结束差为 0.018 ms。rank 4 在 rank 0 开始前的累计通信区间为 5.236 秒，其中 4.919 秒在 rank 0 关联的 `launch` 节点进入之前。该段有 3.616 秒被 ACL API 调用覆盖，观察到的主要调用包括 kernel launch、ReduceSum 及工作区查询。后续用同一统计边界核对 V3 是否缩短提交前时间。当前证据覆盖关联的 CANN 节点，没有定位具体 Python 调用点。[跨 rank 对照及原件摘要](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-cold32k-collective-launch-attribution.json) [启动节点分析](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/analyze_xllm_collective_enqueue.py)
+
+冷 32K 掩码原组首轮预热 16 条满长、零前缀命中，新增了 12 个编译文件。该轮不计入正式配对，保留原始段，并准备带预热重试的客户端。资格复测等已排队的 V3 诊断终止后执行，沿用固定输入、同一宿主和原候选开关。[预热资格与恢复](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-mask-cold32k-warmup-compile-recovery.json)
