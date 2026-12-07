@@ -1174,3 +1174,7 @@ DeepInfer 页归并在原 Ascend Triton 中将有效页的 bool 指针负载降�
 DeepInfer 用相邻八个 head 为一组后，四组 packed Prefill 设备测试输出与 LSE 均逐位一致，额外峰值各下降 20 MiB，同卡耗时分别从 10.04/9.83/30.35/39.16 ms 降至 8.56/8.51/28.64/34.03 ms。已准备同一备用 910C 的原 packed／head 分块冷 32K/C16 正式对照，采用相同模型、三层草稿配置与固定四提案。输入和编译状态须通过原资格校验，整模收益待结果。[分块设备回执](deepinfer-packed-service/fused-page-merge/packed-fused-head-tile-device.json)
 
 首轮整模对照在租约前发现独立启动目录缺少已验证的整棵 packed 源码树和近期容器占用检查。已从原计分包复制并校验上述依赖，分别物化原归并与 head 分块源码。重建入口沿用原分块权重装载与设备双锁，并已创建原归并组运行目录。两组仍须各自通过冷态预热、输出和编译状态验收。[整模对照准备入口](deepinfer-packed-service/fused-page-merge/prepare_deepinfer_merge_model_pair.py)
+
+### A3 原生 QLI 截断分数探针
+
+独立诊断对象在 mode 2、显式宽度 576 的请求中保留前 512 个原索引，尾部 64 个整数槽记录分数名次 480–543 的 FP32 位型。标准 512 模式沿用原逻辑。三组同卡实验中，诊断宽度的前 512 项与同布局标准请求完全一致。短档和长档精确平分夹具分别有 32/2048 行原生等分，原始和压缩布局的分数区间逐位相同。普通 253952 键的 2048 行分数区间也逐位相同，原始布局的 512 项摘要与实测原对象回执一致。此次提供原生分数采集通道，真实 256K 复验在独立整机运行，原计分配置继续使用原设备包。[原生分数探针回执](virtual-service/qli-token-merge/score-probe/native-score-band-device.json)

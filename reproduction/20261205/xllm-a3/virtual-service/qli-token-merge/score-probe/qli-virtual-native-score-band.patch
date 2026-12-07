@@ -1,0 +1,17 @@
+--- a/qli_virtual_pages.py
++++ b/qli_virtual_pages.py
+@@ -165,4 +165,14 @@
+                             candidates[global_row, 0].cpu().tolist(), position_end,
+                         )
++                    if (score_inputs is not None and plan.ratio == 1 and row == changed[0]
++                            and os.environ.get("SGLANG_QLI_NATIVE_SCORE_BAND") == "1"):
++                        from qli_native_score_margin import measure_native_cutoff
++                        try:
++                            audit["native_score_band"] = measure_native_cutoff(
++                                partition, state, row, score_inputs, candidates, table,
++                                reference[row], finalized[row],
++                            )
++                        except (RuntimeError, ValueError) as exc:
++                            audit["native_score_band_error"] = type(exc).__name__
+                     event["mismatch_rows"].append({
+                         "partition_row": row, "position_end": position_end,

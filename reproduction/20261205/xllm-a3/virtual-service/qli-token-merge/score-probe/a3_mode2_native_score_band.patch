@@ -1,0 +1,46 @@
+--- quant_lightning_indexer_v2_service_vector_arch22.h
++++ quant_lightning_indexer_v2_service_vector_arch22.h
+@@ -773,4 +773,24 @@
+ }
+ 
++// An isolated mode-2 diagnostic reserves the last 64 words of width 576.
++__aicore__ inline void ExtractDiagnosticScoreBand(const LocalTensor<uint32_t> &output,
++                                                  const LocalTensor<float> &scoreIndexPairs)
++{
++    constexpr int32_t INDEX_COUNT = 512;
++    constexpr int32_t FIRST_SCORE_RANK = 480;
++    constexpr int32_t SCORE_WORDS = 64;
++    AscendC::GatherMaskParams params;
++    params.repeatTimes = SCORE_WORDS * 2 * sizeof(float) / VEC_REPEAT_BYTES;
++    params.src0BlockStride = 1;
++    params.src0RepeatStride = B32_VEC_REPEAT_STRIDE;
++    params.src1RepeatStride = 0;
++    uint64_t reserved = 0;
++    const uint8_t evenWords = 1;
++    AscendC::GatherMask(output[INDEX_COUNT],
++                       scoreIndexPairs[FIRST_SCORE_RANK * 2].template ReinterpretCast<uint32_t>(),
++                       evenWords, false, static_cast<uint32_t>(0), params, reserved);
++    AscendC::PipeBarrier<PIPE_V>();
++}
++
+ template <typename QLIV2T>
+ __aicore__ inline void QLIV2Vector<QLIV2T>::ProcessVec1(const QLIV2Common::RunInfo &info)
+@@ -910,4 +930,9 @@
+                         PipeBarrier<PIPE_V>();
+                     }
++                }
++                if (constInfo_.candidateMode == CANDIDATE_MODE_CONSUMER &&
++                    constInfo_.sparseCount == 576 && !isOutputIdxOffsetValid_) {
++                    ExtractDiagnosticScoreBand(idxULocal,
++                                               globalTopkUb_[innerS1Idx * BASE_TOPK_VALUE_IDX_SIZE]);
+                 }
+                 InitSortOutBuf(globalTopkUb_[innerS1Idx * BASE_TOPK_VALUE_IDX_SIZE], BASE_TOPK_VALUE_IDX_SIZE);
+@@ -1102,4 +1127,8 @@
+         Extract(outValueUb, outIdxUb, curValueIdxUb, (BASE_TOPK / 32));
+         PipeBarrier<PIPE_V>();
++        if (constInfo_.candidateMode == CANDIDATE_MODE_CONSUMER &&
++            constInfo_.sparseCount == 576 && !isOutputIdxOffsetValid_) {
++            ExtractDiagnosticScoreBand(outIdxUb.template ReinterpretCast<uint32_t>(), curValueIdxUb);
++        }
+         InitSortOutBuf(curValueIdxUb, BASE_TOPK_VALUE_IDX_SIZE);
+         LocalTensor<int32_t> idxULocal1 = outIdxUb.template ReinterpretCast<int32_t>();

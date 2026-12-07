@@ -3,6 +3,10 @@ set -euo pipefail
 umask 077
 
 stage=$(realpath -- "$1")
+variant=${2:-fenced}
+variant_patch=${3:-a3_mode2_token_merge_vector_copy.patch}
+[[ "$variant" =~ ^[a-z][a-z0-9-]*$ && "$variant" != original ]]
+[[ "$variant_patch" =~ ^[a-zA-Z0-9_-]+\.patch$ ]]
 cd "$stage"
 sha256sum --check --quiet inputs.sha256
 exec {guard}>build.lock
@@ -16,6 +20,7 @@ image=sha256:ce42d65b2403992ad2e2b06c61f4f048babb57e455cfe307b018345e36c5e98b
 timeout --kill-after=20 1200 docker run --rm --runtime runc --network none --cpus 4 --memory 14g \
     --label task=TASK-18 --label "task18.run=${stage##*/}" \
     -e OMP_NUM_THREADS=1 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
+    -e "QLI_BUILD_VARIANT=$variant" -e "QLI_BUILD_PATCH=$variant_patch" \
     -v "$stage:/build" --entrypoint /bin/bash "$image" -c '
         set -euo pipefail
         source /usr/local/Ascend/cann-9.2.0/set_env.sh
@@ -39,9 +44,9 @@ timeout --kill-after=20 1200 docker run --rm --runtime runc --network none --cpu
             3fcfa7a0f8ace8f4197e4e295992e0c93ba167e9421bcb9cea55f42a3c8ced29 \
             "$source_dir/quant_lightning_indexer_v2_vector.h" | sha256sum --check --quiet
         patch -s -d "$source_dir" --fuzz=0 -p0 < /build/a3_mode2_mask.patch
-        for arm in original fenced; do
-            if [[ "$arm" == fenced ]]; then
-                patch -s -d "$source_dir" --fuzz=0 -p0 < /build/a3_mode2_token_merge_vector_copy.patch
+        for arm in original "$QLI_BUILD_VARIANT"; do
+            if [[ "$arm" == "$QLI_BUILD_VARIANT" ]]; then
+                patch -s -d "$source_dir" --fuzz=0 -p0 < "/build/$QLI_BUILD_PATCH"
             fi
             sha256sum "$source_dir/quant_lightning_indexer_v2_service_vector_arch22.h" >"/build/$arm.header.sha256"
             bash "$recipe/gen/$wrapper-$op-0.sh" --kernel-src="$kernel/op_kernel" \
