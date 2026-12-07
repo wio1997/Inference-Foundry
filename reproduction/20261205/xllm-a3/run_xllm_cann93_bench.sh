@@ -92,6 +92,8 @@ deadline=$((SECONDS + 120000))
 if [[ "$runtime_profile" == pr3011 ]]; then
   [[ $(cat log/data-contract.exit) == 0 && $(wc -l < log/datasets-verified.tsv) == 8 ]]
   [[ $(docker image inspect --format '{{.Architecture}}' sha256:05358d58d23f2679c71e48d93797d5d2a28d72eedc7fb4900479c89955465d76) == arm64 ]]
+  quality_probe="$root/probe_deepinfer_head32_quality.py"
+  [[ -s "$quality_probe" && -f "$quality_probe" ]]
 elif [[ -z "$local_smoke_stage" ]]; then
   for phase in "$build_phase" deepinfer-pr285-single-wv-layout-retry sglang-two-donor-formal-wv-layout-retry; do
     until [[ -s "log/$phase.exit" ]]; do
@@ -389,3 +391,12 @@ if [[ "$runtime_profile" == pr3011 ]]; then
 fi
 python3 "$root/run_xllm_aisbench.py" --engine xllm --run "$run" --model "$model" \
   --reference-tools "$root/aisbench-tools" "${campaign_args[@]}" --profiles "${profiles[@]}"
+if [[ "$runtime_profile" == pr3011 ]]; then
+  # Score the frozen performance windows before submitting retrieval probes.
+  for profile in "${profiles[@]}"; do
+    receipt="$run/fixed-answer-$profile.json"
+    docker exec -i "$name" python3 -B - pr3011 --input-tokens "$profile" \
+      --url http://127.0.0.1:18518/v1/completions <"$quality_probe" >"$receipt.next"
+    mv -- "$receipt.next" "$receipt"
+  done
+fi

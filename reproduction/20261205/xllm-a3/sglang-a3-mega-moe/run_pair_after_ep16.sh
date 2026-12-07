@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 stage=$(realpath -- "${1:?Staged SGLang pair required}")
-prior=$(realpath -- "${2:?Preceding same-node comparison required}")
+prior=${2:?Preceding comparison or - required}
 pool=$(realpath -- "${3:?Shared device lock directory required}")
 legacy=$(realpath -- "${4:?Legacy device lock directory required}")
 recipe=$(realpath -- "${5:?SGLang benchmark recipe required}")
@@ -54,10 +54,13 @@ PY
 mv ep16-probe.jsonl.next ep16-probe.jsonl
 sha256sum ep16-probe.jsonl >ep16-probe.sha256
 
-printf 'waiting-preceding-pair\n' >queue.phase
-exec {prior_fd}<"$prior/pair.lock"
-flock -s -w 64800 "$prior_fd"
-test -s "$prior/pair.exit"
-exec {prior_fd}<&-
-printf 'starting-pair\n' >queue.phase
+if [[ "$prior" != "-" ]]; then
+    prior=$(realpath -- "$prior")
+    printf 'waiting-preceding-pair\n' >queue.phase
+    exec {prior_fd}<"$prior/pair.lock"
+    flock -s -w 64800 "$prior_fd"
+    test -s "$prior/pair.exit"
+    exec {prior_fd}<&-
+fi
+printf 'acquiring-full-node\n' >queue.phase
 exec bash run_pair.sh "$stage" "$pool" "$legacy" "$recipe"
