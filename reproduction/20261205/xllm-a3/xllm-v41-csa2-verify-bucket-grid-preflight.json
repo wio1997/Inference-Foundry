@@ -1,0 +1,20 @@
+{
+  "scope": "Actual production source and a single-card diagnostic, no change to service or score",
+  "image_config": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "measured_dsa_runner_sha256": "115e07321a22edfb8ac2e25d1e23bf20b447f3097f8c1c2cde33bf146e187028",
+  "measured_csa2_attention_sha256": "1dca0dc37ab7c2a215e828367cc369fa41dd8bedd82db75191e6108f946fbf3b",
+  "observed_capacity_granularity_tokens": 2048,
+  "observed_target_verify_graph_rows": [5, 10, 20],
+  "authoritative_capacity": "The DSA request layout builds page_capacity from global max KV plus verify lookahead. The static metadata passes logical page count times page size to CSA2 and checks live KV lengths against it. The capacity_tokens=0 field from the alternate decode metadata is not the bound used by this path.",
+  "logical_page_tokens": 128,
+  "derived_typical_compressed_capacity_by_input": {
+    "32768": {"C1": 34816, "C2": 17408},
+    "65536": {"C1": 67584, "C2": 33792},
+    "131072": {"C1": 133120, "C2": 66560},
+    "262144": {"C1": 264192, "C2": 132096}
+  },
+  "grid": {"query_width": 5, "request_slots": 4, "active_requests": [1, 4],
+           "ratio_capacity_pairs": [[1, 34816], [1, 67584], [2, 17408], [2, 33792], [2, 66560]]},
+  "diagnostic_control": "Force only the real paging condition in a private test source, compare native ACL replay events on the same saved inputs, then update page tables between replays. Keep the rollout gate unchanged until data are available.",
+  "first_spawn": "CPU import passed. The alternate device failed the exact-one-device gate before any operation. A replay on the physical card used by the prior successful 34816 test is pending under existing shared locks."
+}

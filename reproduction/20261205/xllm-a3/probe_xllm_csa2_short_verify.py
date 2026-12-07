@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare dense and selected-key replay for four 32K DSpark verify requests."""
+"""Compare dense and selected-key replay for four DSpark verify request slots."""
 
 import argparse
 import json
@@ -12,14 +12,14 @@ import torch
 from probe_xllm_csa2_paged_decode import load_attention
 
 
-def make_inputs(active_requests, backend):
+def make_inputs(active_requests, backend, capacity, ratio):
     generator = torch.Generator().manual_seed(30541989)
     device = "npu:0"
     width, heads, window, page_size = 512, 16, 128, 128
     rows = [5] * 4
-    capacity = 34816
     page_count = capacity // page_size
-    lengths = [32773 + 16 * slot if slot < active_requests else 0 for slot in range(len(rows))]
+    prompt_length = capacity * ratio - 2048
+    lengths = [prompt_length + 5 + 16 * slot if slot < active_requests else 0 for slot in range(len(rows))]
 
     def matrix(shape):
         return (torch.randn(shape, generator=generator) * 0.4).bfloat16().to(device)
@@ -33,14 +33,14 @@ def make_inputs(active_requests, backend):
     swa_table = torch.arange(len(rows), device=device, dtype=torch.int32)[:, None]
     context = torch.tensor(lengths, device=device, dtype=torch.int64)
     indices = torch.stack([
-        torch.randint(0, max(1, length - 5), (5, 512), generator=generator) + window + 5
+        torch.randint(0, max(1, (length - 5) // ratio), (5, 512), generator=generator) + window + 5
         if length else torch.full((5, 512), -1)
         for length in lengths
     ]).to(device)
     indices[:active_requests, :, :4] = torch.tensor([0, 2, -1, -1], device=device)
     sinks = (torch.randn(heads, generator=generator) * 0.3).to(device)
     layer = SimpleNamespace(
-        mode=SimpleNamespace(compress_ratio=1), layer_id=0, attn_sink_loaded=True, attn_sink=sinks,
+        mode=SimpleNamespace(compress_ratio=ratio), layer_id=0, attn_sink_loaded=True, attn_sink=sinks,
     )
     state = SimpleNamespace(
         sliding_window=window,
@@ -87,8 +87,8 @@ def difference(left, right, active_requests):
     return maximum
 
 
-def run_case(active_requests, dense, paged):
-    args, page_tables = make_inputs(active_requests, dense)
+def run_case(active_requests, dense, paged, capacity, ratio):
+    args, page_tables = make_inputs(active_requests, dense, capacity, ratio)
     calls = 0
     paged_decode = paged["_csa2_paged_decode"]
 
@@ -118,7 +118,7 @@ def run_case(active_requests, dense, paged):
         paged["_csa2_paged_decode"] = paged_decode
     return {
         "shape": {"request_slots": 4, "active_requests": active_requests, "query_rows_per_request": 5,
-                  "compressed_capacity": 34816, "compression_ratio": 1},
+                  "compressed_capacity": capacity, "compression_ratio": ratio},
         "eager_max_abs_bf16": delta,
         "replay_max_abs_bf16": deltas,
         "dense_graph_replay": timings[0],
@@ -131,6 +131,8 @@ def main():
     parser.add_argument("base", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--npu", action="store_true")
+    parser.add_argument("--bucket-grid", action="store_true",
+                        help="Measure the service's uncovered 32K/64K/128K graph buckets")
     args = parser.parse_args()
     dense, paged = (load_attention(path, True) for path in (args.base, args.candidate))
     for environment in (dense, paged):
@@ -144,8 +146,12 @@ def main():
     assert torch.npu.device_count() == 1
     torch.npu.set_device(0)
     torch.set_num_threads(1)
-    for active in (4, 1):
-        print(json.dumps(run_case(active, dense, paged)), flush=True)
+    shapes = ((1, 34816),)
+    if args.bucket_grid:
+        shapes += ((1, 67584), (2, 17408), (2, 33792), (2, 66560))
+    for ratio, capacity in shapes:
+        for active in (4, 1):
+            print(json.dumps(run_case(active, dense, paged, capacity, ratio)), flush=True)
 
 
 if __name__ == "__main__":
