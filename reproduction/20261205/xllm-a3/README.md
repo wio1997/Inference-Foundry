@@ -1070,3 +1070,5 @@ CANN 9.3 的修正夹具已在 910C 物理/逻辑 0 通过。分组 QLI 的 C1/C
 SGLang 256K/C16 虚拟页诊断已在 910C 启动，rank 4 的 C1 分区首次 2048 行调用在本地因果边界 256000 得到与原路径不同的最终 Top-K，未发生页准备复用。保护逻辑退出，客户端收到 HTTP 500，无可计分结果。新诊断记录至多四个失配行的页索引和候选块回映射一致性、因果可见性和 Top-K 差异计数，保留原有逐值保护。CPU 三组计数夹具通过，真实输入回放已沿双锁启动。[实际失败回执](virtual-service/sglang-256k-virtual-qli-device-mismatch.json)
 
 xLLM CANN 9.3 同一原生 Sparse MLA 设备包在 C1、C2 的 [1,1] 均通过原限定误差。对相同的 [3,5] 输入，C1 有 5 个元素、C2 有 221 个元素超差。显式移除因果边界外的压缩索引后两组超差计数相同。逐 query 调用分别出现 85 和 18 个元素超差。这个对照揭示误差受调用形状影响，尚无法判定具体算子环节。保持现有整模注意力路径，原生候选未进入计分。[设备差分原件](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-prefill-mla/native-prefill-mla-device-diagnostic.jsonl)
+
+同一 256K 诊断回放再次退出。rank 7 的 2048 行 C1 调用只有一行不同。该行位置与计划的因果边界一致，比较的物理页和候选块回映射无差异。两路各有 512 个合法索引，相互各多出一个。两次失配均发生在复用前，保留固定的原生 QLI 路径。算分精度和同分位置的选取待区分。[复跑原件索引](virtual-service/sglang-256k-virtual-qli-device-mismatch.json)

@@ -4,7 +4,14 @@
   "concurrency": 16,
   "ready": true,
   "image_config": "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
-  "first_mismatch": {"rank": 4, "ratio": 1, "rows": 2048, "causal_end": 256000, "reused": false, "finalized_equal": false},
+  "first_mismatch": {
+    "rank": 4,
+    "ratio": 1,
+    "rows": 2048,
+    "causal_end": 256000,
+    "reused": false,
+    "finalized_equal": false
+  },
   "candidate_overlay_sha256": "3632072fb17e574096cad73f01c915da4b92c0a459f23a5752152475ad663c51",
   "mismatch_event_sha256": "7fdbf197031cc9202984150a4a8be9a1ab82be241d804b54188e4cb661216546",
   "terminal_server_log_sha256": "a15cdd5e3b8ba765cc309eb59929c3468b13db51c3a63374dac338e1dec40095",
@@ -13,8 +20,44 @@
   "controller_exit": 1,
   "formal_performance_available": false,
   "replay": {
-    "state": "queued under the original shared leases after the xLLM one-device diagnostic",
+    "state": "completed with the same exact-equality guard",
     "changed_observation": "Capture four failing rows at most and audit physical pages, candidate block remap, visibility and finalized set cardinalities. The exact-equality protection is retained.",
-    "cpu_analyzer_fixtures": ["matching layout", "selection and visibility divergence", "wrong physical page and candidate remap"]
-  }
+    "cpu_analyzer_fixtures": [
+      "matching layout",
+      "selection and visibility divergence",
+      "wrong physical page and candidate remap"
+    ],
+    "controller_exit": 1,
+    "client_exit": "HTTP 500",
+    "overlay_sha256": "6fad9fd13b7802f1887bc514e42f329374ca37f8b542d08a4458ffd5d82d27b4",
+    "terminal_server_log_sha256": "f747ea3bf0d2a96a79299b2b8ec740a09331c0a409d38dcc35a3a6f53ad3cf21",
+    "mismatch_event_sha256": "a9d6e2a21c92fe51dbe670db8f821bffe0228e3762b94ae91209d3d0465ba463",
+    "observed": {
+      "rank": 7,
+      "ratio": 1,
+      "rows": 2048,
+      "causal_end": 253952,
+      "global_end": 253952,
+      "reused": false,
+      "finalized_equal": false,
+      "changed_rows": 1,
+      "mismatch_rows": [
+        {
+          "partition_row": 24,
+          "position_end": 251929,
+          "planned_end": 251929,
+          "used_keys": 63516,
+          "physical_page_mismatches": 0,
+          "candidate_remap_mismatches": 0,
+          "baseline_valid_count": 512,
+          "virtual_valid_count": 512,
+          "missing_from_virtual": 1,
+          "extra_in_virtual": 1,
+          "baseline_outside_original_candidates": 0,
+          "virtual_outside_original_candidates": 0
+        }
+      ]
+    }
+  },
+  "decision": "Retain the pinned original QLI path for scoring. The replay obtained no passing serving comparison. Score precision and equal-score selection remain unresolved."
 }
