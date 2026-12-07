@@ -1338,3 +1338,9 @@ SGLang 冷 256K Engram 对照在原节点整机等待退出 73，两臂均未启
 按实际 `DeepseekV4MoE` 源码接入可开关的 eager Prefill 派发。路由函数、共享专家和 attention TP 输出顺序沿用原实现，候选按全局 DP 计数确定参与条件和分块，并保留原图和纯 Decode 路径。固定镜像的 CPU 预检覆盖原路由、各 rank 一致性和 64 个容量对照。QLI V3 与融合 MoE 的 45 个共有文件逐字节一致，在原运行包中给 MoE 补入 7 个设备文件并合并设备索引，宿主库保持相同。在独立 910C 的 ND 图与计数验证通过后，已排队的同机冷 32K/C16 诊断将核对 16 个 rank 的真实 Prefill 调用。[模型接入回执](xllm-w8a8-fused-ep/xllm-w8a8-fused-ep-prefill-model-preflight.json) [模型诊断入口](xllm-w8a8-fused-ep/run_xllm_fused_ep_prefill_model.sh)
 
 在同一融合供应包上增加可独立切换的 DSA Decode 图路径。每个请求图的设备掩码在采集前分配，按真实 DP 行数原位刷新。CPU 用实际重放准备函数验证了 20→5→0→15→20 行、有效位置 0 和缺失扁平 slot 的情形，TP 切分后只有有效行进入派发。候选按设备掩码决定有效行，图桶容量保持固定。整模诊断等待 Prefill 候选真实通过后验证 16 个 rank 的图内调用。[Decode 接入回执](xllm-w8a8-fused-ep/xllm-w8a8-fused-ep-decode-model-preflight.json) [诊断入口](xllm-w8a8-fused-ep/run_xllm_fused_ep_decode_model.sh)
+
+### xLLM 冷 32K 掩码正式配对与官方模型草案
+
+同机冷 32K/C16 的两臂都在重复预热后通过稳态，正式共 64 条均满长且零前缀命中。独立 SQLite 复算广播掩码由 8.7534 提升至 10.3429 token/s，平均 TTFT 311.725→259.478 秒、平均 TPOT 1460.9→1272.6 ms。运行清单只变一份 attention 源，16 rank 启动参数一致。最长有活跃流但无新 SSE 帧的间隔 162.04→102.02 秒；混跑少 549.66 秒，纯流式多 32.84 秒。按相同输入配对，完整渲染文本有 1/32 相同，固定答案质量仍待核对。[同机原始证据](xllm-cold32-verified-mask-pair.json)
+
+官方 #2960 已并入主线，当前已构建 QLI 的尾块修复源与官方修订逐字节一致。Quay 最新 A3 标签仍指向本轮固定镜像。上游草案 #3011 的 W8A8 目标使用 CANN MegaMoE，草稿使用 DispatchFFNCombine。作者报告的热前缀 C32 W8A8 平均 TPOT 为 xLLM 12.44、vLLM-Ascend v0.34.0rc1 12.36 ms/token。该组使用不同主机和五提案。已固定草案 SHA，核对 12 个子模块 pin 与当前镜像源码相同，完成 SDK-free wheel 构建，真实 A3 原生构建和本项目冷态口径仍待验证。[本地预检](xllm-upstream-pr3011-preflight.json) · [官方草案](https://github.com/xLLM-AI/xllm/pull/3011) · [官方算子打包](https://github.com/xLLM-AI/xllm/pull/2960)
