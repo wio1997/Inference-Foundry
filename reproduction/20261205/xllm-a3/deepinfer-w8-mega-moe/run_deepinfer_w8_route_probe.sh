@@ -8,6 +8,8 @@ pool=$(realpath -- "$3")
 legacy=$(realpath -- "$4")
 preceding=$(realpath -- "$5")
 world=${6:-4}
+dispatch=${7:-uniform}
+[[ "$dispatch" == uniform || ( "$dispatch" == mixed && "$world" == 16 ) ]]
 case "$world" in
     4) devices=0,1,2,3; cpu_slots=8; memory=32g ;;
     16) devices=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15; cpu_slots=24; memory=96g ;;
@@ -70,7 +72,8 @@ until (
     timeout --kill-after=30 420 docker run --rm --name "$name" --runtime ascend --network host \
         --security-opt seccomp=unconfined --ulimit core=0:0 --ulimit memlock=-1 --cap-add IPC_LOCK \
         --cpus "$cpu_slots" --memory "$memory" --label task=TASK-18 --label "task18.run=$name" \
-        -e "ASCEND_VISIBLE_DEVICES=$devices" -e "TASK18_W8_WORLD=$world" -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
+        -e "ASCEND_VISIBLE_DEVICES=$devices" -e "TASK18_W8_WORLD=$world" -e "TASK18_W8_DISPATCH=$dispatch" \
+        -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
         -e HCCL_IF_BASE_PORT=62100 -e HCCL_CONNECT_TIMEOUT=120 -e HCCL_EXEC_TIMEOUT=120 \
         -e HCCL_BUFFSIZE=512 -e HCCL_DETERMINISTIC=true -e VLLM_BATCH_INVARIANT=0 \
         -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e PYTHONDONTWRITEBYTECODE=1 \

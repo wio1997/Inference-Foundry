@@ -25,26 +25,35 @@ def checkpoint_banks(rank, device, prepare, quant_type):
     return prepare(up, down, up_scale, down_scale, quant_type, params_dtype=torch.bfloat16)
 
 
-def shared_expert_counts(world, rank, rows):
+def routed_inputs(rank, rows, world, mixed):
+    if mixed and rank // 4 == 3:
+        ids, active = route(rank, 1, world, LOCAL_EXPERTS)
+        return ids, torch.zeros_like(active)
+    local_rows = 5 if mixed and rank // 4 == 1 else rows
+    return route(rank, local_rows, world, LOCAL_EXPERTS)
+
+
+def shared_expert_counts(world, rank, rows, mixed):
     counts = Counter()
     for sender in range(world):
-        ids, active = route(sender, rows, world, LOCAL_EXPERTS)
+        ids, active = routed_inputs(sender, rows, world, mixed)
         counts.update(ids[active].flatten().tolist())
     return [counts[e] for e in range(rank * LOCAL_EXPERTS, (rank + 1) * LOCAL_EXPERTS)]
 
 
-def compare(reference, native, rank, world, device, rows):
-    ids_cpu, active_cpu = route(rank, rows, world, LOCAL_EXPERTS)
+def compare(reference, native, rank, world, device, rows, *, mixed=False):
+    ids_cpu, active_cpu = routed_inputs(rank, rows, world, mixed)
+    local_rows = len(ids_cpu)
     ids = ids_cpu.to(device)
     active = active_cpu.to(device)
     weights = (torch.arange(1, TOP_K + 1, dtype=torch.float32) / 21).to(device)
     probs = (weights[None] * active[:, None]).contiguous()
-    x = torch.zeros((rows, HIDDEN), dtype=torch.bfloat16, device=device)
-    expected_counts = shared_expert_counts(world, rank, rows)
+    x = torch.zeros((local_rows, HIDDEN), dtype=torch.bfloat16, device=device)
+    expected_counts = shared_expert_counts(world, rank, rows, mixed)
 
     def set_inputs(offset):
         values = torch.tensor((0.25, 1, 2, 8, 16))
-        selected = values[(torch.arange(rows) + rank + offset) % len(values)]
+        selected = values[(torch.arange(local_rows) + rank + offset) % len(values)]
         x[:, 0].copy_(selected.to(device=device, dtype=torch.bfloat16))
         gate = (selected[:, None] * (ids_cpu % 4 + 2) * 0.25).clamp(max=10.0)
         up = selected.clamp(max=10.0)
@@ -103,7 +112,8 @@ def compare(reference, native, rank, world, device, rows):
         end.record()
         end.synchronize()
         timings[index].append(start.elapsed_time(end) / 16)
-    return {"rank": rank, "rows": rows, "active": int(active_cpu.sum()), "received": sum(expected_counts),
+    return {"rank": rank, "rows": rows, "local_rows": local_rows, "mixed_dispatch": mixed,
+            "active": int(active_cpu.sum()), "received": sum(expected_counts),
             "eager_max_abs": eager, "graph_max_abs": replay, "matched_expert_counts": True,
             "reference_graph_samples_ms": timings[0], "native_graph_samples_ms": timings[1],
             "reference_graph_median_ms": median(timings[0]), "native_graph_median_ms": median(timings[1])}
@@ -132,6 +142,9 @@ def main():
     dist.init_process_group("hccl", timeout=timedelta(seconds=120))
     world = dist.get_world_size()
     assert world in (4, 16) and world == int(os.environ["TASK18_W8_WORLD"])
+    mixed = os.environ.get("TASK18_W8_DISPATCH") == "mixed"
+    if mixed and world != 16:
+        raise ValueError("The mixed-shape fixture models four DP groups of four ranks")
     ranks = list(range(world))
     mc2 = dist.new_group(ranks)
     fused_ep = dist.new_group(ranks)
@@ -171,13 +184,22 @@ def main():
 
     def native(hidden, ids, probs, active):
         selected = torch.where(active[:, None], ids, 0)
-        return mega_moe(hidden, selected, probs, bank1, bank2, context,
-                        l1_weights_sf=scale1, l2_weights_sf=scale2, x_active_mask=active.to(torch.int8),
-                        activation_clamp=10.0)
+        rows = len(hidden)
+        if mixed and rows < 20:
+            def dispatch_shape(value):
+                padded = value.new_zeros((20, *value.shape[1:]))
+                padded[:rows].copy_(value)
+                return padded
+
+            hidden, selected, probs, active = map(dispatch_shape, (hidden, selected, probs, active))
+        output, counts = mega_moe(hidden, selected, probs, bank1, bank2, context,
+                                 l1_weights_sf=scale1, l2_weights_sf=scale2,
+                                 x_active_mask=active.to(torch.int8), activation_clamp=10.0)
+        return output[:rows], counts
 
     try:
-        for rows in (5, 20):
-            result = compare(reference, native, rank, world, device, rows)
+        for rows in ((20,) if mixed else (5, 20)):
+            result = compare(reference, native, rank, world, device, rows, mixed=mixed)
             result.update(ep=world, dp=4, cp=cp_size)
             print(json.dumps(result), flush=True)
         dist.barrier()
