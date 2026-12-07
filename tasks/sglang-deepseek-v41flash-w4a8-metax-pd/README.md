@@ -7,7 +7,7 @@
 | 字段 | 填写内容 |
 | --- | --- |
 | 文档名称与编号 | DeepSeek-V4.1-Flash 2P1D 参数基线选型，TASK-17-02 |
-| 版本与状态 | 0.19，2026-12-07，完成五档并发初筛，Top-K 对照待模型复验 |
+| 版本与状态 | 0.20，2026-12-07，十档 Prefill 重复回执一致，长生成仍在定位 |
 | 项目、作者与审核 | Inference Foundry，Codex，已复核，适用范围为部署准备 |
 | 适用对象 | 3 台 8 卡 MetaX C550，指定 W4A8 快照，沐曦版 SGLang 2P1D |
 | 读者与准备知识 | 能操作 SGLang、Docker、Linux 和 RDMA 的部署及性能工程师 |
@@ -38,6 +38,7 @@
 | 0.17，2026-12-07 | 5、7、8 | 记录统一 MCCL 后的短输入修复和重复长输入反例 | Codex，证据与结构自查 |
 | 0.18，2026-12-07 | 5、7、8 | 记录 C4、C8、C4 对照及首 token 数值差异的输入长度探针 | Codex，证据与结构自查 |
 | 0.19，2026-12-07 | 5、7、8 | 记录 round_robin 五档筛选及单卡 Top-K 可重复性 | Codex，证据与结构自查 |
+| 0.20，2026-12-07 | 5、7、8 | 记录真实模型 Prefill 对照及 80K 的 Decode 回执差异 | Codex，证据与结构自查 |
 
 ## 1 概述
 
@@ -45,7 +46,7 @@
 
 | 字段 | 填写内容 |
 | --- | --- |
-| 名称、编号、版本 | C550 2P1D，TASK-17-02，0.19 |
+| 名称、编号、版本 | C550 2P1D，TASK-17-02，0.20 |
 | 业务问题与决策范围 | 在同一三机配置上获得调参基线，再提高框架端到端输出吞吐 |
 | 参与角色与时间 | 任务发起人定义目标，执行者负责布局、验证和归档 |
 
@@ -150,6 +151,10 @@
 
 在同一镜像的单卡 C550 上，固定 INT8 查询、键、权重和有效列范围，在 512、513、1024、1025、32768 五种宽度各重复八次。有效索引分数在各宽度逐比特一致。原生 ragged Top-K 在 513 个候选时已出现顺序差异，唯一分数用例的入选集合保持稳定。构造截断点并列分数时，多个合法入选集合可交替出现。对照实现将截断点并列项按位置打破并排序，所有单卡样例的选择及顺序均保持一致。已进入第 3 台 Prefill 的模型对照阶段，单卡结果用于定位差异，不提供服务吞吐结论。[核函数原件摘要](index-ops-probe.json) [单卡探针](probe_index_ops.py) [固定排列对照](canonical_ragged_topk.py)
 
+只替换第 3 台 Prefill 的 ragged Top-K 诊断实现，保持其镜像、启动参数、MCCL 配置和跨机传输方式。第 2 台保留原生路径。使用分长度探针的相同输入哈希和 Decode rank 0，再发 40 条两-token 请求。第 3 台十档的两次 Prefill 首 token 及其前五项 logprobs 均一致。第 2 台十档中九档的 Prefill logprobs 仍有差异，32K 仍选出不同首 token。第 3 台十档中九档的两-token 输出序列一致，80K 的第二 token 回执不同。该对照支持 ragged Top-K 导致此前可观测的 Prefill 首 token 差异。[真实 2P1D 配对回执](prefill-topk-intervention.json)
+
+80K／600 完整输出复测固定同一输入，按 Prefill 与 Decode rank 0、1 两两组合，各重复两次。八条均输出 600 token。第 3 台的两组复测均保留相同首 token 与 Prefill logprobs，后续生成分别在第 5、2 个 token 首次分歧。尚需用更多证据区分 KV 内容与 Decode 路径。此处的请求带逐 token logprob 诊断，且逐条执行，暂不用于吞吐计分。[80K／600 固定路径回执](prefill-topk-intervention.json)
+
 ## 6 成本与实施安排
 
 表 02-6 投入与工作安排
@@ -163,7 +168,7 @@
 
 ## 7 选型结论
 
-现有成绩保留为初始部署及参数筛选记录。后续沿用两台 Prefill 一致的 MCCL 配置，分别复验 C8、C12 优势输入档。最佳参数基准冻结前，继续验证长输入生成的可重复性。
+现有成绩保留为初始部署及参数筛选记录。第 3 台的 Prefill 首 token 已在十档对照中恢复一致，80K 后续生成仍有差异。最佳参数基准冻结前，继续验证完整生成的可重复性，再复验 C8、C12 的优势输入档。
 
 首轮采用两台 Prefill 节点和一台 Decode 节点，每台八卡。三台已加载相同镜像。8 卡 Decode 因现场显存限制采用 0.86 静态显存比例、32 并发请求上限和 CUDA Graph 批量上限 4。TCP 的两个真实 P/D 路径已用原生 token ID 短请求验证。80K 和 256K 均在 Prefill 发生 GPU 页错误。独立的裸 verbs 测试中，GPU 虚拟地址和 DMA-BUF 均通过注册，但 65536 字节写入都返回本地保护错误。同机对照进一步复现了故障。默认 MCCL P2P/IPC 的八卡 BF16 AllGather 报 AMD-Vi 页错误，设置 `MCCL_P2P_DISABLE=1` 后，2、32、96 MiB 每 rank 的数据校验均通过。单 Prefill 在该配置下完成 32K、64K、80K、128K、256K 各一条计时请求，实际均生成 600 token。这组数据用于长序列诊断。完整三机参数基准待测。另一台 Prefill 经一次性启动确认 IOMMU passthrough 和 8 张 GPU 均可用。 该节点使用相同镜像和默认 MCCL P2P/IPC 复跑原失败的八卡 BF16 AllGather，2、32、96 MiB 每 rank 的数据校验全部通过，采集窗口未见 AMD-Vi 页错误。真实长请求的初始 2P1D 矩阵已通过。跨机仍采用 Mooncake TCP，两个 Prefill 的集合通信条件按各自实测配置记录。测量依次保留厂商配置成绩、最佳参数成绩、框架与算子优化成绩。框架与算子收益使用冻结的最佳参数成绩作对照。
 
@@ -178,7 +183,7 @@
 | Engram 主机表 | 容器实际锁页权限、映射和查表耗时关系到长上下文可用性 | 先实测 per_rank，再依据容量和耗时对照 shared | 记录实际注册、显存、CPU 用量及完成状态 |
 | 专家量化内核 | 配置标签不足以推定加载了正确的 INT8×INT4 路径 | 核对镜像的实际量化方法和 runner；DeepGEMM 与 DeepEP low_latency 联合对照 | 保存首次请求、执行路径和该轮真实吞吐 |
 | RDMA 数据通路 | 宿主可注册显存，镜像内设备缓冲区实传能力仍待验证 | 核对镜像采用的传输组件及网卡绑定 | P1、P2 均向 D 交付 KV |
-| Prefill 输出一致性 | 统一 MCCL 后两条短输入跨节点一致，同路长输入仍有数值差异。单卡复现原生 Top-K 顺序与并列项差异 | 对照固定排列的第 3 台 Prefill 和原始第 2 台 Prefill | 同一固定贪心题集的 token ID 和结束状态通过比较 |
+| 输出一致性 | 稳定 Top-K 的第 3 台十档 Prefill 首 token 及其前五项 logprobs 一致，80K 第二 token 仍有差异 | 在固定路由与 Decode rank 下复测完整生成，区分 KV 内容和 Decode 路径 | 同一固定贪心题集的 token ID 和结束状态通过比较 |
 | 50% 统计口径 | 用户目标未指定具体统计方法 | 暂用四档同权的相对输出吞吐，同时披露逐档结果 | 使用同版本、同请求和同运行边界对照 |
 
 [权重与配置](https://www.modelscope.cn/models/metax-tech/DeepSeek-V4.1-Flash-1017-W4A8) · [沐曦 MIM 目录](https://developer.metax-tech.com/llm-inference/mim/models) · [厂商对精确模型的镜像说明](https://developer.metax-tech.com/forum/t/deepseek-v41-flash-w4a8-zai-c550-shang-de-bu-shu-jing-xiang-shi-fou-yi-jing-ke-yi-ti-gong/915/)
