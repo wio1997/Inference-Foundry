@@ -1166,3 +1166,9 @@ xLLM 共享 KV 的 cold 32K 预热期间，全部输入计数达到 524299 后�
 同卡测试中，三组普通合成输入的原生与虚拟布局 Top-K 全部逐值相同。两套 QLI 对象在同一布局各重复三次，输出摘要均一致。采用新回写的 256K 几何模拟，原始布局 24.81→30.26 ms，压缩布局 9.10→13.11 ms。保留原内核。精确平分时，在 253952/262144 键的两组 2048 行中，压缩页仅 2/0 行与原始索引集一致。只拆查询组或只将物理页视图切成 16 项且保留原逻辑位置，均 2048/2048 行一致。原模型差异的参考分数采集在独立备用 910C 上接续。[两臂和归因夹具](virtual-service/qli-token-merge/qli-token-merge-device-ties-and-layout.json)
 
 DeepInfer 页归并在原 Ascend Triton 中将有效页的 bool 指针负载降成了 i8。显式比较后得到掩码，四组固定设备对照输出逐值一致、LSE 位级一致，严格同步保护通过。2048 行规则输入中额外峰值减少 20 MiB，耗时 30.50→283.31 ms，保留当前 packed 归并。另一个按同一查询的相邻 head 分块的候选已排入设备验证。[布尔修复和设备对照](deepinfer-packed-service/fused-page-merge/packed-fused-page-merge-boolean-device.json)
+
+### 真实 256K QLI 截断边界与 DeepInfer head 分块
+
+冻结冷 256K、C16 诊断中，rank 12 的 C1 第 141 行在缓存复用时交换一个索引，两臂均有 512 项，页表、候选块回映射和可见性核对通过。换入换出的参考分数差约 1.50×10⁻¹¹，即 0.26 个 FP32 ULP，一次 FP32 舍入均为 `0x3a03d341`。参考使用 FP16 中间操作数与宽累加，并记录了半精度次正规数。设备原始分数未返回，实际原生累加与次正规数处理未确认。服务保留逐值保护并退出，原 QLI 继续计分。[真实错位行回执](virtual-service/qli-token-merge/sglang-real-256k-cutoff-margin.json)
+
+DeepInfer 用相邻八个 head 为一组后，四组 packed Prefill 设备测试输出与 LSE 均逐位一致，额外峰值各下降 20 MiB，同卡耗时分别从 10.04/9.83/30.35/39.16 ms 降至 8.56/8.51/28.64/34.03 ms。已准备同一备用 910C 的原 packed／head 分块冷 32K/C16 正式对照，采用相同模型、三层草稿配置与固定四提案。输入和编译状态须通过原资格校验，整模收益待结果。[分块设备回执](deepinfer-packed-service/fused-page-merge/packed-fused-head-tile-device.json)

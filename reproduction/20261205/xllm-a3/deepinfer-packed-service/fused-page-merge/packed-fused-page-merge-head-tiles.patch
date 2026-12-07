@@ -1,0 +1,51 @@
+--- a/attention_prefill_packed.py
++++ b/attention_prefill_packed.py
+@@ -20,20 +20,22 @@
+     @triton.jit
+     def _merge_packed_pages(output, probability, has_keys, result,
+-                            rows: tl.constexpr, pages: tl.constexpr, heads: tl.constexpr,
+-                            dim: tl.constexpr, tile: tl.constexpr):
+-        offsets = tl.program_id(0) * tile + tl.arange(0, tile)
+-        mask = offsets < rows * heads * dim
+-        row = offsets // (heads * dim)
+-        head = offsets // dim % heads
+-        within_row = offsets % (heads * dim)
+-        merged = tl.full((tile,), 0, dtype=tl.float32)
++                            pages: tl.constexpr, heads: tl.constexpr,
++                            dim: tl.constexpr, head_tile: tl.constexpr):
++        row = tl.program_id(0)
++        first_head = tl.program_id(1) * head_tile
++        head = first_head + tl.arange(0, head_tile)
++        column = tl.arange(0, dim)
++        visible_heads = head < heads
++        within_row = head[:, None] * dim + column[None, :]
++        merged = tl.full((head_tile, dim), 0, dtype=tl.float32)
+         for page in tl.static_range(0, pages):
+             packed_row = row * pages + page
+-            page_active = tl.load(has_keys + packed_row, mask, other=0) != 0
+-            valid = mask & page_active
+-            weight = tl.load(probability + packed_row * heads + head, valid, other=0)
+-            value = tl.load(output + packed_row * heads * dim + within_row, valid, other=0)
+-            merged += weight * value.to(tl.float32)
+-        tl.store(result + offsets, merged, mask)
++            active = tl.load(has_keys + packed_row) != 0
++            if active:
++                weight = tl.load(probability + packed_row * heads + head, visible_heads, other=0)
++                values = tl.load(output + packed_row * heads * dim + within_row,
++                                 visible_heads[:, None], other=0)
++                merged += weight[:, None] * values.to(tl.float32)
++        tl.store(result + row * heads * dim + within_row, merged, visible_heads[:, None])
+ 
+ 
+@@ -95,8 +97,8 @@
+         probability = torch.exp(stats - total[:, None, :])
+         if _FUSED_PAGE_MERGE and output.is_contiguous() and result.is_contiguous():
+-            tile = 2048
+-            _merge_packed_pages[(triton.cdiv(active * heads * dim, tile),)](
++            head_tile = 8
++            _merge_packed_pages[(active, triton.cdiv(heads, head_tile))](
+                 output, probability.contiguous(), has_keys.contiguous(), result[start:end],
+-                active, pages_per_row, heads, dim, tile,
++                pages_per_row, heads, dim, head_tile,
+             )
+         else:
