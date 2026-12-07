@@ -1,0 +1,64 @@
+{
+  "source": {
+    "title": "DeepSeek-V4.1-Flash部署文档",
+    "section": "III.1.a SGLang release C500/C600 W4A8",
+    "pages": [
+      6,
+      12
+    ],
+    "pdf_sha256": "73bd055ff29f47b67d56156d855ed50162dc58a60ce12d977662d4928b0d946a"
+  },
+  "target_oci_digest": "sha256:ae0532f1bb949188fcf79dab771e9798382a098114cb997de91413f52e492e35",
+  "layout": {
+    "prefill": {
+      "replicas": 2,
+      "TP": 8,
+      "CP": 8,
+      "EP": 1,
+      "DP": 1,
+      "mem_fraction_static": 0.8,
+      "max_running_requests": 32
+    },
+    "decode": {
+      "replicas": 1,
+      "TP": 8,
+      "EP": 8,
+      "DP": 8,
+      "mem_fraction_static": 0.65,
+      "max_running_requests": 128,
+      "cuda_graph_max_bs_decode": 128
+    }
+  },
+  "common": {
+    "kv_cache_dtype": "int8",
+    "chunked_prefill_size": 32768,
+    "speculative_algorithm": "DSPARK",
+    "engram_host_table": "per_rank",
+    "kv_transport": "Mooncake",
+    "physical_network": "RoCE",
+    "overlap_schedule": false,
+    "prefix_cache": false,
+    "prefill_graph_backend": "disabled",
+    "router_policy": "cache_aware"
+  },
+  "site_adaptation": {
+    "vendor_decode_rank_count": 16,
+    "available_decode_rank_count": 8,
+    "native_cu_bridge_loader": "Inside the image, prepend /opt/maca/tools/cu-bridge/lib to LD_LIBRARY_PATH after Conda activation.",
+    "network": "Use verified site-specific interface names and separate KV transport and expert-communication devices."
+  },
+  "verified": {
+    "same_image_on_nodes": 3,
+    "library_and_symbol_on_nodes": 3,
+    "library": "libcuda.so",
+    "symbol": "cuMemHostGetDevicePointer_v2",
+    "status": "workers_started_initializing"
+  },
+  "pending": [
+    "full weight load and router requests",
+    "both real prefill-to-decode paths",
+    "256K context capacity",
+    "initial performance",
+    "best tuned parameter reference"
+  ]
+}
