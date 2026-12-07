@@ -9,7 +9,7 @@ package_root=${XLLM_PACKAGE_DIR:-${python_path%%:*}}
 : "${package_root:?Directory containing the packaged xLLM build}"
 XLLM_BIN="$package_root/xllm/xllm"
 profile=${XLLM_RUNTIME_PROFILE:-pr2844}
-[[ "$profile" == pr2844 || "$profile" == current ]]
+[[ "$profile" == pr2844 || "$profile" == current || "$profile" == pr3011 ]]
 if [[ ! -x "$XLLM_BIN" || ! -d "$XLLM_RUN_DIR" ]]; then
   printf 'Missing packaged executable or run directory: %s\n' "$XLLM_BIN" >&2
   exit 1
@@ -132,6 +132,8 @@ if [[ "$profile" == current ]]; then
     esac
   done
   common=("${current[@]}")
+elif [[ "$profile" == pr3011 ]]; then
+  common+=(--enable_mega_moe=true)
 fi
 if [[ -n "${XLLM_MAX_CACHE_SIZE:-}" ]]; then
   if [[ ! "$XLLM_MAX_CACHE_SIZE" =~ ^[1-9][0-9]*$ ]]; then

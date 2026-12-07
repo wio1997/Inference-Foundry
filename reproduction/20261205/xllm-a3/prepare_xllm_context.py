@@ -70,7 +70,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('checkpoint', type=Path)
     parser.add_argument('model_view', type=Path)
-    parser.add_argument('--runtime-profile', choices=('pr2844', 'current'), default='pr2844')
+    parser.add_argument('--runtime-profile', choices=('pr2844', 'current', 'pr3011'), default='pr2844')
     parser.add_argument('--engram-hash-state', type=Path)
     args = parser.parse_args()
     prepare(args.checkpoint, args.model_view, runtime_profile=args.runtime_profile,

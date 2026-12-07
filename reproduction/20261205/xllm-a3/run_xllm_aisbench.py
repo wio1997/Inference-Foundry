@@ -202,7 +202,7 @@ def main() -> None:
     if args.engine == 'xllm':
         scope['runtime_profile'] = server_env.get('XLLM_RUNTIME_PROFILE', 'pr2844')
         package_location = server_env.get('XLLM_PACKAGE_DIR')
-        if scope['runtime_profile'] == 'current' and package_location:
+        if scope['runtime_profile'] in ('current', 'pr3011') and package_location:
             package = Path(package_location).resolve()
             if package.is_relative_to(root):
                 model_sources = package / 'xllm/python/models'
@@ -214,11 +214,16 @@ def main() -> None:
                 if moe_source.is_file():
                     scope['python_moe_provider_sha256'] = hashlib.sha256(moe_source.read_bytes()).hexdigest()
         draft_receipt = run / 'draft-verification.json'
+        if scope['runtime_profile'] == 'pr3011' and not draft_receipt.is_file():
+            raise RuntimeError('The PR3011 smoke test has yet to verify DSpark graph replay')
         if draft_receipt.is_file():
             draft = json.loads(draft_receipt.read_bytes())
             scope['smoke_draft_verification'] = {key: draft[key] for key in (
                 'verified_rounds', 'proposed_tokens', 'accepted_tokens', 'target_graph_replay_ranks',
             )}
+            if scope['runtime_profile'] == 'pr3011':
+                scope['package_manifest_sha256'] = (run / 'package-manifest.sha256').read_text().split()[0]
+                scope['smoke_draft_verification']['draft_graph_replay_ranks'] = draft['draft_graph_replay_ranks']
     else:
         scope['deepinfer_revision'] = args.deepinfer_revision
         if 'TASK18_DEEPINFER_PHASE_SECONDS' in server_env:
@@ -276,7 +281,7 @@ def main() -> None:
         for length in args.profiles:
             for phase, count in (('warmup', 16), ('formal', 32)):
                 tag = f'{phase}_{length}'
-                max_attempts = 2 if scope.get('runtime_profile') == 'current' else 1
+                max_attempts = 2 if scope.get('runtime_profile') in ('current', 'pr3011') else 1
                 for attempt in range(1, max_attempts + 1):
                     if time.monotonic() >= deadline:
                         raise TimeoutError('The configured campaign window has ended')

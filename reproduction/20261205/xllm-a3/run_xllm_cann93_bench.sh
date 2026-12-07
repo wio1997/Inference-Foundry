@@ -8,7 +8,7 @@ pool=$(realpath -- "${2:?Fleet device lock directory is required}")
 benchmark_lock=${3:?Shared AISBench lock is required}
 shift 3
 runtime_profile=${XLLM_RUNTIME_PROFILE:-pr2844}
-[[ "$runtime_profile" == pr2844 || "$runtime_profile" == current ]]
+[[ "$runtime_profile" == pr2844 || "$runtime_profile" == current || "$runtime_profile" == pr3011 ]]
 local_smoke_stage=${TASK18_XLLM_LOCAL_SMOKE_STAGE:-}
 [[ -z "$local_smoke_stage" || "$runtime_profile" == current ]]
 smoke_no_draft=${TASK18_XLLM_SMOKE_NO_DRAFT:-0}
@@ -72,7 +72,7 @@ if [[ "$local_acl_bench" == 1 ]]; then
 fi
 profiles=("$@")
 if ((${#profiles[@]} == 0)); then
-  if [[ "$runtime_profile" == current ]]; then
+  if [[ "$runtime_profile" != pr2844 ]]; then
     profiles=(32768 65536 131072 262144)
   else
     profiles=(262144 32768 65536 131072)
@@ -83,13 +83,16 @@ for profile in "${profiles[@]}"; do
 done
 if [[ "$runtime_profile" == current ]]; then
   build_phase=xllm-a3-current-package-received
-else
+elif [[ "$runtime_profile" == pr2844 ]]; then
   build_phase=${TASK18_XLLM_BUILD_PHASE:-xllm-cann93-device-build}
   [[ "$build_phase" == xllm-cann93-device-build || "$build_phase" == xllm-cann93-device-resume ]]
 fi
 
 deadline=$((SECONDS + 120000))
-if [[ -z "$local_smoke_stage" ]]; then
+if [[ "$runtime_profile" == pr3011 ]]; then
+  [[ $(cat log/data-contract.exit) == 0 && $(wc -l < log/datasets-verified.tsv) == 8 ]]
+  [[ $(docker image inspect --format '{{.Architecture}}' sha256:05358d58d23f2679c71e48d93797d5d2a28d72eedc7fb4900479c89955465d76) == arm64 ]]
+elif [[ -z "$local_smoke_stage" ]]; then
   for phase in "$build_phase" deepinfer-pr285-single-wv-layout-retry sglang-two-donor-formal-wv-layout-retry; do
     until [[ -s "log/$phase.exit" ]]; do
       ((SECONDS < deadline)) || exit 75
@@ -128,6 +131,15 @@ if [[ -n "$local_smoke_stage" ]]; then
     [[ "$package" == "$candidate/build/lib.linux-aarch64-"* ]]
     sha256sum -c "$staged/source-input/current-build.sha256"
   fi
+elif [[ "$runtime_profile" == pr3011 ]]; then
+  image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
+  staged="$root/reference-images/xllm-a3-pr3011"
+  [[ $(cat "$staged/image-id.txt") == "$image" ]]
+  [[ $(cat "$staged/source-head.txt") == 583d5e69182c2958107360246f6301bc94045c0d ]]
+  [[ $(cat "$staged/source-tree.txt") == 874c35959cdcfbf8c838a9739dd833414cf5948b ]]
+  package="$staged/package"
+  candidate="$package"
+  (cd "$package" && sha256sum --strict --quiet -c ../package-files.sha256)
 elif [[ "$runtime_profile" == current ]]; then
   registry="$root/reference-images/xllm-official-a3-current"
   image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
@@ -200,6 +212,10 @@ if [[ -n "$trial_stage" ]]; then
 elif [[ -n "$local_smoke_stage" ]]; then
   run=$(mktemp -d -- "$root/xllm-a3-current-peer-smoke.XXXXXX")
   pointer=log/active-xllm-a3-current-peer-smoke.txt
+elif [[ "$runtime_profile" == pr3011 ]]; then
+  run=$(mktemp -d -- "$root/xllm-a3-pr3011-run.XXXXXX")
+  pointer=log/active-xllm-a3-pr3011-run.txt
+  sha256sum "$staged/package-files.sha256" >"$run/package-manifest.sha256"
 elif [[ "$runtime_profile" == current ]]; then
   run=$(mktemp -d -- "$root/xllm-a3-current-run.XXXXXX")
   pointer=log/active-xllm-a3-current-run.txt
@@ -229,7 +245,7 @@ device_wait=${TASK18_XLLM_DEVICE_WAIT_SECONDS:-2700}
 TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384} acquire_910c_node "$pool" "$run/npu-before.txt" "$device_wait"
 exec {bench_fd}<>"$benchmark_lock"
 if ! flock -n "$bench_fd"; then
-  [[ "$runtime_profile" != current ]] || exit 73
+  [[ "$runtime_profile" != current && "$runtime_profile" != pr3011 ]] || exit 73
   exit 1
 fi
 for port in {18518..18533} 18600 18601; do
@@ -273,7 +289,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
     source /usr/local/Ascend/cann/set_env.sh
     test "$CANN_VERSION" = 9.3.0
     export LD_LIBRARY_PATH="/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    if [[ "$XLLM_RUNTIME_PROFILE" == current ]]; then
+    if [[ "$XLLM_RUNTIME_PROFILE" != pr2844 ]]; then
       export TRITON_BINARY_PATH="$XLLM_PACKAGE_DIR/xllm/triton_npu/binary"
       exec bash /opt/xllm/docker/entrypoint.sh bash "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh"
     fi
@@ -290,6 +306,9 @@ trial_request_id=
 request_headers=()
 if [[ -n "$trial_stage" ]]; then
   trial_request_id="task18-$trial_profile-${run##*.}"
+  request_headers=(-H "x-request-id: $trial_request_id")
+elif [[ "$runtime_profile" == pr3011 ]]; then
+  trial_request_id="task18-pr3011-${run##*.}"
   request_headers=(-H "x-request-id: $trial_request_id")
 fi
 request_timeout=180
@@ -315,7 +334,7 @@ fi
 curl --noproxy '*' --fail-with-body -sS --max-time "$request_timeout" http://127.0.0.1:18518/v1/completions \
   -H 'Content-Type: application/json' "${request_headers[@]}" --data-binary "$request_body" \
   >"$run/generation.json"
-python3 - "$run/generation.json" "$trial_request_id" "$acl_trial" "$expected_prompt_tokens" <<'PY'
+python3 - "$run/generation.json" "$trial_request_id" "$acl_trial" "$expected_prompt_tokens" "$runtime_profile" <<'PY'
 import json
 from pathlib import Path
 import re
@@ -339,26 +358,34 @@ if request_id:
     [(accepted, proposed, rounds)] = stats
     accepted, proposed, rounds = map(int, (accepted, proposed, rounds))
     assert rounds > 0 and proposed == 4 * rounds and 0 <= accepted <= proposed
-    graph_replays = [
-        rank.name for rank in generation.parent.glob('rank-*.log')
-        if 'Python serving ACL graph replay: model=DeepseekV41ForCausalLM ' in rank.read_text()
-    ]
-    selected_prefill_ranks = [
-        rank.name for rank in generation.parent.glob('rank-*.log')
-        if 'DeepSeek-V4.1 selected-key prefill active:' in rank.read_text()
-    ]
-    (generation.parent / 'draft-verification.json').write_text(json.dumps({
+    rank_logs = [rank.read_text() for rank in generation.parent.glob('rank-*.log')]
+    graph_replays = sum('Python serving ACL graph replay: model=DeepseekV41ForCausalLM ' in log
+                        for log in rank_logs)
+    draft_graph_replays = sum(
+        'Python serving ACL graph replay: model=DeepseekV41DSparkForCausalLM ' in log
+        for log in rank_logs
+    )
+    selected_prefill_ranks = sum('DeepSeek-V4.1 selected-key prefill active:' in log for log in rank_logs)
+    receipt = {
         'request_id': request_id, 'verified_rounds': rounds,
         'proposed_tokens': proposed, 'accepted_tokens': accepted,
-        'target_graph_replay_ranks': len(graph_replays),
-        'selected_prefill_ranks': len(selected_prefill_ranks),
-    }, indent=2) + '\n')
+        'target_graph_replay_ranks': graph_replays,
+        'selected_prefill_ranks': selected_prefill_ranks,
+    }
     if sys.argv[3] == '1':
-        assert len(graph_replays) == 16
+        assert graph_replays == 16
+    if sys.argv[5] == 'pr3011':
+        assert graph_replays == 16 and draft_graph_replays == 16
+        receipt['draft_graph_replay_ranks'] = draft_graph_replays
     if sys.argv[4]:
         assert selected_prefill_ranks
+    (generation.parent / 'draft-verification.json').write_text(json.dumps(receipt, indent=2) + '\n')
 PY
 date -Iseconds >"$run/smoke-passed"
 [[ -z "$local_smoke_stage" || "$local_acl_bench" == 1 ]] || exit 0
+campaign_args=(--campaign-seconds 10800)
+if [[ "$runtime_profile" == pr3011 ]]; then
+  campaign_args=(--campaign-seconds 43200 --phase-seconds 5400)
+fi
 python3 "$root/run_xllm_aisbench.py" --engine xllm --run "$run" --model "$model" \
-  --reference-tools "$root/aisbench-tools" --campaign-seconds 10800 --profiles "${profiles[@]}"
+  --reference-tools "$root/aisbench-tools" "${campaign_args[@]}" --profiles "${profiles[@]}"
