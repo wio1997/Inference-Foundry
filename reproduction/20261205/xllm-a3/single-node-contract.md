@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | vLLM 0.32.0rc1 | 固定 A3 镜像，沿用 Foundry 单机 TP4×DP4、EP16 和四提案配方。 | 当前同机冷前缀四档均已实测，核对 192 条预热和正式请求的客户端时钟。 |
 | SGLang | 运行时镜像 ID 为 `sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517`。沿用 Foundry 的 TP4×DP4 attention、EP16 及数据配方，融合版增加 Engram 查表重叠与 FuseEP 路由缓冲区复用。 | 原版和双供体候选四档均已复核。256K 四组均已计分，实测最高是仅 Engram 的 111.4364 token/s。mixed chunk 完成 32 条正式请求，下降到 71.4233 token/s，保留仅 Engram。接续 Prefill 延迟对照。 |
-| xLLM | 官方 A3 ARM64 镜像清单为 `sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22`，源码 `2437a395e2840fe7bed127babf34f5817d3fe5d6`，CANN 9.3.0。16 rank、DP4、EP16、CP1，单序列 Prefill chunk 8192、全局 token 预算 32768、四个 DSpark 提案。 | 零提案完成实际 16-token 短生成。四提案 eager 与 16-rank ACL 均完成实际短生成。32K 预热因 W8A8 MoE 临时分配峰值退出，8192 行分块候选已起容器。旧 PR #2844 与 CANN 9.1 有三档诊断成绩，当前镜像的正式四档待验。 |
+| xLLM | 官方 A3 ARM64 底座为 CANN 9.3.0。16 rank、DP4、EP16、CP1，单序列 Prefill chunk 8192、全局 token 预算 32768、四个 DSpark 提案。 | 旧原生包冷 256K 续测正式 1.5734 token/s。#3011 的 512 行 Engram 修复通过了冷 32K 正式计时窗口，152.6276 token/s，同机 vLLM 320.5675 token/s。#3011 仍需整轮预热和质量验证，另外三档待测。 |
 | DeepInfer | 当前入口为 PR #285 源码 `61eaf4058d5aae1ba61eb725dded86b8117fdc8e`、CANN 9.2.1 与 A3 provider。EP16、CP4 派生 DP4，每组 4 序列、8192 batched tokens，最大长度 270336，NextN 为 4，显存利用率 0.964。 | 四档均有稳态回执，输出吞吐 68.1311 / 43.5119 / 30.2345 / 17.8201 token/s，均低于同机 vLLM。已排队以 Decode 图分项定位前向损失。 |
 
 - SGLang 与 xLLM 的四设备 attention 组使用 TP，DeepInfer 的四设备组使用 CP。每个引擎的实际有效请求数、每组 token 预算、KV dtype 与页大小、图和草稿行为，以运行原件核对。
