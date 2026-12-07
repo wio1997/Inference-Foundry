@@ -8,6 +8,11 @@ seed=$(realpath -- "$3")
 model=$(realpath -- "$4")
 pool=$(realpath -- "$5")
 legacy=$(realpath -- "$6")
+caps=(0 4096)
+if (( $# > 6 )); then
+    [[ "$7" == 0 || "$7" == 4096 ]]
+    caps=("$7")
+fi
 stage=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$stage"
 test "$(cat preflight.exit)" = 0
@@ -29,7 +34,7 @@ read -r TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION <"$seed/gpu-memory-utilization.t
 unset TASK18_DEEPINFER_ROUTING_OVERLAY TASK18_DEEPINFER_PREFILL_OVERLAY
 unset TASK18_DEEPINFER_FORWARD_MODE_OVERLAY TASK18_DEEPINFER_YOCO_KEEP_TOKENS
 
-for cap in 0 4096; do
+for cap in "${caps[@]}"; do
     export TASK18_DEEPINFER_MIXED_BUDGET="$cap"
     status=0
     timeout --kill-after=50 9000 bash run_deepinfer_pr285_single.sh "$model" "$pool" formal \

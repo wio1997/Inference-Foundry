@@ -1034,3 +1034,9 @@ xLLM 以实际 1017 配置与计分引擎的 6308233216-byte KV 预算复算。�
 现有仅 Engram 候选距临时墙时目标约 78.82 秒，需缩短正式批次 26.80%。单个末段 8192-token Prefill 设备窗口的 QLI 活动并集为 166.63 ms，占该窗口设备活动并集约 20.02%。该比例只覆盖所采设备窗口。[256K 前后设备窗口](sglang-256k-prefill-window-pair.json)
 
 原生虚拟页的合成 2048 行夹具逐值通过末端排序。单次含页表准备、评分和回映射耗时 22.62 ms，原路径 24.77 ms。如果在一次实际前向内由多个调用共享同一次准备，才有机会扩大算子级收益。已将此前因等卡退出的 C16/256K 实际对照重新排入原双锁队列，验证 C1 最后一段的 Top-K 和复用计数。[计算与条件](virtual-service/sglang-256k-virtual-qli-budget.json) [设备对照入口](virtual-service/queue_sglang_qli_virtual_service.sh)
+
+### DeepInfer 4096 编译产物与备用单卡入口
+
+预算 4096 首轮冷 64K 的 16 条预热均通过输入和时间检查，检测到 120 个编译产物变动，稳态验收未通过。重跑入口沿用现有计分规则，等待原控制器退出后检查编译排除原因，使用同一预算臂自己的编译缓存。仅恢复实验臂，保留已合格的预算 0。恢复的两次实际运行分别按 SQLite、冻结输入及设备归属审计。[重跑预检](deepinfer-packed-service/mixed-prefill-budget/deepinfer-4096-compile-recovery-preflight.json) [接续入口](deepinfer-packed-service/mixed-prefill-budget/recover_compiled_mixed_budget_arm.sh)
+
+xLLM 原生探针的备用入口按既有非零逻辑卡成功记录复用 login shell 与同一驱动版本。重新划定逻辑设备范围由实际物理资源和原双锁决定。当前备用探针保护租约尚未取得。[备用探针入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/compose_corrected_attention_probe.py)
