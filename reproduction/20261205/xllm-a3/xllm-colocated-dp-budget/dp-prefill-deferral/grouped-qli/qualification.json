@@ -1,0 +1,39 @@
+{
+  "scope": "The grouped INT8 QLI model candidate retains the measured reference attention and the four-proposal ACL scheduler. No model speed or output quality is established.",
+  "platform": "linux/arm64, CANN 9.3.0, Ascend 910C target",
+  "development_image_manifest": "sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22",
+  "development_image_config": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "source_revision": "2437a395e2840fe7bed127babf34f5817d3fe5d6",
+  "patch_sha256": "c9565f8967824748c70963dcf3a5a15e11c4103632e5f20d5c8bc7a988dbaaac",
+  "measured_attention_preimage_sha256": "1dca0dc37ab7c2a215e828367cc369fa41dd8bedd82db75191e6108f946fbf3b",
+  "candidate_attention_sha256": "14caac07cee429e3168e21e3e84f160674d2be37e74da9964cf2a49c283815f0",
+  "cpu_probe": {
+    "exit": 0,
+    "operator_implementation": "independent causal reference stub; tests the extracted candidate model method",
+    "compress_ratios": [1, 2],
+    "query_widths": [[1, 1], [1, 5]],
+    "selected_topk": 512,
+    "layer_modes": [3, 1, 2],
+    "metadata_calls_per_forward": 1,
+    "checks": ["INT8 query codes", "FP16 query and key scales", "committed rows and residuals", "candidate block handoff", "causal key set", "reference attention offsets and ragged padding"]
+  },
+  "native_cache_objects": {
+    "kv_cache_estimation.cpp.o": "d783903916a6151c1d0e33cfd16f603f52a9ad12b639d1f6283c090b94593d31",
+    "deepseek_v4_kv_cache_impl.cpp.o": "a92c8bb13ba672e7318c5f2c6d02a805460bc063194044bbba5571ca31c3d018",
+    "worker_impl.cpp.o": "c55031bc9862dc3b12da90c1a23a541f0e422b609f3b3525fdad0d447572855f"
+  },
+  "link": {
+    "exit": 0,
+    "relinked_original_matches_measured_engine": true,
+    "baseline_engine_sha256": "9a2913e8e063a2e3e242ec9c6b0420628ed1e9334188fc426fa91da99fdea4dc",
+    "candidate_engine_sha256": "f0aa42f2a31f0e25b6d175cd4b0222d6251caa9f793b434e306390262885d259",
+    "retained_scheduler_archive_sha256": "7a3163b16c37fbb0a65e6010f7aec3bf1e308c1368b673ca14689078d522808c",
+    "command_line_help_verified": true
+  },
+  "device_boundary": {
+    "first_attempt": "automatic mapping of host logical 2, returned zero visible devices before QLI",
+    "diagnostic": "automatic mapping of host logical 8 with and without ASCEND_RT_VISIBLE_DEVICES, ACL initialization failed with 507899",
+    "explicit_mapping": "host logical 2 plus both management devices and host driver mounts, returned zero visible devices before QLI",
+    "primary_follow_up": "queued with the existing dual lease on the host where logical 0 previously passed QLI; no grouped candidate device result yet"
+  }
+}

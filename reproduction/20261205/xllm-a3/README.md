@@ -984,3 +984,11 @@ SGLang 整模首轮因新包 API 库不在原固定指纹中停在模型就绪�
 新版 xLLM 的冷 64K 正式完成 32 条满长输出，冻结输入、零前缀命中、零编译，以及 189 个设备归属样本通过。独立 SQLite 为 5.4940 token/s，平均 TTFT 为 546.577 秒，平均 TPOT 为 2329.5 ms/token。客户端 5964.36 秒墙时中，等待首 token 与流式输出并存 4651.84 秒。同口径旧版本的已测值为 93.8962 token/s，当前 128K 已进入预热。 [64K 正式及归属回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-64k-recovery-formal-qualified.json)
 
 独立 Torch 绑定在 910C/CANN 9.3 下完成 INT8 QLI V2 的单卡校验。首轮缺原包单独注册的 AiCPU vendor，恢复后 C1 和 C2 两个 768-key 样本均选对全部 512 个键。Sparse MLA 在单窗口和 5 行压缩样本中仍于设备启动时报告 blockDim=0，压缩样本已生成 14 个非零的元数据字。当前设备结论覆盖 QLI V2 的两项确定性输入，MLA 与整模接入继续验证。 [设备回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-cann93-qli-and-mla-device.json)
+
+### xLLM 分组 INT8 QLI 候选与长上下文进度
+
+当前 xLLM 的 C1/C2 分组 INT8 索引候选包含源层索引与 FP16 scale 分配、容量估算、QLI V2 请求元数据和候选块传递。固定 A3 镜像中的四组 CPU 对照通过。已用原编译命令生成三个 C++ 对象，并逐字节重现计分引擎后接入这些对象，保留原 ACL scheduler。两种宿主映射均在设备初始化阶段退出，设备上的整合路径仍待验证。[补丁与编译回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli/qualification.json)
+
+CANN 9.3 算子构建仅覆盖 QLI V2、Sparse MLA 及对应 AiCPU 元数据。在该 SDK 中 QLI V2 设备对象已生成。Sparse MLA 两个变体仍有编译活动，整包和真机效果待核对。[构建入口](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/run_xllm_v41_attention_provider_build.sh)
+
+计分中的 xLLM 已完成冷 128K 的 16 条预热，输入、前缀与编译检查通过，32 条正式已开始。SGLang 的 split 22/5 对照已通过 64/128/256K 预检并进入第一组运行。[xLLM 预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli/xllm-v41-128k-warmup-qualified.json) [SGLang 对照入口](sglang-decode-replica-reuse/run_sglang_fuseep_model_pair.sh)

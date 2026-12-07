@@ -6,9 +6,23 @@ stage=$(realpath -- "$1")
 pool=$(realpath -- "$2")
 legacy=$(realpath -- "$3")
 recipe=$(realpath -- "$4")
+shift 4
+prepare_inputs=()
+if [[ "${1:-}" == --prepare ]]; then
+    prepare_inputs=("$2" "$3" "$4")
+    shift 4
+fi
+if (( $# == 0 )); then
+    set -- 32768
+fi
+for length in "$@"; do
+    [[ "$length" == 32768 || "$length" == 65536 || "$length" == 131072 || "$length" == 262144 ]]
+done
+profiles=("$@")
 cd -- "$stage"
-test "$(cat preflight.exit)" = 0
-sha256sum --check --quiet SHA256SUMS
+if (( ${#prepare_inputs[@]} )); then
+    sha256sum --check --quiet preparation.sha256
+fi
 exec {guard}>pair.lock
 flock -n "$guard"
 image=sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
@@ -36,6 +50,11 @@ local_tools="$stage"
 source "$stage/acquire_910c_node.sh"
 TASK18_LEGACY_NPU_LOCK_DIR="$legacy" TASK18_MAX_IDLE_HBM_MIB=16384 \
     acquire_910c_node "$pool" "$stage/npu-before.txt" 2700
+if (( ${#prepare_inputs[@]} )); then
+    bash "$stage/prepare_sglang_fuseep_model_pair_inputs.sh" "$stage" "${prepare_inputs[@]}"
+fi
+test "$(cat preflight.exit)" = 0
+sha256sum --check --quiet SHA256SUMS
 model=$(cat model.path)
 
 for split in 22 5; do
@@ -60,7 +79,7 @@ for split in 22 5; do
     status=0
     timeout --kill-after=40 5400 python3 "$runtime/run_benchmark.py" --engine sglang \
         --runtime-root "$runtime" --model-path "$model" --server-container "$name" \
-        --benchmark-lock "$stage/aisbench.lock" --profiles 32768 --execute >"$arm/aisbench.log" 2>&1 || status=$?
+        --benchmark-lock "$stage/aisbench.lock" --profiles "${profiles[@]}" --execute >"$arm/aisbench.log" 2>&1 || status=$?
     printf '%s\n' "$status" >"$arm/benchmark.exit"
     cleanup
     name=''
