@@ -1100,3 +1100,5 @@ xLLM 分组 INT8 加分页已在另一台 910C 启动四档。该节点此前完
 xLLM 同机候选在 16 rank 的实际 KV 容量均达到 1501440 token，首次生成时每个 rank 都报告 `flagfile` 重复注册，客户端在 180 秒退出。原桥接库经 glog 引入动态 gflags，而引擎已有自己的静态 gflags。用同一 Python 3.12、固定 CANN 镜像和实际静态归档复现旧绑定退出 1。将桥接错误检查改用 Torch 后移除 glog 依赖，新绑定同进程通过注册并解析了四个算子接口。C++ 引擎和原生设备 provider 保留原样。两个已组包的候选队列已更换修复版桥接，同机整模正在复验。[设备启动与 CPU 复现回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-witness/bridge-without-glog/repaired-bridge-evidence.json)
 
 DeepInfer packed Prefill 现有五段分别复制查询并做归一化合并。尝试用单个 native 请求直接覆盖 640 个有效键时，固定 provider 分别拒绝超过 127 的窗口参数与 dense 无掩码模式。新候选保留原 128-token 滑窗，将前段通过 ratio-1 压缩显式索引送入同一次 MLA。保留原索引顺序、重复项、可见性和空行语义。四个 CPU 几何夹具通过，真实设备与端到端待测。[实机限制与候选入口](deepinfer-packed-service/one-query-prefill/one-query-prefill-preflight.json)
+
+同机修复版已在 910C 返回 16-token 短请求。16 个 rank 均发生目标 ACLGraph 重放及原生 INT8 QLI 调用，实际覆盖 C1 与 C2。服务端记录 9 轮、每轮 4 个提案。KV 容量 1501440 token/rank。冷 32K 已进入预热，当前短用例未覆盖新增分页桶，整模吞吐待收。[实机生成和 QLI 回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-witness/bridge-without-glog/repaired-bridge-live-smoke.json)
