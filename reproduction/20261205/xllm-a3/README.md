@@ -1316,3 +1316,13 @@ Foundry 历史领先的 32K/C8 数据来自约 90% KV 命中、TP8×DP2 的服�
 冷 32K 的 V2 广播掩码与 QLI V3 诊断原件均为 16 条持续流式 Decode。重读这两次采集的 rank 0/4 CANN DB，四份均无 `MODEL_EXECUTE` 表，设备 `TASK.modelId` 均为未归属值。rank 0 的两个窗口分别记录 235,920 和 435,392 次 `aclrtLaunchKernelWithHostArgs`。两次窗口的工作量有别，这些记录需要绑定到模型实际执行路径。单卡 eager/图对照止于 CANN 9.3.0 的设备枚举，采集标记的解释仍待验证。[原件摘要](xllm-aclgraph-capture-attribution/xllm-acl-route-profile-preflight.json)
 
 给实际 QLI V3 target executor 加入可选的诊断计数，记录每轮目标图重放、图未准入回退和无图 runner 回退，以及本地行数和 PAD 后图大小。采集器仍用固定冷 32K/C16 和四提案，在 16 rank 分别按 profiler 开关时间取样。生成的实际源码通过 CPU 路由和时间窗夹具，真机诊断已排队。[诊断入口](xllm-aclgraph-capture-attribution/run_xllm_acl_route_profile.sh) [原始日志验算](xllm-aclgraph-capture-attribution/summarize_xllm_acl_routes.py)
+
+### xLLM 冷档复测与 SGLang Engram 备用节点
+
+冷 32K 掩码复测的原组通过预热和正式，独立 SQLite 复算为 8.7534 token/s，平均 TTFT 311.725 秒、平均 TPOT 1460.9 ms，正式 32/32 满长。掩码候选仍在预热。冷 256K 同容器复试预热 16/16、零前缀和零编译，独立计时 6214.05 秒，已出现正式请求阶段。[独立回执](xllm-cold32-original-and-cold256-retry-audited.json)
+
+SGLang 冷 256K Engram 对照在原节点整机等待退出 73，两臂均未启动。备用节点校验了原镜像和 AISBench 镜像、模型六项控制和 142 个分片、冻结预热与正式输入。两臂 28 个挂载文件的 SHA 一致，归一化启动参数仅有 Engram 门控差。已接续整机等待并启用独立审计。[迁移验证](sglang-engram-a3-gate/sglang-engram-gate-spare-recovery.json) [迁移入口](sglang-engram-a3-gate/relocate_sglang_a3_engram_gate_pair.py)
+
+### SGLang 冷 256K FuseEP 设备分项
+
+按原始 CSV 一对一复核第 1、32 个 8192-token Prefill chunk。不同 TP 首 rank 的 40 次 FuseEP 均为本地 2048 行，同一形状下后段 40 个调用时延均更高。中位时延 2.425→3.803 ms，矩阵乘累加计数器中位 0.425→1.035 ms，等待计数器中位 0.205→0.190 ms。后段样本的计算活动增大，实际 expert 接收行和跨 rank 共用资源仍需区分。现有精确容量每层需要全量专家直方图，已准备直接按 16 个 owner 计数的夹具，备用单卡试跑未越过设备枚举，正式路径继续使用原容量实现。[双窗设备原件](sglang-fuseep-prefill-owner-count/sglang-fuseep-prefill-counters.json)
