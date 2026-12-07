@@ -1132,3 +1132,11 @@ xLLM 原生 QLI 初次单卡回放未复现整模故障。扩展对照在同一�
 两台备用节点分别显示 3 张与 7 张物理卡无运行进程。选取后一台沿双锁以单逻辑设备、同物理卡双逻辑设备、显式设备及驱动挂载做归并组件预检。宿主 `drvGetDevNum` 成功返回 16，两个容器入口均返回 87 和 0 个设备，安装头文件定义为 `DRV_ERROR_RESOURCE_OCCUPIED`。读到数个已有运行容器声明了全部逻辑设备可见。已释放诊断租约，原机型的 DeepInfer 对照保留，组件尚未执行。[设备枚举原件索引](deepinfer-packed-service/fused-page-merge/merge-portability-hal-evidence.json)
 
 xLLM 共享 KV 的 cold 32K 预热期间，全部输入计数达到 524299 后采样约 20 秒。该窗口没有新增输入，rank 0 的 56 轮草稿对应目标推理计时计数增加 17.95 秒、草稿约 1.75 秒。按同一进程的计数折算，约为每轮 320.54 和 31.26 ms。计数包含实际设备和执行等待，尚未分摊到 QLI、MLA 或通信，未作为端到端吞吐。该证据把后续归因重点放在目标验证段。[进程计数器原件](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-decode-window.json)
+
+### 官方镜像复核与冷 32K 预热
+
+12 月 7 日重新核对 Quay 的 `latest-a3-arm64` 清单与配置文件摘要。当前标签与本轮导入的 ARM64/CANN 9.3.0 镜像一致。910C 四提案实测使用基于该镜像构建并适配 Eco-Tech W8A8 的引擎。[镜像复核](xllm-a3-official-image-20261207.json)
+
+共享 KV 的首轮冷 32K 预热 16/16 完成且冻结输入、C16、1024 输出、零前缀通过。SQLite 耗时 1920.34 秒，新增 12 个 Triton 文件，排除该轮计分。同一运行版本的缓存副本已在独立目录核对全部 12 个文件和两个组索引，异索引模式拒绝复用。线上服务尚未消费该副本。[预热回执与缓存核对](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-warmup32-and-triton-seed.json)
+
+原 INT8 第二次预热的 16 个 rank 均命中 `0x43030202`，即 INT8 查询和键、INT32 输出、TND 查询、PA_BBND 键的分页变体。SGLang 的异构参考实现也执行过这一变体，两个设备对象摘要不同。新桥接通过四个 C 接口签名核对，并在固定 CANN 9.3.0 镜像中通过编译和嵌入式 Python 3.12 符号加载。保留原 MLA 路径。设备回放和故障原因待核对。[变体证据](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/failed-qli-variant-and-reference.json) [参考桥接 CPU 回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/qli-reference-provider-cpu.json)
