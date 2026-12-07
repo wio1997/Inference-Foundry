@@ -1,5 +1,6 @@
 """Check Engram UVA on two differently aligned aliases of one memfd."""
 
+import argparse
 import ctypes
 import json
 import mmap
@@ -11,7 +12,7 @@ import torch
 from probe_engram_shmem_alignment import ALIGNMENT, LIBC, PMD_SIZE, mapping, vma_counters
 
 
-def compare():
+def compare(rows):
     import torch_npu  # noqa: F401
     from sglang.srt.hardware_backend.npu.utils import init_npu_backend
     from engram_npu_uva import _acl, gather, make_pointer_tables, register_host
@@ -22,7 +23,7 @@ def compare():
     init_npu_backend()
     torch.set_num_threads(1)
 
-    rows, width = 1 << 18, 256
+    width = 256
     used_bytes = rows * (width + width // 32)
     size = ((used_bytes + PMD_SIZE - 1) // PMD_SIZE) * PMD_SIZE
     fd = os.memfd_create("task18-engram-uva-alias", os.MFD_CLOEXEC)
@@ -84,4 +85,7 @@ def compare():
 
 
 if __name__ == "__main__":
-    compare()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rows", type=int, choices=(1 << 18, 1 << 20, 1 << 24), default=1 << 18)
+    args = parser.parse_args()
+    compare(args.rows)
