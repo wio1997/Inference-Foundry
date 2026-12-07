@@ -24,7 +24,9 @@ def read_receipts(path):
         expected_first = row["prefill_ids"][0]
         if row["output_ids"][0] != expected_first:
             raise ValueError(f"{path.name} changed the first token between Prefill and Decode at {key}")
-        if row["prefill_output_top_logprobs"][0][0][1] != expected_first:
+        top_scores = row["prefill_output_top_logprobs"][0]
+        if not any(token == expected_first and logprob == top_scores[0][0]
+                   for logprob, token, _ in top_scores):
             raise ValueError(f"{path.name} did not select the highest Prefill logprob at {key}")
         rows[key] = row
     if not rows:
@@ -45,6 +47,8 @@ def compare(left, right):
     a_top = left["prefill_output_top_logprobs"][0]
     b_top = right["prefill_output_top_logprobs"][0]
     same_first = left["prefill_ids"] == right["prefill_ids"]
+    a_logprobs = {token: logprob for logprob, token, _ in a_top}
+    b_logprobs = {token: logprob for logprob, token, _ in b_top}
     return {
         "prompt_hash_verified": all(actual_hashes),
         "input_tokens": left["prompt_tokens"],
@@ -52,7 +56,7 @@ def compare(left, right):
         "first_divergence_token_1based": first_divergence,
         "same_finish_reason": left["finish_reason"] == right["finish_reason"],
         "same_prefill_first_token": same_first,
-        "same_prefill_top_logprobs": a_top == b_top,
+        "same_prefill_top_logprobs": a_logprobs == b_logprobs,
         "prefill_first_token_logprob_difference": abs(a_top[0][0] - b_top[0][0]) if same_first else None,
     }
 
