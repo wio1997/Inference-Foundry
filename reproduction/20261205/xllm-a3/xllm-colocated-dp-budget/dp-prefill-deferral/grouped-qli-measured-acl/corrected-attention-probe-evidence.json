@@ -1,0 +1,42 @@
+{
+  "scope": "Single-device fixture fault attribution and corrected CPU checks. Grouped device validation and Sparse MLA on a valid fixture are pending.",
+  "measured_acl_candidate_engine_sha256": "a401cad22a868e2cb74a254b771487644f8ba435f54760beef63b40d14cd55ec",
+  "host": "Ascend 910C, physical 0 and logical 0",
+  "grouped_qli_attempt": {
+    "device_exit": 1,
+    "first_confirmed_error": "CheckAttrParaInfo rejected candidate_block_size=64. Candidate modes only support 8.",
+    "secondary_error": "workspaceLen=0 after host tiling failed; runtime minimum reported 120610816 bytes.",
+    "container_log_sha256": "bbb48e6d5fab6220d17c739cacf483c09a3faca135b8cac16d8ad52dc22629df",
+    "runtime_host_log_sha256": "d34d6d273b0b376f5df9217465532e7e0659e3b0f40b551f7fcb633743abe1ed"
+  },
+  "cann93_rebuild_attempt": {
+    "device_exit": 1,
+    "provider_sha256": "514087ccda4032cd6ebae7df22cff1b1cdbd89ecec7cd4ec97141141e250c95f",
+    "qli_mode_3_c1_and_c2_returned_exact_top_512": true,
+    "first_confirmed_mla_error": "GetSinks rejected an absent sink tensor.",
+    "secondary_mla_error": "blockDim=0 after host tiling failed.",
+    "container_log_sha256": "d13dfa08c0831cc7e2a3e5174fce497d7b7bbd30bb5ed3f2b072268995a8f753",
+    "runtime_host_log_sha256": "5f32ffaf44ecfb8dd8acc0a152c56aa8b0563702603d237ed183771d2df041a1"
+  },
+  "corrected_fixtures": {
+    "actual_1017_index_parameters": {"heads": 32, "head_dim": 128, "topk": 512, "candidate_block_size": 8, "candidate_topk_blocks": 2048},
+    "qli_candidates_use_actual_model_configuration": true,
+    "mla_sink": "Per query head, FP32 -1e9; analytically negligible weight in the constant-value fixture.",
+    "corrected_cpu_qli_cases_passed": 4,
+    "grouped_qli_probe_sha256": "e518f58c16631d45e6b3b186d7fd4fe6debc5eeabe1389bbab40db4cc5eb25bd",
+    "native_attention_probe_sha256": "7ec65b9f0d3ede77e1e48c32debe86382ec33140a72f8ea15263ea3a084ba7fc",
+    "device_bundle_manifest_sha256": "71f2a589dbe5430ae04be17cfa123dbe04171e449b4e0ce8465dab648599eead",
+    "scheduled": "The two tests use independent processes under one device lease, with the same CANN 9.3 provider."
+  },
+  "native_admission_and_storage": {
+    "exit": 0,
+    "probe_executable_sha256": "3f16a464401f0abbb596635f53d28e1ee493ce27d46526e221c5389bc37e3200",
+    "admitted": ["ACL auto", "ACL INT8 with native bridge"],
+    "rejected": ["ACL INT8 without native bridge", "eager INT8 with native bridge"],
+    "cache_block_order": ["C1", "C2", "SWA"],
+    "cpu_auto_blocks": [256, 128, 10],
+    "cpu_int8_blocks": [282, 141, 10],
+    "int8_and_fp16_scales_only_in_c1_c2_source_layers": true,
+    "draft_swa_only": true
+  }
+}

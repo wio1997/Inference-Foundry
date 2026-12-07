@@ -12,10 +12,12 @@ import torch
 
 BLOCK = 128
 CONTEXT = 768
-HEADS = 64
+HEADS = 32
 DIM = 128
 TOPK = 512
 WINDOW = 128
+CANDIDATE_BLOCK_SIZE = 8
+CANDIDATE_TOPK_BLOCKS = 2048
 
 
 def candidate_method(path):
@@ -61,7 +63,9 @@ class ReferenceOps:
         assert q.shape == (sum(self.widths), HEADS, DIM) and torch.all(q == 127)
         assert torch.allclose(qscale.float() * 127, torch.ones_like(qscale, dtype=torch.float32), atol=1e-3)
         assert table.shape == (len(self.widths), CONTEXT // BLOCK)
-        assert (topk, width, candidate_count, candidate_size) == (TOPK, max(self.widths), 128, 64)
+        assert (topk, width, candidate_count, candidate_size) == (
+            TOPK, max(self.widths), CANDIDATE_TOPK_BLOCKS, CANDIDATE_BLOCK_SIZE
+        )
         assert candidates is (self.blocks if mode == 2 else None)
         self.modes.append(mode)
         selected = torch.full((sum(self.widths), 1, TOPK), -1, dtype=torch.int32)
@@ -86,9 +90,12 @@ def check(method, device, ratio, widths, native_ops):
     ops = native_ops if native_ops is not None else ReferenceOps(lengths, widths)
     backend = SimpleNamespace(_prepare_v41_native_indexer=lambda: ops, index_n_heads=HEADS, index_head_dim=DIM,
                               index_topk=TOPK, sliding_window=WINDOW, candidate_source_layer_id=2,
-                              candidate_topk_blocks=128, candidate_block_size=64)
+                              candidate_topk_blocks=CANDIDATE_TOPK_BLOCKS, candidate_block_size=CANDIDATE_BLOCK_SIZE)
     expected = expected_rows(lengths, widths, ratio)
     for layer in (0, 2, 3):
+        if native_ops is not None:
+            print(json.dumps({"calling_ratio": ratio, "query_widths": widths, "layer": layer,
+                              "candidate_block_size": CANDIDATE_BLOCK_SIZE}), flush=True)
         selected = method(backend, layer, query, weights, dsa, widths, shared).cpu()
         assert selected.shape == (len(widths), max(widths), TOPK), tuple(selected.shape)
         offset = 0

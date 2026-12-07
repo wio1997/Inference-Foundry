@@ -33,7 +33,7 @@ def probe_indexer(ops, ratio, offsets, device):
     )
     ids, _ = ops.quant_lightning_indexer_v2(
         query, key, weights, q_scale, k_scale, offsets, lengths, residual, table,
-        metadata, None, TOPK, 1, ratio, 3, 128, 64,
+        metadata, None, TOPK, 1, ratio, 3, 128, 8,
     )
     actual = sorted(ids.cpu().flatten().tolist())
     if actual != list(range(COMMITTED - TOPK, COMMITTED)):
@@ -54,6 +54,9 @@ def probe_mla(ops, device):
     used = torch.tensor([cache_rows], dtype=torch.int32, device=device)
     cmp_used = torch.tensor([COMMITTED], dtype=torch.int32, device=device)
     residual = torch.zeros(1, dtype=torch.int32, device=device)
+    # Tiling requires the per-head sink. A sufficiently low finite sink logit
+    # has negligible weight, so attention over constant V still returns 1.25.
+    sinks = torch.full((heads,), -1.0e9, dtype=torch.float32, device=device)
     meta = ops.sparse_flash_mla_metadata(
         offsets, used, cmp_used, residual, heads, dim, width, cache_rows, COMMITTED, TOPK, ratio, PAGE,
     )
@@ -63,7 +66,7 @@ def probe_mla(ops, device):
           file=sys.stderr, flush=True)
     result = ops.sparse_flash_mla(
         query, cache, table, offsets, used, compressed, cmp_table, picks, cmp_used,
-        residual, None, meta, dim ** -0.5, ratio, PAGE,
+        residual, sinks, meta, dim ** -0.5, ratio, PAGE,
     )
     if not torch.equal(result, torch.full_like(query, 1.25)):
         raise ValueError("Compressed Sparse MLA does not reproduce constant value rows")

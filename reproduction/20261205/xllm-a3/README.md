@@ -1008,3 +1008,9 @@ CANN 9.3 已生成 QLI V2 和两个 Sparse MLA 设备对象。首次安装流程
 旧原型的容量估算和存储对象来自较早源码，且未覆盖四提案入口的 `auto` 限制。新候选逐项匹配实际 ACL 的源码与测量配方，保留 DSpark 草稿的 SWA 布局。四个对象已编译，原引擎按摘要复现后重链接，CLI 与 CPU 索引夹具通过。原 vendor 和新 CANN 9.3 vendor 已在同一 CPU 进程加载，解析到了原生 QLI/MLA。16 rank 启动参数干跑通过，26 个运行文件核验通过。完整模型和设备端索引仍待验证。[计分引擎对齐回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/measured-acl-qualification.json)
 
 冷 128K FuseEP 两臂的独立复算为 158.7379→165.6356 token/s（+4.35%）。P99 TTFT 和 TPOT 分别下降 9.03% 和 15.96%。配对的 32 条完整流式文本有 2 条相同。[128K 两臂回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-128k-qualified.json)
+
+### 长档完整对照与 xLLM 设备夹具修订
+
+SGLang split 22/5 的 64K、128K、256K 各档通过正式两臂的独立审计，总计 288 条预热和正式请求。256K 吞吐 101.3642→100.6598 token/s（−0.69%），P99 TPOT 下降 10.38%，均值 TPOT 上升 7.13%。这档完整输出为 1/32 相同。相同 provider 的冷 32K 复跑仍待完成。[长档审计回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-long-verified.json)
+
+xLLM 单卡 QLI 失败的最早错误是候选块大小 64，原生算子要求 8。新 CANN 9.3 provider 的 QLI mode 3 通过 C1/C2 单步精确 Top-512；Sparse MLA 的最早错误是夹具未传必要的 sinks。已按实际 1017 配置更正 QLI 夹具，并补充了每头负 sink logit，正确夹具的设备结果待收。实际原生 Options 与 CPU 存储夹具确认了 ACL 准入、INT8 与 FP16 scales 的目标层分配及草稿 SWA 布局。[设备报错与修订回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/corrected-attention-probe-evidence.json)
