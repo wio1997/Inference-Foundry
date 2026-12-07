@@ -916,3 +916,11 @@ rank 12 的目标步 8、native 257 满足纯 Decode 与本地 C4。沿同一请
 ### SGLang 小批 Decode 的专家分布与同批副本复用
 
 四设备真机图在五行、实际路由 30 条每 rank 和对端流量相同的条件下，6/25 个活跃专家对应约 0.278/0.677 ms，结果逐位相同，专家计数验证通过。用当前实际 384→400 映射验证同批复用：无保护版在重复专家样本显著减少物理专家，也提高了某些样本的单发送方热点。保护版仅在单发送方最大目的 rank 计数未增加时合并，17 个非平凡样本接受、31 个因峰值增长保留原分配；五行热样本的中位物理专家数 14→9、单发送方峰值中位均为 5，混合样本未见同样下降。该范围是分离的单卡路由图与四设备 FuseEP，服务原配方继续保持。 [设备回执](sglang-decode-replica-reuse/expert-density-and-replica-device.json)
+
+### DeepInfer packed 冷 128K 稳态正式
+
+正式 C16 的 32 条请求均完整返回 1024 token，无编译变化。独立 SQLite 核对为 54.9294 token/s，平均/P99 TTFT 为 89.665/174.496 秒，平均/P99 TPOT 为 197.1/441.2 ms/token。下一档冷 256K 已接续。 [正式 128K 回执](deepinfer-packed-service/packed-128k-steady-qualified.json)
+
+### xLLM 运行主机的 vLLM 同机四档参考
+
+同一 910C 上的 vLLM 0.32.0rc1 完成 192 条预热和正式请求。独立 SQLite 审计的 32K/64K/128K/256K 正式输出为 345.4006/250.0639/146.88/69.7362 token/s。该配方实际配置 5 个 DSpark 草稿，运行镜像中的 proposer 采样量使用该参数。原 xLLM 短生成每轮 4 个提案，四提案同机配方已通过启动命令和就绪检查预检，排在当前缺档续测之后。 [四档参考回执](vllm-same-host-reference/vllm032rc1-same-host-four-tiers-verified.json) · [四提案预检](vllm-same-host-reference/four-proposal-reference-preflight.json)
