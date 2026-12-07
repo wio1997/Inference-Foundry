@@ -954,3 +954,13 @@ DeepInfer 的 4 臂完成同机冷 64K 正式。两臂各 16 条预热、32 条�
 SGLang 冷 32K/C16 诊断完成 32 条满长请求，留下 6 轮 96 个 EP16 路由文件。该运行时的全局模式字段为空。固定的目标校验图、实际本地模式和 graph key、跨 rank 时间重叠、每层 DP 有效行共同约束关联。按真实路由离线重放，单发送端限峰仍让 240 个层次窗口中的 31 个增加接收峰值。同接收端内合并保持流量，累计活跃物理专家从 14533 降至 14509，约 0.17%。当前保留原路由，后续优先测覆盖更大的关键路径。 [实机路由回执](sglang-decode-replica-reuse/ep16-actual-decode-route-distribution.json)
 
 xLLM 的第二次冷 64K 预热通过 16 条满长、冻结输入、零前缀命中和零编译变化检查。正式阶段已于 09:49:11 UTC+08:00 开跑，尚无正式得分。 [第二次预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-64k-recovery-second-warmup-qualified.json)
+
+### DeepInfer 所在节点的四提案 vLLM
+
+在 DeepInfer 所在的 910C 上复用原 vLLM 镜像和已计分配方。实际启动参数仅将 DSpark 提案数由 5 改为 4，运行目录和容器名随隔离路径更新。32K 和 64K 的正式 32 条均通过，独立 SQLite 复算为 320.5675、238.7727 token/s。64K 首次正式检测到 8 项产物生成，保存原件后重测通过。128K 和 256K 已按原入口接续。 [四提案阶段回执](vllm-same-host-reference/spec4-deepinfer-host-qualified-prefix.json)
+
+### SGLang FuseEP 稀疏小批流水候选
+
+在原 C4 Decode 样本的较大图中，已定位的 40 次 DispatchFFNCombine 共独占 16.603 ms，占 38.181 ms 设备活动并集的 43.5%。单独命名的通信算子共 1.009 ms，均与其他活动重叠。固定运行包中的 40 个 FuseEP 设备源文件与 DeepInfer 固定版本逐字节一致，旧 xLLM 供体有两份通信兼容头文件不同。新 xLLM 代码也使用相同的 128 行 GEMM tile 上限。实际 GEMM 调用使用尾块形状，不能把该上限当作每个专家实际计算的行数。 [设备覆盖与源码回执](sglang-short-decode-device/decode-graph-kernel-coverage-and-source.json)
+
+原小批 EP16 目标图的六个回放中，11008/14533 个活动物理专家组只有 1–2 行，最大组为 25 行。当前按每个接收端 25 个本地专家在第 22 个之后通知 SwiGLU。用活动专家数作为负载代理，将候选分界提前到 5，可让更重分段的累计活动专家由 13967 降至 9843。有两段实际工作的接收端与层窗口由 540 增至 2698。源码候选只匹配已测的 W8A8、EP16、小批形状，已在原部署源校验并应用。算子重新构建、正确性和真机耗时仍待验证。 [分析与预检](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-split-preflight.json) · [候选补丁](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-split.patch)

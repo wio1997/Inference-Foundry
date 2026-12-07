@@ -1,0 +1,176 @@
+{
+  "scope": "One real pure decode scheduler member, using uniquely bound graph replays. The fused MoE operator can include internal compute and communication.",
+  "rank": 12,
+  "request_step": 8,
+  "native_step": 257,
+  "joined_graph_sha256": "3dfd89c58284c917f45721b7f5bf116ce8d6602bb56d183325741e1c85bb86e6",
+  "kernel_table_sha256": "abc1739b7ebe3ba8c078637bd1cca1f427475239d24fd17ca8b588ed68713e69",
+  "graphs": [
+    {
+      "model_id": 48,
+      "kernel_calls": {
+        "other_device_activity": 193,
+        "matrix_products": 38,
+        "attention_and_index": 3,
+        "separate_collectives": 10,
+        "fused_moe": 3
+      },
+      "inclusive_ms": {
+        "other_device_activity": 1.31864,
+        "matrix_products": 1.11662,
+        "attention_and_index": 0.22916,
+        "separate_collectives": 0.14568,
+        "fused_moe": 0.5659
+      },
+      "exclusive_ms": {
+        "other_device_activity": 1.17296,
+        "matrix_products": 1.11662,
+        "attention_and_index": 0.22916,
+        "separate_collectives": 0,
+        "fused_moe": 0.5659
+      },
+      "multiple_groups_overlap_ms": 0.14568,
+      "all_active_union_ms": 3.23032
+    },
+    {
+      "model_id": 49,
+      "kernel_calls": {
+        "other_device_activity": 2465,
+        "separate_collectives": 88,
+        "matrix_products": 352,
+        "attention_and_index": 48,
+        "fused_moe": 40
+      },
+      "inclusive_ms": {
+        "other_device_activity": 12.82098,
+        "separate_collectives": 1.00894,
+        "matrix_products": 8.22876,
+        "attention_and_index": 3.26498,
+        "fused_moe": 16.603
+      },
+      "exclusive_ms": {
+        "other_device_activity": 9.07544,
+        "separate_collectives": 0,
+        "matrix_products": 5.49216,
+        "attention_and_index": 3.26498,
+        "fused_moe": 16.603
+      },
+      "multiple_groups_overlap_ms": 3.74554,
+      "all_active_union_ms": 38.18112
+    }
+  ],
+  "route_group_shape": {
+    "ep16_windows": 6,
+    "active_receiver_physical_expert_groups": 14533,
+    "group_rows_histogram": {
+      "1": 7868,
+      "2": 3140,
+      "3": 1377,
+      "4": 828,
+      "5": 452,
+      "6": 280,
+      "7": 179,
+      "8": 107,
+      "9": 95,
+      "10": 51,
+      "11": 36,
+      "12": 32,
+      "13": 23,
+      "14": 12,
+      "15": 13,
+      "16": 4,
+      "17": 11,
+      "18": 5,
+      "19": 6,
+      "20": 7,
+      "21": 3,
+      "23": 2,
+      "24": 1,
+      "25": 1
+    },
+    "per_window_max_rows": [
+      5,
+      13,
+      17,
+      12,
+      23,
+      25
+    ],
+    "one_or_two_rows": 11008,
+    "at_most_four_rows": 13213,
+    "largest_observed_group": 25,
+    "observed_graph_template_rows": 20,
+    "interpretation": "Active input rows from six verified FuseEP route captures. This measures group shape, not actual GEMM work or HBM traffic."
+  },
+  "installed_provider_source": {
+    "provider_files": 40,
+    "entry_sha256": "0a91cedd604c58ce530388ea1d8e8bb7c01ab1191a2ddc6ce2dc064c940f989c",
+    "kernel_header_sha256": "7dcef4c08c4c47e38bdd01aef0dee997798658ee4d7b871c8e6c70f7ffe596ba",
+    "distribution": {
+      "deepinfer": {
+        "identical": 40,
+        "missing": [],
+        "different": []
+      },
+      "xllm_legacy": {
+        "identical": 38,
+        "missing": [],
+        "different": [
+          "utils/hccl_shmem.hpp",
+          "utils/moe_distribute_base.h"
+        ]
+      },
+      "xllm_cann93": {
+        "identical": 0,
+        "missing": [
+          "dispatch_ffn_combine.cpp"
+        ],
+        "different": [
+          "dispatch_ffn_combine.h",
+          "dispatch_ffn_combine_kernel.hpp",
+          "dispatch_ffn_combine_tiling.h",
+          "moe_init_routing_quant_v2/moe_init_routing_quant_v2.cpp",
+          "moe_init_routing_quant_v2/moe_init_routing_quant_v2_tiling.h",
+          "moe_init_routing_quant_v2/moe_init_routing_v2_tiling.h",
+          "moe_init_routing_quant_v2/moe_v2_common.h",
+          "moe_init_routing_quant_v2/moe_v2_expert_token_out.h",
+          "moe_init_routing_quant_v2/moe_v2_fullload_dynamic_quant.h",
+          "moe_init_routing_quant_v2/moe_v2_fullload_quant.h",
+          "moe_init_routing_quant_v2/moe_v2_fullload_quant_base.h",
+          "moe_init_routing_quant_v2/moe_v2_gather_dynamic_quant.h",
+          "moe_init_routing_quant_v2/moe_v2_gather_out.h",
+          "moe_init_routing_quant_v2/moe_v2_gather_quant.h",
+          "moe_init_routing_quant_v2/moe_v2_init_routing_fullload.h",
+          "moe_init_routing_quant_v2/moe_v2_mrgsort.h",
+          "moe_init_routing_quant_v2/moe_v2_mrgsort_out.h",
+          "moe_init_routing_quant_v2/moe_v2_sort_base.h",
+          "moe_init_routing_quant_v2/moe_v2_sort_multi_core.h",
+          "moe_init_routing_quant_v2/moe_v2_sort_one_core.h",
+          "moe_init_routing_quant_v2/moe_v2_src_to_dst_and_gather.h",
+          "moe_init_routing_quant_v2/moe_v2_src_to_dst_op.h",
+          "moe_init_routing_quant_v2/moe_v2_src_to_dst_with_capacity.h",
+          "moe_init_routing_quant_v2/tiling_base.h",
+          "unpermute/moe_token_unpermute.h",
+          "unpermute/moe_token_unpermute_tiling.h",
+          "utils/block_epilogue_pertoken_row.hpp",
+          "utils/block_epilogue_pertoken_swiglu.hpp",
+          "utils/block_epilogue_pertoken_v2.hpp",
+          "utils/block_mmad_preload_async_fixpipe_quant.hpp",
+          "utils/const_args.hpp",
+          "utils/copy_gm_to_l1_custom.hpp",
+          "utils/copy_l0c_to_gm_custom.hpp",
+          "utils/dispatch_policy_custom.hpp",
+          "utils/get_tensor_addr.hpp",
+          "utils/hccl_shmem.hpp",
+          "utils/layout3d.hpp",
+          "utils/moe_distribute_base.h",
+          "utils/select_helper.hpp"
+        ]
+      }
+    },
+    "source_pack": "continuation_G58_provider_isolation_20261115/provider4",
+    "provider_opapi_sha256": "5e7735b6b84626596a5eb7ac6e4b2a028fa227ee8f267f435ca6cd5f4928fbea",
+    "binary_speed_claim": false
+  },
+  "source_audit_identity": "Installed SGLang kernel-source subtree compared with DeepInfer's pinned vLLM-Ascend e0e8dc91 package and both xLLM source trees."
+}

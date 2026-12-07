@@ -1,0 +1,14 @@
+--- a/dispatch_ffn_combine.h
++++ b/dispatch_ffn_combine.h
+@@ -268,6 +268,11 @@
+     if (expertPerRank <= 4) {
+         epilogueGranularity = expertPerRank - 1;
+     }
++    // Try an earlier GMM1-to-SwiGLU handoff on the measured W8A8 layout.
++    if (m > 0 && m <= 20 && k == 5120 && n == 4608 && topK == 6 &&
++        EP == 16 && rankSize == 16 && expertPerRank == 25 && listLen == 1 && swigluLimit == 10.0f) {
++        epilogueGranularity = 5;
++    }
+     typename MatmulKernel::Params params{
+         problemShape, static_cast<uint32_t>(EP), static_cast<uint32_t>(listLen), static_cast<uint32_t>(expertPerRank), static_cast<uint32_t>(maxOutputSize),
+         static_cast<uint32_t>(rank), static_cast<uint32_t>(rankSize),
