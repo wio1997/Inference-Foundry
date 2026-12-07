@@ -991,4 +991,8 @@ SGLang 整模首轮因新包 API 库不在原固定指纹中停在模型就绪�
 
 CANN 9.3 已生成 QLI V2 和两个 Sparse MLA 设备对象。首次安装流程因 QLI 元数据宿主编译缺少 SDK 头文件退出。补入实际存在的 SDK 头文件目录后，仅重编宿主目标并安装，三个设备对象的摘要保持一致。已核对两个 vendor 和八个 ACLNN 导出。新版包已排队做实机复测。[打包回执](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/v41-attention-provider/host-pack-receipt.json)
 
-计分中的 xLLM 已完成冷 128K 的 16 条预热，输入、前缀与编译检查通过，32 条正式已开始。SGLang split 22 对照臂的冷 64K/128K 正式已通过，输出分别为 247.46/158.7379 token/s。256K 与 split 5 仍待计分。[首臂回执](sglang-decode-replica-reuse/fuseep-long-split22-accepted-prefix.json)[xLLM 预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli/xllm-v41-128k-warmup-qualified.json) [SGLang 对照入口](sglang-decode-replica-reuse/run_sglang_fuseep_model_pair.sh)
+计分中的 xLLM 已完成冷 128K 的 16 条预热，输入、前缀与编译检查通过，32 条正式已开始。SGLang split 22 对照臂的冷 64K/128K/256K 正式已通过，输出分别为 247.46/158.7379/101.3642 token/s。split 5 已接续，尚无可比结果。[首臂回执](sglang-decode-replica-reuse/fuseep-long-split22-accepted-prefix.json)[xLLM 预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli/xllm-v41-128k-warmup-qualified.json) [SGLang 对照入口](sglang-decode-replica-reuse/run_sglang_fuseep_model_pair.sh)
+
+### DeepInfer 混跑阶段的 Prefill 预算
+
+按正式请求的 SQLite 时间边界读四个驱动 rank 的日志。纯 Decode 活跃窗口中，设备前向均值约 55–58 ms。混跑窗口中，本地 Decode 步间隔约 427–1134 ms，包含等待和其他 rank 的工作。先以调度候选检验这些等待能否减少。候选复用现有投票，在有活跃 Decode 时限制当轮 Prefill，下一轮让出一个 Decode 步。四 rank CPU 夹具验证了单组和全组活跃时的步型、预算与恢复。冷 64K 同扩展双臂已通过预检，等待先行作业释放资源。[计时、编译与调度回执](deepinfer-packed-service/mixed-prefill-budget/mixed-prefill-budget-evidence.json)
