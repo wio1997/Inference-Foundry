@@ -13,6 +13,11 @@ length=${7:?Long input length required}
 cd "$stage"
 sha256sum --strict --quiet -c pair-input.sha256
 printf 'waiting-quality\n' >queue.phase
+deadline=$((SECONDS + 64800))
+until [[ -s "$quality/quality.exit" ]]; do
+    ((SECONDS < deadline)) || exit 75
+    sleep 30
+done
 exec {guard}<"$root/log/deepinfer-head32-quality.lock"
 flock -s -w 64800 "$guard"
 test "$(cat "$quality/quality.exit")" = 0

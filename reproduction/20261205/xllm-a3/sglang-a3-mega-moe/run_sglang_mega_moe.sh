@@ -25,7 +25,8 @@ trap finish EXIT
 
 if [[ "$first" == all && "$second" == all ]]; then
     logical=({0..15})
-    lease_seconds=3600
+    lease_seconds=${TASK18_MEGA_MOE_FULL_WAIT_SECONDS:-3600}
+    [[ "$lease_seconds" =~ ^[0-9]+$ ]]
     cpu_slots=24
     memory=96g
 else

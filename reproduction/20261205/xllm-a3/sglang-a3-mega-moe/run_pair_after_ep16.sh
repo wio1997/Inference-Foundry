@@ -17,7 +17,9 @@ ssh_probe=(ssh -n -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=
     -o "UserKnownHostsFile=$known_hosts" "$peer")
 
 printf 'waiting-ep16\n' >queue.phase
-deadline=$((SECONDS + 7200))
+proof_wait=${TASK18_EP16_PROOF_WAIT_SECONDS:-7200}
+[[ "$proof_wait" =~ ^[1-9][0-9]*$ ]]
+deadline=$((SECONDS + proof_wait))
 while :; do
     status=$("${ssh_probe[@]}" "cd '$probe' && if test -s probe.exit; then cat probe.exit; elif kill -0 \$(cat probe.pid) 2>/dev/null; then printf running; else printf missing; fi") || status=unreachable
     case "$status" in
