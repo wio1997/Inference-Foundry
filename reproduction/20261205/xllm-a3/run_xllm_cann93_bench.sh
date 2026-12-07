@@ -57,6 +57,11 @@ if [[ -n "$pr3011_engram_overlay" ]]; then
   pr3011_engram_overlay=$(realpath -- "$pr3011_engram_overlay")
   [[ "$runtime_profile" == pr3011 && "$pr3011_engram_overlay" == "$root/"* && -s "$pr3011_engram_overlay" ]]
 fi
+pr3011_triton_seed=${TASK18_XLLM_PR3011_TRITON_SEED:-}
+if [[ -n "$pr3011_triton_seed" ]]; then
+  pr3011_triton_seed=$(realpath -- "$pr3011_triton_seed")
+  [[ "$runtime_profile" == pr3011 && "$pr3011_triton_seed" == "$root/"* && -n "$pr3011_engram_overlay" ]]
+fi
 csa2_query_tile_overlay=${TASK18_XLLM_CSA2_QUERY_TILE_OVERLAY:-}
 if [[ -n "$csa2_query_tile_overlay" ]]; then
   csa2_query_tile_overlay=$(realpath -- "$csa2_query_tile_overlay")
@@ -237,6 +242,11 @@ else
 fi
 printf '%s\n' "$run" >"$pointer.next"
 mv -f -- "$pointer.next" "$pointer"
+if [[ -n "$pr3011_triton_seed" ]]; then
+  ionice -c 3 nice -n 15 python3 -B "$pr3011_triton_seed/stage_triton_warmup_seed.py" apply \
+    "$pr3011_triton_seed/triton-seed" "$pr3011_triton_seed/runtime" "$run" \
+    --image "$image" --indexer int8 >"$run/triton-seed.json"
+fi
 if [[ -n "$projection_overlay" ]]; then
   sha256sum "$projection_overlay" >"$run/projection-overlay.sha256"
 fi
@@ -405,14 +415,34 @@ campaign_args=(--campaign-seconds 10800)
 if [[ "$runtime_profile" == pr3011 ]]; then
   campaign_args=(--campaign-seconds 43200 --phase-seconds 5400)
 fi
+benchmark_status=0
 python3 "$root/run_xllm_aisbench.py" --engine xllm --run "$run" --model "$model" \
-  --reference-tools "$root/aisbench-tools" "${campaign_args[@]}" --profiles "${profiles[@]}"
+  --reference-tools "$root/aisbench-tools" "${campaign_args[@]}" --profiles "${profiles[@]}" || benchmark_status=$?
 if [[ "$runtime_profile" == pr3011 ]]; then
   # Score the frozen performance windows before submitting retrieval probes.
   for profile in "${profiles[@]}"; do
+    formal="$run/aisbench/formal_${profile}_validated.json"
+    [[ -s "$formal" ]] || continue
+    if ! python3 -B - "$formal" "$profile" <<'PY'
+from pathlib import Path
+import json
+import sys
+
+score = json.loads(Path(sys.argv[1]).read_bytes())
+req = score['request']
+sys.exit(0 if score['steady_activity_passed']
+         and score['xllm_counters']['zero_prefix_hits_with_expected_admissions']
+         and req['exact_actual_inputs_match_shared_dataset']
+         and (req['input_tokens'], req['successful'], req['output_tokens'], req['max_concurrency'])
+             == (int(sys.argv[2]), 32, 1024, 16) else 1)
+PY
+    then
+      continue
+    fi
     receipt="$run/fixed-answer-$profile.json"
-    docker exec -i "$name" python3 -B - pr3011 --input-tokens "$profile" \
+    docker exec -i -e no_proxy=127.0.0.1,localhost "$name" python3 -B - pr3011 --input-tokens "$profile" \
       --url http://127.0.0.1:18518/v1/completions <"$quality_probe" >"$receipt.next"
     mv -- "$receipt.next" "$receipt"
   done
 fi
+exit "$benchmark_status"

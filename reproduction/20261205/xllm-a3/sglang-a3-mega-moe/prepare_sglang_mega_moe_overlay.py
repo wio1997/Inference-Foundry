@@ -34,8 +34,10 @@ def prepare(runtime, output):
         fuseep,
         "    _load_binding()\n    group = get_parallel().moe_ep_group.device_group\n",
         """    routed_mega_moe = getattr(layer, "task18_routed_mega_moe", None)
-    if routed_mega_moe is not None and routed_mega_moe.supported_batch():
-        return routed_mega_moe(hidden_states, topk_output)
+    if routed_mega_moe is not None:
+        dispatch_rows = routed_mega_moe.batch_dispatch_rows()
+        if dispatch_rows:
+            return routed_mega_moe(hidden_states, topk_output, dispatch_rows=dispatch_rows)
     _load_binding()
     group = get_parallel().moe_ep_group.device_group
 """,

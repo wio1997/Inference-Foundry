@@ -50,24 +50,35 @@ class RoutedExperts:
         self.banks = banks
 
     @staticmethod
-    def supported_batch():
+    def batch_dispatch_rows():
         from sglang.srt.layers.dp_attention import get_dp_global_num_tokens
 
         global_tokens = get_dp_global_num_tokens()
         # Every EP rank must choose the same collective, including an idle DP group.
-        return global_tokens is not None and max(global_tokens) <= MAX_ROWS
+        if not global_tokens:
+            return 0
+        rows = max(1, max(global_tokens))
+        return rows if rows <= MAX_ROWS else 0
 
-    def __call__(self, hidden, topk):
+    def __call__(self, hidden, topk, *, dispatch_rows=None):
         if hidden.ndim != 2 or hidden.shape[1] != HIDDEN or hidden.dtype != torch.bfloat16:
             raise ValueError("Unexpected MegaMoE input activation geometry")
         ids = topk.topk_ids.to(torch.int32)
         probs = topk.topk_weights.to(torch.float32)
         rows = hidden.shape[0]
-        if rows == 0:
-            # The native operator still receives peers' routed tokens on this rank.
-            hidden = hidden.new_zeros((1, HIDDEN))
-            ids = ids.new_zeros((1, TOP_K))
-            probs = probs.new_zeros((1, TOP_K))
+        dispatch_rows = max(1, rows) if dispatch_rows is None else dispatch_rows
+        if not max(1, rows) <= dispatch_rows <= MAX_ROWS:
+            raise ValueError("Invalid common MegaMoE dispatch shape")
+        if dispatch_rows > rows:
+            # The collective uses one physical row count over the EP group.
+            # Padded senders still process tokens routed from their peers.
+            dispatch_hidden = hidden.new_zeros((dispatch_rows, HIDDEN))
+            dispatch_ids = ids.new_zeros((dispatch_rows, TOP_K))
+            dispatch_probs = probs.new_zeros((dispatch_rows, TOP_K))
+            dispatch_hidden[:rows].copy_(hidden)
+            dispatch_ids[:rows].copy_(ids)
+            dispatch_probs[:rows].copy_(probs)
+            hidden, ids, probs = dispatch_hidden, dispatch_ids, dispatch_probs
         active = probs.ne(0).any(dim=-1)
         ids = torch.where(active[:, None], ids, 0)
         up, down, scale_up, scale_down = self.banks
@@ -76,9 +87,7 @@ class RoutedExperts:
             l1_weights_sf=scale_up, l2_weights_sf=scale_down,
             x_active_mask=active.to(torch.int8), activation_clamp=CLAMP,
         )
-        if rows == 0:
-            return output[:0]
-        return output.masked_fill(~active[:, None], 0)
+        return output[:rows].masked_fill(~active[:rows, None], 0)
 
 
 def raise_if_any_rank_failed(group, device, error):

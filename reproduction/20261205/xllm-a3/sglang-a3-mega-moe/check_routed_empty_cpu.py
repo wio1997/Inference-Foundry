@@ -31,17 +31,17 @@ def main():
         if shape:
             weights[1].zero_()
         route = SimpleNamespace(topk_ids=torch.ones(shape, TOP_K, dtype=torch.int32), topk_weights=weights)
-        output = adapter(hidden, route)
+        output = adapter(hidden, route, dispatch_rows=4)
         assert output.shape == hidden.shape
         if shape:
             assert torch.all(output[0] == 7) and torch.all(output[1] == 0)
-    assert calls[0] == (1, [[0] * TOP_K], [[0] * TOP_K], [0])
-    assert calls[1][3] == [1, 0]
-    for tokens, expected in ((None, False), ([0, 1, MAX_ROWS, 9], True),
-                             ([0, 1, MAX_ROWS + 1, 9], False)):
+    assert calls[0] == (4, [[0] * TOP_K] * 4, [[0] * TOP_K] * 4, [0] * 4)
+    assert calls[1][0] == 4 and calls[1][3] == [1, 0, 0, 0]
+    for tokens, expected in ((None, 0), ([0, 0, 0, 0], 1), ([0, 1, MAX_ROWS, 9], MAX_ROWS),
+                             ([0, 1, MAX_ROWS + 1, 9], 0)):
         dp_attention.get_dp_global_num_tokens = lambda: tokens
-        assert adapter.supported_batch() is expected
-    print(json.dumps({"empty_sender_still_calls_transport": True, "inactive_dummy_rows": 1,
+        assert adapter.batch_dispatch_rows() == expected
+    print(json.dumps({"empty_sender_still_calls_transport": True, "shared_physical_dispatch_rows": 4,
                       "empty_output_shape_preserved": True, "mixed_padding_checked": True,
                       "dp_global_max_rows_checked": True, "hardware_transport_measured": False}))
 

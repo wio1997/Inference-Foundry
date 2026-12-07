@@ -98,7 +98,7 @@ def check_geometry(mega_moe, context, rank, world, device, rows, banks, shared, 
         topk = SimpleNamespace(topk_ids=indices, topk_weights=routed_probabilities)
 
         def forward():
-            result = adapter(tokens, topk)
+            result = adapter(tokens, topk, dispatch_rows=rows)
             return result, routed_counts[0]
 
     expected = set_input(0)
@@ -126,7 +126,7 @@ def check_geometry(mega_moe, context, rank, world, device, rows, banks, shared, 
         "active_rows": int(active.sum()), "shared_expert": bool(shared),
         "expert_counts_match": True, "eager_max_abs": eager_error, "replay_max_abs": errors,
         "local_input_rows": len(active), "received_routes": sum(expected_counts),
-        "zero_senders": zero_senders,
+        "zero_senders": zero_senders, "physical_dispatch_rows": rows,
     }
 
 
@@ -137,7 +137,10 @@ def main():
     parser.add_argument("--routed-only", action="store_true")
     parser.add_argument("--prefill", action="store_true", help="also check 2048 rows without graph capture")
     parser.add_argument("--zero-senders", action="store_true", help="also exercise empty local graph inputs")
+    parser.add_argument("--empty-only", action="store_true", help="run only the mixed empty-sender check")
     args = parser.parse_args()
+    if args.empty_only and not args.zero_senders:
+        parser.error("--empty-only requires --zero-senders")
     if args.zero_senders and not args.routed_only:
         parser.error("--zero-senders requires --routed-only")
     rank = int(os.environ["LOCAL_RANK"])
@@ -170,13 +173,14 @@ def main():
                 list(scale1.reshape(args.local_experts, 2 * INTERMEDIATE).unbind()),
                 list(scale2.reshape(args.local_experts, HIDDEN).unbind()),
             )
-            modes = ({},) if args.routed_only else ({}, shared_weights(device))
-            row_counts = (5, 20, 2048) if args.prefill else (5, 20)
-            for extra in modes:
-                for rows in row_counts:
-                    result = check_geometry(mega_moe, context, rank, world, device, rows, banks, extra,
-                                            capture_graph=rows != 2048)
-                    print(json.dumps(result), flush=True)
+            if not args.empty_only:
+                modes = ({},) if args.routed_only else ({}, shared_weights(device))
+                row_counts = (5, 20, 2048) if args.prefill else (5, 20)
+                for extra in modes:
+                    for rows in row_counts:
+                        result = check_geometry(mega_moe, context, rank, world, device, rows, banks, extra,
+                                                capture_graph=rows != 2048)
+                        print(json.dumps(result), flush=True)
             if args.zero_senders:
                 for rows in (5, 20):
                     result = check_geometry(mega_moe, context, rank, world, device, rows, banks, {},
