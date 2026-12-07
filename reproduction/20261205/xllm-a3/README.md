@@ -1110,3 +1110,11 @@ DeepInfer packed Prefill 现有五段分别复制查询并做归一化合并。�
 分组 INT8 加分页候选冷 32K 的首轮预热完成 16/16，实际冻结输入和零前缀均通过。客户端原始时间跨度 900.16 秒，12 个编译产物发生变化，控制器保留原件并自动重新预热。当前正式吞吐待收。已设置同一结果目录的原始 SQLite 审计。[预热及诊断摘要](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/warmup32-and-prefill-recovery.json)
 
 同一节点的历史 CANN 9.1 xLLM 包源码包含原生分页 SWA 和压缩 MLA 路径。当前候选的原生 MLA 有零缓存反例，因此保留现有参考 Prefill。已编译精确的输出缓冲区初始化变体，用零值和固定非零值区分部分未写入输出与上游错误。另一条共享 KV 的 BF16 fused Prefill 在 CPU 通过掩码、空行和有无 sink 对照，备用设备使用现有 Ascend Runtime 与显式设备挂载都在 HAL 枚举阶段退出。两条均无新设备成绩。[输出缓冲探针](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/prepare_native_mla_output_probe.py) [共享 KV 探针](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/probe_xllm_shared_kv_prefill.py)
+
+### xLLM 第二次预热故障与共享 KV Prefill 真机结果
+
+分组 INT8 的冷 32K 第二次预热在图执行中退出。设备原始 PLOG 中最先定位到 `XllmKernelQuantLightningIndexerV2Va`，随后出现流错误和进程归属变化。用实际绑定做 C1/C2 单卡图回放，完整、部分、空槽及补回并换页表均通过有效查询的 eager 对照，尚未复现整模故障，分组 INT8 路径仍需归因。[第二次预热原件与边界](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/warmup-replay-fault-and-shared-prefill-rollout.json)
+
+共享 KV 的 BF16 fused attention 在相同可见性和 sink 下通过四组 910C 实机对照。C2 的 8192 行、16384 压缩键从 181.16 降到 66.40 ms，最大 BF16 差 0.000244141，额外峰值约增 38 MiB。四组最大 BF16 差 0.001953125，当前为算子级。保持已存在的 Triton 快路，只在核验的 dense 几何接入。带分页的新候选已在相同参考主机用 auto 索引类型启动，独立于原生 INT8 排查，整模短请求与正式吞吐待收。[设备对照](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/qli-replay-and-shared-kv-device.json)
+
+DeepInfer C1 前缀与滑窗合并候选已在可用逻辑设备运行到 SparseFlashMla tiling 并收到 EZ1008，继续使用现有 packed 路径。[设备回执索引](deepinfer-packed-service/one-query-prefill/one-query-prefill-preflight.json)
