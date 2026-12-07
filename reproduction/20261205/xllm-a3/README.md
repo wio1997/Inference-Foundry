@@ -942,3 +942,9 @@ SGLang 首次启动在加载 FuseEP 原生库时退出。按原版计分运行�
 按固定镜像实际代码，在目标校验图中记录 FuseEP 的物理专家 ID 和有效行掩码，完成对应图回放后才取样。固定 ARM64 镜像的 CPU 夹具核对 40 层和每 rank 六次的采样上限，冷 32K/C16 的冻结输入验证通过。诊断按既有设备锁排在 DeepInfer 64K 对照之后。图上路由、设备耗时和端到端吞吐仍待核实。 [预检回执](sglang-decode-replica-reuse/decode-route-capture-preflight.json)
 
 用实际 EP16 placement 构造的反例表明，即使单个发送端的峰值未增长，跨接收端合并仍可把全局接收峰值从 3 增到 4。只在同一接收端内合并，示例的每条发送链路负载保持一致，活动物理专家可从 2 降到 1。两者均在合成路由上验证。实际回放采样用于判断这种局部机会的频率，并为后续图时延实测筛选候选。 [放置反例](sglang-decode-replica-reuse/replica-guard-real-placement-fixture.json) · [离线复算入口](sglang-decode-replica-reuse/analyze_ep16_routes.py)
+
+### DeepInfer 64K 调度控制臂与 xLLM 长档续测
+
+DeepInfer packed 的 0 臂在同一扩展上通过冷 64K 正式，32 条满长、冻结输入、零编译。独立 SQLite 复算为 104.8383 token/s，平均 TTFT 47.508 秒，流式首 token 至结束均值 106.032 秒。原 packed 在该设备的同档为 102.1355 token/s。改为 4 次投票的候选臂已接续，其得分与输出质量待收。 [0 臂正式回执](deepinfer-prefill-coalescing/packed-coalescing-64k-arm0-qualified.json)
+
+xLLM 重启后的首次冷 64K 预热完成 16 条满长输出，客户端耗时 2112.45 秒。窗口内 12 项 QK、PV 及 launcher 编译产物变化，计分入口保留本轮并重做预热。日志中 16 rank 的目标图捕获并集为 15.52 秒，占客户端墙时 0.73%。rank 0 的 target、draft、validation 累计分别为 1858.42、60.77、0.68 秒，计数涵盖的执行边界需要进一步拆解。旧缓存的组数据仍指向旧运行目录，PV 二进制不同且缺两份 launcher，当前续测继续使用本轮已生成的缓存。 [预热诊断](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-64k-recovery-compile-affected-warmup.json) · [复算入口](audit_xllm_compile_affected_warmup.py)
