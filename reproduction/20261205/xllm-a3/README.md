@@ -1118,3 +1118,5 @@ DeepInfer packed Prefill 现有五段分别复制查询并做归一化合并。�
 共享 KV 的 BF16 fused attention 在相同可见性和 sink 下通过四组 910C 实机对照。C2 的 8192 行、16384 压缩键从 181.16 降到 66.40 ms，最大 BF16 差 0.000244141，额外峰值约增 38 MiB。四组最大 BF16 差 0.001953125，当前为算子级。保持已存在的 Triton 快路，只在核验的 dense 几何接入。带分页的新候选已在相同参考主机用 auto 索引类型启动，独立于原生 INT8 排查，整模短请求与正式吞吐待收。[设备对照](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/qli-replay-and-shared-kv-device.json)
 
 DeepInfer C1 前缀与滑窗合并候选已在可用逻辑设备运行到 SparseFlashMla tiling 并收到 EZ1008，继续使用现有 packed 路径。[设备回执索引](deepinfer-packed-service/one-query-prefill/one-query-prefill-preflight.json)
+
+新 xLLM 组合已确认 16 个 rank 均使用 auto 索引，目标图重放通过。短请求返回 16 token，共 9 轮四提案。冷 32K 预热开始，现场首次观测一个 DP 组的四个 rank 均调用共享 KV 的 C2/8192-query/4096-key 形状。正式审计已接续，未发布性能结论。[实机入口与形状见证](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-live-witness.json)
