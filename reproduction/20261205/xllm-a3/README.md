@@ -1254,3 +1254,13 @@ xLLM 冷 256K 已预置条件续跑。原任务继续执行，只有正式阶段
 在固定镜像的 910C 单逻辑卡上，广播展开、预计算列索引和原 `repeat_interleave` 在三组形状逐值相同。ACLGraph 捕获后更换输入及全空行也通过。实际出现的 `[5,4098]→[5,32784]` 形状的图重放设备耗时中位数为 22.6492→0.0327 ms，尾块和 20 行的结果同向。已在隔离运行包替换两处扩展，重新生成校验清单，旧运行包逐文件校验仍通过。相同冷 32K/C16 和四提案的整模诊断容器已运行，设备窗口和端到端收益待收。[单卡和整模预检](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/candidate-mask-expansion-910c-and-live-preflight.json) [探针](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/probe_xllm_candidate_mask_expansion.py) [运行包补丁入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/stage_xllm_mask_broadcast.py)
 
 xLLM 原冷 256K 正式在 9384.115 秒时遇到 43200 秒整轮时限，早于 10800 秒单阶段时限。主控日志和阶段边界证实了退出原因。已修复主控超时回执并安排同机条件重跑，沿用原引擎和冻结负载，待现有参考组结束后开始。[超时与续跑回执](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/xllm-formal256-campaign-timeout-recovery.json)
+
+### xLLM QLI V3 单卡资格与掩码整模诊断
+
+QLI V3 补齐 CANN 注册、AiCPU、OP API 与 Torch 绑定后，构建机仍未通过 HAL 枚举。同一包经摘要校验转到已经验证设备访问的 910C。C1/C2 均完成 5 行、4 槽的 eager 和 ACLGraph 重放。在 1024 键验证精确索引集合，扩至 32784 键后验证因果索引、唯一性、数量和精确 TopK 分数。多个 FP16 分数相同时允许等分键。四组均覆盖空槽和长度变化，设备门禁退出 0，待验证模型调用。[设备回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/xllm-upstream-qli-v3-same-image-device-qualified.json) [运行包构建](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/assemble_xllm_qli_v3_probe_package.sh) [设备入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/run_xllm_qli_v3_probe.sh)
+
+同机冷 32K 整模诊断中，两路设备时间线各 25 个展开记录都降为 0。两路非通信活动区间各少 579.0 和 552.4 ms，通信区间变化方向不同。通信主要来自 AllGather 和 AllReduce。已启动该改动的同机正式配对，使用相同原始请求、模型、四提案和 AISBench 入口，待收正式结果。[整模设备对照](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-broadcast-mask-model-decode-comparison.json) [正式配对入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/run_xllm_mask_formal_pair.sh)
+
+### xLLM 主机上的 vLLM 四提案参考
+
+同一主机的 vLLM 四档通过独立 SQLite、冻结输入及稳态检查。32K、64K、128K、256K 输出吞吐分别为 369.9151、225.0175、127.7705、72.8107 token/s。当前 xLLM 已验收的前三档均低于这组参考，256K 待续测。256K 首次续测因私有 runner 未传入任务根在客户端预检退出，已显式传入任务根并重新启动同配方。[四档参考及延迟](vllm-same-host-reference/xllm-host-vllm-four-proposal-4tier-qualified.json)
