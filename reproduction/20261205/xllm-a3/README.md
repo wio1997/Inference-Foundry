@@ -1048,3 +1048,9 @@ xLLM 原生探针的备用入口按既有非零逻辑卡成功记录复用 login
 更新后的 INT8 运行包首次看到 C1/C2 的 native QLI 调用时按 rank 记录数据类型、行数和候选块大小。计分脚本在完成原有验收后检查实际引擎、16 个 rank 参数、两种压缩比率和三个 provider 文件摘要。对照臂核对仍为 auto，且没有原生 INT8 调用标记。实际 Python 入口的四组 CPU 夹具通过，空调用回执和无效 provider 摘要被拒绝。整模指标仍待在 910C 检验。[调用见证回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-witness/native-witness-package.json)
 
 非零逻辑卡 10 备用探针已取得物理 5 的双锁并实际起容器。QLI 与 MLA 两个进程均在 TorchNPU 可见设备检查退出，未运行算子。主节点物理 0 的原修正夹具仍等待原有资源队列。
+
+### xLLM 原生设备通过与 SGLang 同包重复
+
+CANN 9.3 的修正夹具已在 910C 物理/逻辑 0 通过。分组 QLI 的 C1/C2 与等宽、混合宽度组合中，源层和消费层的因果 Top-K 逐值一致。Sparse MLA 的五行验证夹具在 1536 行上下文和 768 行压缩缓存中输出逐值一致。新 INT8 整模四档已排在原计分节点的当前 xLLM 和同机参考之后。[设备及四档入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-witness/corrected-attention-device-pass.json)
+
+相同 split 5、归一化启动参数和实际 provider 的冷 32K 吞吐为 398.7703→396.3540 token/s，完整文本仍是 0/32 相同。四个短冒烟返回中有 2 个文本相同。这个结果确认相同配置下也存在输出波动，任务准确性另用有标准答案的固定检索。四个长度各 16 个检索输入已经用实际 tokenizer 验证，尚无模型得分。[同包复跑](sglang-decode-replica-reuse/fuseep-split5-32k-repeat-verified.json) [长档质量输入](deepinfer-packed-service/long-retrieval-quality-inputs-verified.json)
