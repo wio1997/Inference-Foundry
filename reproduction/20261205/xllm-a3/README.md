@@ -1222,3 +1222,13 @@ SGLang 两臂的原组正式完成冷 256K/C16，32 条均为 1024 输出，输�
 两臂均通过冷 256K/C16 的正式资格，32 条各 1024 输出，冻结输入、两个阶段零编译和实际归属核对通过。独立 SQLite 确认原布局 107.3778 token/s，选择性回退 111.2062 token/s，单次配对提升 3.57%。平均/P99 TTFT 55.266/117.435→58.282/117.778 秒，TPOT 89.5/179.5→81.5/126.8 ms。正式墙时 305.1655→294.6598 秒，主要对应客户端混合区间 249.1544→239.0276 秒。此结果限同机冷 256K 一组配对，尚未达到阶段融合目标。[正式配对与独立时间线](virtual-service/qli-token-merge/score-probe/selected-group-same-host-formal256-pair.json)
 
 同卡对 2048 行的五档合成逻辑键长度测量已完成，逐值均通过。32K/64K 在页表已准备时仍比原路径慢，128K 约需复用 12 次才覆盖一次准备成本。196608 与 253952 键在当前夹具中各需 2 次。保留现有 196608 门槛，这组微基准尚不足以改小上下文配置。[逻辑键长度和复用成本](virtual-service/qli-token-merge/score-probe/selected-group-logical-length-break-even.json)
+
+### 独立采集的镜像与容器恢复
+
+公开镜像有一层约 4.57 GB 持续重试。采集节点从已有同一镜像的节点接收归档并校验，Docker 导入后确认了原有 Linux ARM64 镜像配置摘要。首个采集容器在 OCI 阶段退出 125。启动器和上下文助手的目标文件不存在，运行时在只读任务目录下无法创建。入口现预置内容一致的目标文件，仍按原方式挂载。断网 CPU 容器通过两份文件的挂载和内容检查，修复后的原生采集容器已运行，设备时间线待导出。12 月 7 日合入的上游算子打包提交 `169c53edda45` 晚于该镜像构建。[恢复回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-decode-profile-image-mount-recovery.json) [采集入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/run_xllm_decode_profile_peer.sh)
+
+### 关闭 FuseEP 路由工作区后的冷 256K 对照
+
+两臂均关闭 FuseEP 路由工作区，候选启用选择性四行组回退。冷 256K 诊断通过 C16 下 32 条输入、每条 1024 输出和 4224 次保护调用检查。正式对照已启动，待收两臂独立客户端结果。该对照用来检验四行组回退能否与现有 Engram 配方叠加。[严格验证与计分预检](virtual-service/qli-token-merge/score-probe/workspace-off-qli-strict-and-formal-preflight.json) [运行入口](virtual-service/qli-token-merge/score-probe/run_sglang_qli_workspace_off_pair.sh)
+
+xLLM 冷 256K 已预置条件续跑。原任务继续执行，只有正式阶段记录退出码 124 且命中原 10800 秒客户端时限时才触发。续跑等待已排队的同机参考组并沿用相同引擎和冻结负载，延长客户端时限至 28800 秒。[续跑条件](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/xllm-formal256-timeout-followup-preflight.json) [队列入口](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/queue_xllm_256k_after_timeout.sh)

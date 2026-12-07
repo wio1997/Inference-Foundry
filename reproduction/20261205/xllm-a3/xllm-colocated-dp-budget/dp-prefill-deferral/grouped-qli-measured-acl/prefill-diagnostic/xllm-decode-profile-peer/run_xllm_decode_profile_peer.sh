@@ -12,17 +12,30 @@ trap finish EXIT
 trap 'exit 143' TERM
 test -s peer-profile-preflight.json
 sha256sum --check --quiet peer-profile.sha256
-deadline=$((SECONDS + 4800))
-until [[ -s pull.exit ]]; do
-    (( SECONDS < deadline )) || exit 73
-    sleep 30
-done
-test "$(cat pull.exit)" = 0
 image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
+if [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image" 2>/dev/null || true) != "$image arm64" ]]; then
+    deadline=$((SECONDS + 4800))
+    until [[ -s pull.exit ]]; do
+        (( SECONDS < deadline )) || exit 73
+        sleep 30
+    done
+    test "$(cat pull.exit)" = 0
+fi
 test "$(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image")" = "$image arm64"
 
 diagnostic=$(cat diagnostic.path)
 model=$(cat model.path)
+# Older runc cannot create nested file mount targets under the read-only task root.
+for mount_pair in 'grouped-profile-launch.sh:launch_xllm_pr2844_ranks.sh' \
+                  'prepare_xllm_context.py:prepare_xllm_context.py'; do
+    source="$diagnostic/${mount_pair%:*}"
+    target="$root/${mount_pair#*:}"
+    if [[ ! -e "$target" && ! -L "$target" ]]; then
+        install -m 0444 -- "$source" "$target"
+    fi
+    [[ -f "$target" && ! -L "$target" ]]
+    cmp -- "$source" "$target"
+done
 export XLLM_RUNTIME_PROFILE=current
 export TASK18_XLLM_LOCAL_SMOKE_STAGE="$root" TASK18_XLLM_LOCAL_ACL_BENCH=1
 export TASK18_XLLM_ACL_TRIAL_STAGE="$(cat trial.path)"
