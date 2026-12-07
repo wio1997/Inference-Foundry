@@ -1172,3 +1172,5 @@ DeepInfer 页归并在原 Ascend Triton 中将有效页的 bool 指针负载降�
 冻结冷 256K、C16 诊断中，rank 12 的 C1 第 141 行在缓存复用时交换一个索引，两臂均有 512 项，页表、候选块回映射和可见性核对通过。换入换出的参考分数差约 1.50×10⁻¹¹，即 0.26 个 FP32 ULP，一次 FP32 舍入均为 `0x3a03d341`。参考使用 FP16 中间操作数与宽累加，并记录了半精度次正规数。设备原始分数未返回，实际原生累加与次正规数处理未确认。服务保留逐值保护并退出，原 QLI 继续计分。[真实错位行回执](virtual-service/qli-token-merge/sglang-real-256k-cutoff-margin.json)
 
 DeepInfer 用相邻八个 head 为一组后，四组 packed Prefill 设备测试输出与 LSE 均逐位一致，额外峰值各下降 20 MiB，同卡耗时分别从 10.04/9.83/30.35/39.16 ms 降至 8.56/8.51/28.64/34.03 ms。已准备同一备用 910C 的原 packed／head 分块冷 32K/C16 正式对照，采用相同模型、三层草稿配置与固定四提案。输入和编译状态须通过原资格校验，整模收益待结果。[分块设备回执](deepinfer-packed-service/fused-page-merge/packed-fused-head-tile-device.json)
+
+首轮整模对照在租约前发现独立启动目录缺少已验证的整棵 packed 源码树和近期容器占用检查。已从原计分包复制并校验上述依赖，分别物化原归并与 head 分块源码。重建入口沿用原分块权重装载与设备双锁，并已创建原归并组运行目录。两组仍须各自通过冷态预热、输出和编译状态验收。[整模对照准备入口](deepinfer-packed-service/fused-page-merge/prepare_deepinfer_merge_model_pair.py)
