@@ -978,3 +978,5 @@ xLLM 的第二次冷 64K 预热通过 16 条满长、冻结输入、零前缀命
 xLLM 当前 V4.1 分组缓存为 C1/C2 源层分配模型 dtype 的索引张量。历史快路径同时分配 INT8 索引与 FP16 scale，按该格式计费，使用候选块式 QLI V2 与 Sparse MLA。旧版专用 OpAPI 在当前 ARM64 CANN 9.3 镜像能解析相应入口，旧完整 Torch 扩展因缺少 SetExecConfig 无法加载。已提取原 QLI/MLA 两份绑定源码重编译为独立扩展，在同一 Python 进程和当前扩展共同载入并核对 schema。真机单卡探针等待资源，尚未修改现行整模。 [ABI 与构建回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-cann93-attention-bridge-abi.json)
 
 SGLang 整模首轮因新包 API 库不在原固定指纹中停在模型就绪前。用两份 EP16 已通过包的共同 API 库指纹重新固定，并在容器核对三个设备对象。控制臂映射覆盖 16 个进程，冷 32K 正式独立复算为 386.998 token/s。候选臂已通过就绪和 provider 核对，正式数据待收。 [重试与控制臂回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-provider-pin-retry.json)
+
+同机 32K 两臂均正式通过，16 个进程映射预期 API 库，实际三个设备对象均与各自包一致。输出吞吐从 386.9980 升至 398.7703 token/s，单轮对照 +3.04%。平均 TTFT 7177.9→7150.2 ms，平均 TPOT 30.4→30.5 ms/token，P99 TPOT 下降 13.84%。客户端纯流式区间缩短 3.81 秒，同时有等待首 token 和流式输出的区间增加 1.31 秒。两臂通过合格预热时的吞吐有差异，稳定收益、其他长度与模型质量仍待复验。 [两臂原始资格与独立 SQLite 复算](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-32k-qualified.json)

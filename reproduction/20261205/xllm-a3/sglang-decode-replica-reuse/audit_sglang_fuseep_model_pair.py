@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 
+from compare_cold_client_windows import summarize
 from export_sglang_receipt import inspect_phase
 
 
@@ -41,12 +42,15 @@ def audit(stage, reference_tools):
             raise ValueError("The 32K phase receipts are incomplete")
         audited = [inspect_phase(receipt.parent, phase, load_times) for phase in checks]
         audited_formal, = (phase for phase in audited if phase["phase"] == "formal")
+        client_summary = summarize(audited_formal)
+        client_summary.pop("raw_sha256")
         results[str(split)] = {
             "run_id": accepted["run_id"],
             "accepted_receipt_sha256": hashlib.sha256(receipt.read_bytes()).hexdigest(),
             "provider": mapped,
             "formal_metrics": metrics,
             "independent_output_tps": audited_formal["output_tokens_per_s"],
+            "client_windows": client_summary,
             "phases": [{k: v for k, v in phase.items() if k != "timestamps_s"} for phase in audited],
         }
     requested = ("aggregate_output_tokens_per_s", "ttft_mean_ms", "ttft_p99_ms", "tpot_mean_ms", "tpot_p99_ms")
