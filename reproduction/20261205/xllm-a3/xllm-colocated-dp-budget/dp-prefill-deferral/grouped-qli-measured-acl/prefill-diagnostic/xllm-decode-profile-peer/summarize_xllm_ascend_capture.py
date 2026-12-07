@@ -11,6 +11,12 @@ from pathlib import Path
 from summarize_sglang_prefill_device_coverage import interval_union
 
 
+CSV_SCHEMAS = (
+    ("Name", "Start Time(us)", "Duration(us)"),
+    ("Op Name", "Task Start Time(us)", "Task Duration(us)"),
+)
+
+
 def category(name):
     name = name.lower()
     if "quantlightningindexer" in name:
@@ -28,30 +34,42 @@ def summarize(files):
     devices = defaultdict(list)
     sources = {}
     for file in files:
-        sources[file.name] = sha256(file.read_bytes()).hexdigest()
+        checksum = sha256()
+        with file.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1 << 20), b""):
+                checksum.update(chunk)
+        sources[file.name] = checksum.hexdigest()
         with file.open(newline="") as stream:
-            for row in csv.DictReader(stream):
+            reader = csv.DictReader(stream)
+            columns = set(reader.fieldnames or ())
+            matching = [schema for schema in CSV_SCHEMAS if {"Device_id", *schema} <= columns]
+            if len(matching) != 1:
+                raise ValueError(f"Unrecognized Ascend timing report: {file.name}")
+            name_column, start_column, duration_column = matching[0]
+            for row in reader:
                 device = row["Device_id"]
-                start = Decimal(row["Start Time(us)"].strip())
-                duration = Decimal(row["Duration(us)"].strip())
+                start = Decimal(row[start_column].strip())
+                duration = Decimal(row[duration_column].strip())
                 if not start.is_finite() or not duration.is_finite() or start < 0 or duration < 0:
                     raise ValueError("Invalid Ascend device interval")
                 if duration:
-                    devices[device].append((row["Name"], start, start + duration))
+                    name = row[name_column]
+                    group = "collectives" if row.get("Task Type") == "COMMUNICATION" else category(name)
+                    devices[device].append((name, group, start, start + duration))
     if len(devices) != 1:
         raise ValueError("Expected one device clock in one rank capture")
     device, items = next(iter(devices.items()))
     names, groups = defaultdict(list), defaultdict(list)
-    for name, left, right in items:
+    for name, group, left, right in items:
         names[name].append((left, right))
-        groups[category(name)].append((left, right))
-    span = max(b for _, _, b in items) - min(a for _, a, _ in items)
+        groups[group].append((left, right))
+    span = max(b for _, _, _, b in items) - min(a for _, _, a, _ in items)
     return {
         "scope": "One device clock. Category unions may overlap. Fused MoE may contain internal communication.",
         "device_id": device,
         "activity_count": len(items),
         "profile_activity_span_ms": float(span / 1000),
-        "profile_activity_union_ms": float(interval_union((a, b) for _, a, b in items) / 1000),
+        "profile_activity_union_ms": float(interval_union((a, b) for _, _, a, b in items) / 1000),
         "categories": {k: {"calls": len(v), "union_ms": float(interval_union(v) / 1000)}
                        for k, v in groups.items()},
         "operator_leaders": sorted(

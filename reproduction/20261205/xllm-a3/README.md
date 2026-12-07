@@ -1238,3 +1238,13 @@ xLLM 冷 256K 已预置条件续跑。原任务继续执行，只有正式阶段
 核对上游 `169c53edda45`。QLI V3 Python 入口在 CPU 接口检查中完整转发原生 schema 的 18 个参数，覆盖产出和消费候选块两种模式。这个提交在算子包里注册了入口，框架源码中尚未找到 QLI V3 调用点。V4.1 选项校验仍禁用四提案，现有 ACL 前置补丁在该提交的三个文件上无法直接应用。[源码与接口回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/xllm-a3-package-composition.json) [CPU 接口检查](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/check_qli_v3_candidate_lengths.py)
 
 在原 `2437a395e284` 上只合入新算子包、必要的构建前置、供应商注册，再叠加已有 ACL 前置和分组索引复用补丁。独立 Git 索引成功生成候选源树 `e43ca786988a`。后续需要用固定 A3/CANN 9.3.0 构建并验证 C1/C2 图重放，当前未测设备算子和端到端性能。[源树合成入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/compose_ascend_package_for_acl.sh)
+
+### 路由工作区关闭后的四行组正式对照
+
+冷 256K/C16 同机两臂均通过固定输入、预热和正式无编译检查。32 条正式请求各输出 1024 token。独立 SQLite 复算确认吞吐从 101.6463 提升至 107.6419 token/s，增加 5.90%。平均/P99 TTFT 为 57.828/118.212→59.207/117.534 秒，平均/P99 TPOT 为 98.0/225.5→86.3/183.4 ms/token。墙时缩短 17.96 秒，客户端混跑区间缩短 24.21 秒，纯流式区间增加 6.15 秒。该配对确认关闭路由工作区时四行组仍有收益，当前最高观察值仍为先前的 111.4364 token/s。[正式对照回执](virtual-service/qli-token-merge/score-probe/workspace-off-qli-formal256-pair.json) [离线复算入口](virtual-service/qli-token-merge/score-probe/audit_qli_formal_arm.py)
+
+### xLLM Decode 原生设备采集与 QLI V3 编译
+
+16 条冷 32K 请求都已进入流式输出后开启原生采集。期间 rank 0 投机执行计数增加 25，开始和结束接口均返回 200。首次导出的子进程不能创建线程。使用固定镜像从原始副本重新导出后，rank 0、8 独立设备时钟跨度均约 12.4 秒，通信活动区间并集分别为 5.375 秒、4.089 秒。两路各有 25 次候选块掩码扩展，`[5,4098]` 扩至 `[5,32784]`，活动并集分别为 567.3、561.0 ms。通信和其他设备工作可能重叠。这组诊断用于选择后续掩码改写和通信等待实验。[设备回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-cold32k-native-decode-device-window.json) [原始采集重导出](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/reexport_xllm_ascend_capture.sh)
+
+组合源码的 QLI V3 AscendC 两个变体已在固定 ARM64/CANN 9.3.0 镜像中编译。OP API 与 AiCPU 库已生成，ELF 可见 QLI V3 启动和工作区查询两个符号。当前验证到编译及链接，设备算子输出和图重放仍待实机检查。[编译回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/xllm-upstream-qli-v3-native-build.json) [编译入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/build_xllm_upstream_qli_v3.sh)
