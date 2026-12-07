@@ -1022,3 +1022,9 @@ xLLM 单卡 QLI 失败的最早错误是候选块大小 64，原生算子要求 
 当前 xLLM 冷 128K 正式期间，rank 0 的单个 20 秒只读窗口约增加 8190 个已处理输入 token。生成和草稿计数未增长，正式结果待原作业回执。[计数窗口](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/xllm-v41-formal128-live-counters.json)
 
 DeepInfer 冷 64K 的双臂审计覆盖实际调度扩展、预算、冻结数据、SQLite 客户端时间和资源归属。旧 packed 正式原件的试读复算为 102.1355 token/s，32 条输出可逐一配对。新双臂仍在采集。[审计入口](deepinfer-packed-service/mixed-prefill-budget/audit_mixed_prefill_budget_pair.py)
+
+### DeepInfer 64K 对照臂及 xLLM 真实模型容量估算
+
+预算 0 的 DeepInfer 冷 64K 对照臂通过 16 条预热和 32 条正式，独立 SQLite 复算 103.5316 token/s。均值/P99 TTFT 46.869/87.853 秒，均值/P99 TPOT 106.1/222.0 ms。预算 4096 的结果待收。[对照臂回执](deepinfer-packed-service/mixed-prefill-budget/deepinfer-mixed-budget-arm0-64k-qualified.json)
+
+xLLM 以实际 1017 配置与计分引擎的 6308233216-byte KV 预算复算。现用 BF16 索引的每 rank 压缩容量 1353472 与记录吻合。同一预算下，INT8 估算为 1501440，若将草稿固定缓存也计入该预算，则为 1461760，两者均高于五条 256K 请求所需的 1315860。正式 INT8 运行的容量与性能待真机确认。[容量推算](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/measured-grouped-capacity-projection.json)
