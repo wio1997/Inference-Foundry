@@ -957,7 +957,7 @@ xLLM 的第二次冷 64K 预热通过 16 条满长、冻结输入、零前缀命
 
 ### DeepInfer 所在节点的四提案 vLLM
 
-在 DeepInfer 所在的 910C 上复用原 vLLM 镜像和已计分配方。实际启动参数仅将 DSpark 提案数由 5 改为 4，运行目录和容器名随隔离路径更新。32K 和 64K 的正式 32 条均通过，独立 SQLite 复算为 320.5675、238.7727 token/s。64K 首次正式检测到 8 项产物生成，保存原件后重测通过。128K 和 256K 已按原入口接续。 [四提案阶段回执](vllm-same-host-reference/spec4-deepinfer-host-qualified-prefix.json)
+在 DeepInfer 所在的 910C 上复用原 vLLM 镜像和已计分配方。实际启动参数仅将 DSpark 提案数由 5 改为 4，运行目录和容器名随隔离路径更新。32K、64K、128K 的正式 32 条均通过，独立 SQLite 复算为 320.5675、238.7727、132.2746 token/s。64K 首次正式检测到 8 项产物生成，保存原件后重测通过。256K 已按原入口接续。 [四提案阶段回执](vllm-same-host-reference/spec4-deepinfer-host-qualified-prefix.json)
 
 ### SGLang FuseEP 稀疏小批流水候选
 
