@@ -1,0 +1,48 @@
+--- a/qli_virtual_pages.py
++++ b/qli_virtual_pages.py
+@@ -69,4 +69,7 @@
+ _VIRTUAL_ENABLED = os.environ.get("SGLANG_QLI_VIRTUAL_PAGES") == "1"
+ _VIRTUAL_VERIFY = os.environ.get("SGLANG_QLI_VIRTUAL_PAGES_VERIFY") == "1"
++_CUTOFF_GUARD = os.environ.get("SGLANG_QLI_VIRTUAL_CUTOFF_GUARD") == "1"
++if _CUTOFF_GUARD and not _VIRTUAL_VERIFY:
++    raise RuntimeError("The experimental cutoff guard requires strict QLI verification")
+ _RECEIPTS = os.environ.get("SGLANG_QLI_VIRTUAL_PAGES_RECEIPTS_DIR")
+ _RANK_RECEIPTS = {}
+@@ -204,8 +207,9 @@
+             self.cached is not None and self.cached[0] is candidates and self.cached[1] is table
+         )
++        output_width = 576 if _CUTOFF_GUARD else topk
+         if not self.last_reused:
+             state = virtual_pages(candidates[plan.start:plan.end], table, plan.causal_end)
+             metadata = partition.bindings.qli_metadata(
+-                32, 1, 128, 512, 2, cu_seqlens_q=state.cu_query,
++                32, 1, 128, output_width, 2, cu_seqlens_q=state.cu_query,
+                 seqused_k=state.used_keys, batch_size=plan.rows // GROUP_ROWS,
+                 max_seqlen_q=GROUP_ROWS, max_seqlen_k=state.group_capacity * PAGE_ROWS,
+@@ -216,5 +220,5 @@
+         selected, _, _ = partition.bindings.qli(
+             q.contiguous(), key.view(-1, PAGE_ROWS, 1, 128), weights.contiguous(),
+-            q_scale.contiguous(), key_scale.view(-1, PAGE_ROWS, 1), topk, 2,
++            q_scale.contiguous(), key_scale.view(-1, PAGE_ROWS, 1), output_width, 2,
+             block_table=state.physical, metadata=metadata, candidate_mode=2,
+             candidate_topk_blocks=candidate_blocks, candidate_block_size=candidate_block_size,
+@@ -223,4 +227,19 @@
+             layout_q="TND", layout_k="PA_BBND", mask_mode=3, cmp_ratio=1,
+         )
++        if _CUTOFF_GUARD:
++            from qli_cutoff_guard import count_unsafe_score_rows
++
++            unsafe = count_unsafe_score_rows(selected)
++            if _RECEIPTS:
++                event = {
++                    "global_end": plan.global_end, "causal_end": plan.causal_end,
++                    "rows": plan.rows, "unsafe_rows": unsafe,
++                    "reused": self.last_reused, "used_original_layout": unsafe != 0,
++                }
++                with (Path(_RECEIPTS) / f"guard-rank-{partition.tp_rank}.jsonl").open("a") as out:
++                    out.write(json.dumps(event) + "\n")
++            if unsafe:
++                return None
++            selected = selected[..., :topk].contiguous()
+         from sglang_qli_restore_virtual_indices import restore_virtual_indices
+         return restore_virtual_indices(selected, state.logical)
