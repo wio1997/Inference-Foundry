@@ -1,0 +1,38 @@
+{
+  "scope": "Packaged PR 3011 DispatchFFNCombine draft binding on four Ascend 910C ranks with synthetic weights and routes.",
+  "revision": "583d5e69182c2958107360246f6301bc94045c0d",
+  "image_id": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "provider_library_sha256": "0d693e043b5f01c51ae41f84a0ae65fea0aec888fd19f73231a656d33610b8e6",
+  "model_draft": {
+    "checkpoint": "DeepSeek-V4.1-Flash-1017 W8A8",
+    "expert_parallel_size": 16,
+    "model_num_experts": 128,
+    "local_experts": 8,
+    "top_k": 3,
+    "dspark_block_size": 5,
+    "hidden_size": 5120,
+    "moe_intermediate_size": 2304
+  },
+  "first_attempt": {
+    "operator": "aclnnXllmKernelDispatchFFNCombine",
+    "exit": 1,
+    "message": "Cannot find tilingKey[0] in kernel json file of XllmKernelDispatchFFNCombineOp",
+    "log_sha256": "c3a1537f5188c23c4d23908e65458d0bb059092fe181688c24f59f5308d03db0"
+  },
+  "recheck": {
+    "only_launcher_change": "Export the packaged ASCEND_CUSTOM_OPP_PATH before initializing the NPU, as in the serving launcher.",
+    "exit": 0,
+    "ranks": 4,
+    "eager_rows": [5, 20],
+    "graph_rows": [5, 20],
+    "eager_and_graph_cases": 8,
+    "changing_input_replays_per_case": 4,
+    "empty_source_rank": 3,
+    "live_output_tolerance": {"rtol": 0.045, "atol": 0.04},
+    "maximum_absolute_error": 0.1954193115234375,
+    "input_manifest_sha256": "b0a54ac637e64879f5b27242950e21fa539f5c94f44d7a718333ad25bb3e309c",
+    "output_sha256": "3cb2124c04ade7733a65555e0f209b5a3a0f8a99ce851e0ffbbcffdd1b55a67b",
+    "log_sha256": "499b414855204f00af60cb1ea6a1ae5da93f351d3f342632ad31d72f2b752a34"
+  },
+  "scope_limit": "EP16, full-model quality and end-to-end cold performance require their own verification."
+}

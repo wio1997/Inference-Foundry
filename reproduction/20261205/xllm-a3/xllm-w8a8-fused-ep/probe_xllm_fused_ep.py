@@ -33,8 +33,8 @@ def weights(rank, device, nz, local_experts=LOCAL_EXPERTS):
     return up, down, fused_scale_bits(scale1), fused_scale_bits(scale2)
 
 
-def route(rank, rows, world, local_experts=LOCAL_EXPERTS):
-    ids = ((rank * 23 + torch.arange(rows).unsqueeze(1) * 7 + 17 * torch.arange(TOP_K))
+def route(rank, rows, world, local_experts=LOCAL_EXPERTS, top_k=TOP_K):
+    ids = ((rank * 23 + torch.arange(rows).unsqueeze(1) * 7 + 17 * torch.arange(top_k))
            % (world * local_experts)).to(torch.int32)
     active = (torch.arange(rows) + rank) % 3 != 0
     return ids, active if rank != world - 1 else torch.zeros_like(active)
