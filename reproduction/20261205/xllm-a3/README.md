@@ -1058,3 +1058,9 @@ CANN 9.3 的修正夹具已在 910C 物理/逻辑 0 通过。分组 QLI 的 C1/C
 ### xLLM 长 Prefill 的原生 MLA 候选
 
 原生 QLI 后续的参考 attention 仍有压缩缓存展开。独立候选为 eager Prefill 保留原始压缩键索引，将当前 chunk 和可见滑窗历史打包成页后调用原生 MLA，仍在注意力返回后写回环形缓存。四组 CPU 对照复核了滑窗跨页、C1/C2 的原始索引与同一次前向缓存元数据复用。非恒定输入的 FP32 参考夹具已通过 CPU 页布局检查，正等待真机差分。已排队的 INT8 四档未启用该候选。[打包和调用回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-prefill-mla/native-prefill-mla-qualification.json)
+
+### DeepInfer 冷 64K 混跑预算完成验收
+
+同一 910C、模型、镜像和原生扩展，固定 64K 输入、1024 输出、C16 和 8192 名义 Prefill 预算，仅比较有活跃 Decode 时的额外限制 0 与 4096。4096 重跑使用该臂自己的种子缓存。两臂各 16 条预热和 32 条正式完成，均无编译活动，正式设备归属 25 个样本均为任务使用。SQLite 从第一条请求开始到最后一条结束复算输出吞吐为 103.5316→92.8654 token/s（−10.30%）。平均 TTFT 46.869→46.622 秒，P99 TTFT 87.853→92.495 秒，平均 TPOT 106.1→121.3 ms/token，P99 TPOT 222.0→227.8 ms/token。保留预算 0。
+
+客户端同时存在待首 token 和流式输出的请求的墙时为 261.17→295.69 秒。抽样的混跑 Decode 步平均从 680.73 降到 642.06 毫秒，记录的混跑 rank 窗从 12 增到 20。现有计数只覆盖抽样窗口，无法量化完整批次各阶段的因果贡献。预算 0 按其首 token 后逐请求跨度和 C16 计算，批次即使消除全部首 token 前等待仍至少需 234.86 秒。同节点四提案 vLLM 在 238.7727 token/s 对应 137.24 秒，需同时缩短流式阶段。双臂为一次顺序配对，32 个相同输入中完整输出文本有 1 条相同，固定答案质量待测。[双臂独立审计](deepinfer-packed-service/mixed-prefill-budget/deepinfer-4096-recovered-pair-64k.json) [同机四提案参考](vllm-same-host-reference/spec4-deepinfer-host-qualified-prefix.json)
