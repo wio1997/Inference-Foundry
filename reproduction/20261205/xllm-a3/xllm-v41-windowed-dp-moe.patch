@@ -1,0 +1,97 @@
+--- a/xllm/python/models/deepseek_v4.py
++++ b/xllm/python/models/deepseek_v4.py
+@@ -1382,25 +1382,70 @@
+         self.shared_experts.down_proj.process_weights_after_loading()
+ 
+     def forward(self, hidden: torch.Tensor, input_ids: torch.Tensor | None = None) -> torch.Tensor:
+-        local_tokens = hidden.shape[0]
+-        hidden, scatter_state = dp_gather_tokens(hidden, self.dp_size, self.dp_rank)
+-
+-        # Prepare input_ids: reshape to 1D + move to hidden's device (C++ :202-216).
+-        # Hash-routing token IDs must use the same gathered layout as hidden rows.
+-        gate_input_ids = None
++        ids_for_gate = None
+         if self.hash_layer and input_ids is not None and input_ids.numel() > 0:
+             flat_ids = input_ids.reshape(-1).to(hidden.device)
+-            token_count = flat_ids.size(0)
+-            if token_count == local_tokens:
++            local_tokens = hidden.size(0)
++            if flat_ids.numel() == local_tokens:
+                 ids_for_gate = flat_ids
+-            elif token_count > 0 and local_tokens % token_count == 0:
+-                repeat_factor = local_tokens // token_count
+-                ids_for_gate = flat_ids.repeat_interleave(repeat_factor)
+-            else:
+-                ids_for_gate = None
+-            if ids_for_gate is not None:
+-                gate_input_ids, _ = dp_gather_tokens(ids_for_gate, self.dp_size, self.dp_rank)
++            elif local_tokens % flat_ids.numel() == 0:
++                ids_for_gate = flat_ids.repeat_interleave(local_tokens // flat_ids.numel())
+ 
++        if (
++            self.dp_size > 1
++            and self.moe_tp_size == 1
++            and not self.w4a8_dynamic
++            and self.cfg.model_type == "deepseek_v41"
++            and not in_acl_graph()
++        ):
++            metadata = get_forward_context().metadata
++            counts = tuple(metadata.dp_execution_token_counts)
++            if not metadata.is_target_verify and max(counts, default=0) > 2048:
++                return self._forward_dp_windows(hidden, ids_for_gate, counts)
++
++        hidden, scatter_state = dp_gather_tokens(hidden, self.dp_size, self.dp_rank)
++        gate_input_ids = None
++        if ids_for_gate is not None:
++            gate_input_ids, _ = dp_gather_tokens(ids_for_gate, self.dp_size, self.dp_rank)
++        return scatter_state.scatter(self._forward_gathered_experts(hidden, gate_input_ids))
++
++    def _forward_dp_windows(
++        self,
++        hidden: torch.Tensor,
++        ids_for_gate: torch.Tensor | None,
++        counts: tuple[int, ...],
++    ) -> torch.Tensor:
++        if distributed is None:
++            raise RuntimeError("Python distributed collectives are unavailable")
++        if len(counts) != self.dp_size or counts[self.dp_rank] != hidden.size(0):
++            raise RuntimeError("DP window sizes do not match the local MoE input")
++        if self.hash_layer and ids_for_gate is None:
++            raise RuntimeError("DeepSeek-V4 hash gate requires input_ids for routing")
++
++        # Every expert rank consumes the same windows, including ranks with
++        # no local rows left. Fold each window before gathering the next one.
++        rows_per_dp = 1024
++        result = torch.empty_like(hidden)
++        for start in range(0, max(counts), rows_per_dp):
++            window_counts = [min(rows_per_dp, max(0, count - start)) for count in counts]
++            end = start + rows_per_dp
++            gathered = distributed.dp_all_gather(hidden[start:end], window_counts, self.dp_rank)
++            gate_input_ids = None
++            if ids_for_gate is not None:
++                gate_input_ids = distributed.dp_all_gather(
++                    ids_for_gate[start:end], window_counts, self.dp_rank
++                )
++            output = self._forward_gathered_experts(gathered, gate_input_ids)
++            local_count = window_counts[self.dp_rank]
++            if local_count:
++                offset = sum(window_counts[:self.dp_rank])
++                result[start:end].copy_(output.narrow(0, offset, local_count))
++            del gathered, gate_input_ids, output
++        return result
++
++    def _forward_gathered_experts(
++        self, hidden: torch.Tensor, gate_input_ids: torch.Tensor | None,
++    ) -> torch.Tensor:
+         # 1) Gate: compute logits + moe_gating_top_k_hash.
+         gate_input = hidden.to(torch.float32)
+         logits = self.gate(gate_input)
+@@ -1572,7 +1617,7 @@
+             output = self._reduce_ep_then_add_shared_rows(routed_out, hidden, tile_rows)
+         else:
+             output = self._reduce_moe_outputs(routed_out, self._shared_expert_output(hidden))
+-        return scatter_state.scatter(output)
++        return output
+ 
+     def _shared_expert_output(self, hidden: torch.Tensor) -> torch.Tensor:
+         shared_out = self.shared_experts(hidden)

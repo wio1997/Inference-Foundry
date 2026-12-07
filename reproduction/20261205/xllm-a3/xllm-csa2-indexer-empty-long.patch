@@ -1,0 +1,28 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -211,8 +211,16 @@
+         torch.arange(num_blocks, device=score.device) == last.unsqueeze(-1),
+         float("inf"),
+     )
++    empty = None
++    if packed and num_blocks > 16384:
++        # A3 TopK can fault on a long row containing only negative infinity.
++        # Feed a finite placeholder for that row and discard every result.
++        empty = compress_lens.unsqueeze(-1) <= 0
++        blocks.masked_fill_(empty, 0.0)
+     top = blocks.topk(min(topk_blocks, num_blocks), dim=-1)
+     valid = top.values > float("-inf")
++    if empty is not None:
++        valid &= ~empty
+     if packed:
+         return torch.where(valid, top.indices, -1).to(torch.int32)
+     keep = torch.zeros_like(blocks, dtype=torch.bool).scatter_(-1, top.indices, valid)
+@@ -678,7 +686,7 @@
+             eager = not bool(getattr(dsa, "is_acl_graph", False))
+             tile_rows = _indexer_prefill_tile_rows(q_seq.size(1), capacity) if eager else _INDEXER_QUERY_TILE
+             bounded = tile_rows < min(q_len, _INDEXER_QUERY_TILE)
+-            packed_pool = eager and q_len >= _INDEXER_QUERY_TILE
++            packed_pool = eager and (q_len >= _INDEXER_QUERY_TILE or capacity > 16384 * self.candidate_block_size)
+             for tile_start in range(0, q_len, tile_rows):
+                 tile_end = min(tile_start + tile_rows, q_len)
+                 score = _indexer_score(

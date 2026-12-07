@@ -1,0 +1,38 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -441,6 +441,17 @@
+             self.wq_b.process_weights_after_loading()
+ 
+ 
++def _v41_grouped_output_projection_tiled(out: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
++    # The grouped contraction may copy the transposed input. Keep only the
++    # current token slice in that layout and write each result into one output.
++    rows_per_tile = 1024
++    result = out.new_empty((out.size(0), out.size(1), weight.size(1)))
++    for start in range(0, out.size(0), rows_per_tile):
++        end = min(start + rows_per_tile, out.size(0))
++        result[start:end].copy_(torch.einsum("tgd,grd->tgr", out[start:end], weight))
++    return result
++
++
+ class DeepseekV41Attention(Attention):
+     def __init__(
+         self,
+@@ -605,7 +616,16 @@
+             attn_out = apply_interleaved_rope(attn_out, positions, cos_sin_cache, inverse=True)
+         out = attn_out.view(num_tokens, self.n_local_groups, -1)
+         wo_a = self.o_a_proj.weight.view(self.n_local_groups, self.o_lora_rank, -1)
+-        o_low = torch.einsum("tgd,grd->tgr", out, wo_a)
++        if (
++            os.environ.get("XLLM_V41_EAGER_O_A_TILED") == "1"
++            and num_tokens >= 4096
++            and not in_acl_graph()
++            and out.device.type in ("npu", "privateuseone")
++            and out.dtype == wo_a.dtype == torch.bfloat16
++        ):
++            o_low = _v41_grouped_output_projection_tiled(out, wo_a)
++        else:
++            o_low = torch.einsum("tgd,grd->tgr", out, wo_a)
+         o = self.o_b_proj(o_low.reshape(num_tokens, -1))
+         if self.cfg.tp_size > 1 and self.quant_mode != V41_QUANT_ASCEND:
+             _distributed.tp_all_reduce(o)

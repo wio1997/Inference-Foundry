@@ -1,0 +1,76 @@
+{
+  "scope": "Arm64 shared Engram file lock reproduction and scoped 910C startup retry on the fixed official xLLM A3 image.",
+  "image_manifest": "sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22",
+  "image_id": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "source_revision": "2437a395e2840fe7bed127babf34f5817d3fe5d6",
+  "model": "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8",
+  "original_startup": {
+    "started_at": "2026-12-06T08:37:53.245025876+08:00",
+    "logical_devices": 16,
+    "draft_tokens": 0,
+    "ready_engram_shards": 8,
+    "weight_load_completed_ranks": [
+      4,
+      5,
+      11,
+      14
+    ],
+    "weight_load_waiting_ranks": 12,
+    "first_layer_engram_exclusive_locks_retained": 4,
+    "lock_owners_had_no_open_shard_fds": true,
+    "observed_wait_channel": "locks_lock_inode_wait"
+  },
+  "independent_native_arm64_reproduction": {
+    "machine": "aarch64",
+    "fork_used": false,
+    "native_mapping_alive_after_fd_close": true,
+    "open_writer_fds_after_close": 0,
+    "cases": [
+      {
+        "explicit_unlock": false,
+        "reader_blocked": true
+      },
+      {
+        "explicit_unlock": true,
+        "reader_blocked": false
+      }
+    ]
+  },
+  "patch": {
+    "source": "xllm/python/models/deepseek_v41_engram_uva.py",
+    "before_sha256": "79fd5485c39d384d556f72fb2728b64d68d1971c81f97ac79e800b6f8ad21305",
+    "after_sha256": "182edbbf979c58d66b1549664ede67b0073ed5d4ccc36e778a043d293df63fbb",
+    "patch_sha256": "3eb1b0a41bf4f547743d4977d2c6a46453d567354c7d1cf04e5569f551ca8bbf",
+    "apply_check": true,
+    "python_compile": true,
+    "unlock_after_ready_publication_and_on_exception": true
+  },
+  "recovery": {
+    "old_owned_container_stopped": true,
+    "new_container_started_at": "2026-12-06T08:54:03.928636352+08:00",
+    "new_container_running_at_observation": true,
+    "overlay_sha256_verified_on_host": true,
+    "draft_tokens": 0,
+    "generation_verified_at_observation": false,
+    "formal_measurement_available": false,
+    "init_model_acknowledgements": 16,
+    "post_init_failure_ranks": 16,
+    "post_init_failure_at": "2026-12-06T08:58:47.044675+08:00",
+    "post_init_failure": "Indexer cache shape and worker quantization config must agree",
+    "post_init_failure_shape_scale_present": false,
+    "post_init_requested_indexer_dtype": "int8"
+  },
+  "grouped_indexer_diagnostic": {
+    "requested_indexer_dtype": "auto",
+    "draft_tokens": 0,
+    "scope": "Independent model startup smoke on the fixed current image using its default indexer dtype.",
+    "rank_argv_fixture_cases": 4,
+    "rank_argv_checks": 64,
+    "rejected_non_smoke_cases": 2,
+    "runner_rejected_auto_outside_local_smoke": true,
+    "native_grouped_index_cache_dtype": "model dtype",
+    "restart_queue_started": true,
+    "waiting_on_full_node": true,
+    "actual_device_generation_available": false
+  }
+}

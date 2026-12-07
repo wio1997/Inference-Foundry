@@ -1,0 +1,30 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -1215,6 +1215,27 @@
+         backend = context.attention_backend
+         metadata = context.metadata
+         graph_mode = bool(getattr(metadata, "dsa_graph_mode", False))
++        if (
++            self.cfg.tp_rank == 0
++            and not graph_mode
++            and not metadata.is_target_verify
++            and os.environ.get("XLLM_DSV41_TRACE_PREFILL_DP") == "1"
++        ):
++            counts = tuple(getattr(metadata, "raw_dp_execution_token_counts", ()))
++            roles = tuple(getattr(metadata, "dp_is_decode", ()))
++            if len(counts) == len(roles) == self.cfg.dp_size and any(
++                rows > 0 and not decode for rows, decode in zip(counts, roles)
++            ):
++                logger.info(
++                    "DSV41_PREFILL_DP %s",
++                    json.dumps({
++                        "observer_dp_rank": self.cfg.dp_rank,
++                        "execution_rows_by_dp": counts,
++                        "decode_by_dp": roles,
++                        "local_input_rows": input_ids.numel(),
++                        "replay_rows_by_dp": tuple(getattr(metadata, "decoder_replay_dp_token_counts", ())),
++                    }),
++                )
+         preserve_dsa_metadata = (
+             graph_mode
+             and getattr(metadata, "prepared_attention_state", None) is None

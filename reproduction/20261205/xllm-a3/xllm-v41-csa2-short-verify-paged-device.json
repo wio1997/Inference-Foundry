@@ -1,0 +1,106 @@
+{
+  "scope": "实际部署 xLLM 32K attention 文件，同一 Ascend 910C 单设备。对 34,816 个压缩位置、每请求 5 行的四请求槽位比较两个 ACLGraph 的设备事件回放。观测合成 BF16 操作数，未测服务端到端收益。",
+  "pin": {
+    "image_config": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+    "cann": "9.3.0",
+    "physical_card": 1,
+    "logical_device": 2,
+    "actual_stage_exit": 0,
+    "attention_source_sha256": "1dca0dc37ab7c2a215e828367cc369fa41dd8bedd82db75191e6108f946fbf3b"
+  },
+  "runtime_variant": {
+    "candidate_sha256": "b97474f63b8e8f553dbcbb846e2ffe3459b51ab34e77fcfd096b815109b1e0b0",
+    "patch_sha256": "5524ddeb8f1f2e2c5399b7c1a17789dcb4a486617e0146dd018ef446c006e74a",
+    "gate_default": "关闭",
+    "enable_environment": "XLLM_V41_CSA2_SHORT_VERIFY_PAGED_DECODE=1",
+    "existing_long_bucket_preserved": true,
+    "checked_gate_cases": [
+      "default-preserves-short-dense",
+      "measured-shape-enabled",
+      "single-token-verification-excluded",
+      "other-kv-bucket-excluded",
+      "other-compression-excluded",
+      "other-request-count-excluded",
+      "old-long-gate-preserved",
+      "primary-paging-switch-respected",
+      "eager-mode-excluded"
+    ],
+    "checked_gate_scope": "从候选源提取实际布尔门条件执行，当前基准服务未修改。"
+  },
+  "actual_measured_cases": [
+    {
+      "shape": {
+        "request_slots": 4,
+        "active_requests": 4,
+        "query_rows_per_request": 5,
+        "compressed_capacity": 34816,
+        "compression_ratio": 1
+      },
+      "eager_max_abs_bf16": 0.000244140625,
+      "replay_max_abs_bf16": [
+        0.000244140625,
+        0.000244140625
+      ],
+      "dense_graph_replay": {
+        "samples_ms": [
+          6.343959808349609,
+          6.0340399742126465,
+          6.013760089874268,
+          6.033520221710205,
+          6.034580230712891,
+          6.027379989624023
+        ],
+        "median_ms": 6.033780097961426
+      },
+      "paged_graph_replay": {
+        "samples_ms": [
+          4.0527801513671875,
+          3.7819199562072754,
+          3.7723400592803955,
+          3.777740001678467,
+          3.746079921722412,
+          3.739140033721924
+        ],
+        "median_ms": 3.775040030479431
+      },
+      "median_replay_reduction_percent": 37.43490864450186
+    },
+    {
+      "shape": {
+        "request_slots": 4,
+        "active_requests": 1,
+        "query_rows_per_request": 5,
+        "compressed_capacity": 34816,
+        "compression_ratio": 1
+      },
+      "eager_max_abs_bf16": 0.0001220703125,
+      "replay_max_abs_bf16": [
+        0.0001220703125,
+        0.000030517578125
+      ],
+      "dense_graph_replay": {
+        "samples_ms": [
+          6.3413801193237305,
+          6.026319980621338,
+          6.018939971923828,
+          6.047500133514404,
+          6.04502010345459,
+          6.0288801193237305
+        ],
+        "median_ms": 6.03695011138916
+      },
+      "paged_graph_replay": {
+        "samples_ms": [
+          3.803499937057495,
+          3.581279993057251,
+          3.6340999603271484,
+          3.569459915161133,
+          3.5253798961639404,
+          3.568880081176758
+        ],
+        "median_ms": 3.575369954109192
+      },
+      "median_replay_reduction_percent": 40.77522775343153
+    }
+  ]
+}

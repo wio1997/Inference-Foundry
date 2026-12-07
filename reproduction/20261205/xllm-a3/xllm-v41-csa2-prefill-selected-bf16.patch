@@ -1,0 +1,92 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -52,6 +52,8 @@
+ # Bound the [query, head, KV] score temporary.
+ _ATTENTION_QUERY_TILE = 256
+ _PREFILL_SCORE_TILE_ELEMENTS = 1 << 25  # 128 MiB with FP32 scores
++_SELECTED_PREFILL_QUERY_TILE = 32
++_MIN_SELECTED_PREFILL_KEYS = 65536
+ # Tile query rows to bound FP32 indexer scores without changing per-row top-k.
+ _INDEXER_QUERY_TILE = 256
+ 
+@@ -70,15 +72,50 @@
+     # The contraction owns the score buffer. Overwrite it as probabilities
+     # after obtaining the maxima, so two full tiles never need to coexist.
+     scores = torch.einsum("shd,nd->shn", query.to(torch.float32), keys)
++    normalizer = _csa2_prefill_probabilities_(scores, row_mask, scale, sinks)
++    tile_out = torch.einsum("shn,nd->shd", scores, keys)
++    return tile_out / normalizer
++
++
++def _csa2_prefill_probabilities_(
++    scores: torch.Tensor,
++    valid: torch.Tensor,
++    scale: float,
++    sinks: torch.Tensor | None,
++) -> torch.Tensor:
+     scores.mul_(scale)
+-    scores.masked_fill_(~row_mask.unsqueeze(1), float("-inf"))
++    scores.masked_fill_(~valid.unsqueeze(1), float("-inf"))
+     row_max = scores.amax(dim=-1).clamp_min(_NEG_INF_FLOOR)
+     scores.sub_(row_max.unsqueeze(-1)).exp_()
+     sum_exp = scores.sum(dim=-1)
+     if sinks is not None:
+         sum_exp = sum_exp + torch.exp(sinks - row_max)
+-    tile_out = torch.einsum("shn,nd->shd", scores, keys)
+-    return tile_out / sum_exp.clamp_min(torch.finfo(torch.float32).tiny).unsqueeze(-1)
++    return sum_exp.clamp_min(torch.finfo(torch.float32).tiny).unsqueeze(-1)
++
++
++def _csa2_selected_prefill_tile(
++    q: torch.Tensor,
++    keys: torch.Tensor,
++    positions: torch.Tensor,
++    first_key_position: torch.Tensor,
++    window_offsets: torch.Tensor,
++    topk: torch.Tensor,
++    scale: float,
++    sinks: torch.Tensor | None,
++) -> torch.Tensor:
++    visible = positions[:, None] - window_offsets.numel() + 1 + window_offsets
++    swa = torch.where(visible >= 0, visible - first_key_position, -1)
++    idxs = torch.cat((swa, topk), dim=-1).sort(dim=-1).values
++    valid = (idxs >= 0) & (idxs < keys.size(0))
++    # Match the reference boolean mask: each row contributes at most once.
++    valid[:, 1:] &= idxs[:, 1:] != idxs[:, :-1]
++    safe = torch.where(valid, idxs, 0)
++    # Gather BF16 before expanding to FP32 for the exact same selected values.
++    selected = keys.index_select(0, safe.reshape(-1)).view(*safe.shape, keys.size(-1)).float()
++    selected.masked_fill_(~valid.unsqueeze(-1), 0)
++    scores = torch.bmm(q.float(), selected.transpose(1, 2))
++    normalizer = _csa2_prefill_probabilities_(scores, valid, scale, sinks)
++    return torch.bmm(scores, selected) / normalizer
+ 
+ 
+ @dataclass
+@@ -731,8 +768,25 @@
+                 kv_cat = torch.cat((ring_rows, kv_seq, compress_kv), dim=0)
+             else:
+                 kv_cat = torch.cat((ring_rows, kv_seq), dim=0)
++            use_selected_prefill = (
++                not dsa.is_acl_graph
++                and q_len >= _SELECTED_PREFILL_QUERY_TILE
++                and capacity >= _MIN_SELECTED_PREFILL_KEYS
++                and kv_cat.dtype == torch.bfloat16
++            )
++            if use_selected_prefill:
++                window_offsets = torch.arange(self.sliding_window, device=q.device)
++                for start in range(0, q_len, _SELECTED_PREFILL_QUERY_TILE):
++                    end = min(start + _SELECTED_PREFILL_QUERY_TILE, q_len)
++                    selected_out = _csa2_selected_prefill_tile(
++                        q_seq[start:end], kv_cat, positions_seq[start:end], ring_pos[0],
++                        window_offsets, topk[seq, start:end], scale, sinks,
++                    )
++                    out[token_offset + start : token_offset + end] = selected_out.to(q.dtype)
++                token_offset += q_len
++                continue
++
+             kv_cat_f = kv_cat.to(torch.float32)
+-
+             query_tile = _ATTENTION_QUERY_TILE
+             if q_len and not dsa.is_acl_graph:
+                 query_tile = _csa2_prefill_tile_rows(q_seq.size(1), kv_cat_f.size(0))

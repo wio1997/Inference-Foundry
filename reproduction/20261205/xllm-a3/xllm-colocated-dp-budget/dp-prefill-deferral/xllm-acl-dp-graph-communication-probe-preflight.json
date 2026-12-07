@@ -1,0 +1,60 @@
+{
+  "scope": "Readiness of an opt-in timing probe for xLLM's DSA request-layout ACL graph replay. Timing covers host calls including any waiting and does not identify device time.",
+  "image_config_id": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "engine_sha256": "9a2913e8e063a2e3e242ec9c6b0420628ed1e9334188fc426fa91da99fdea4dc",
+  "serving_executor_sha256": "f9b23bf5a8cbe33e0ee3641a40b77bbfd1d616d9c7a5b477c819f90b5b9284a1",
+  "serving_runner_sha256": "115e07321a22edfb8ac2e25d1e23bf20b447f3097f8c1c2cde33bf146e187028",
+  "candidate_runner_sha256": "7c734fd1075f98c48297855289fec230eb288c32f0c7662c4c292ba83b1105ed",
+  "source_path": [
+    "ModelExecutor.execute",
+    "DecodeAclGraphRunner.warmup",
+    "_warmup_request_layout"
+  ],
+  "timed_boundaries": [
+    {
+      "method": "_synchronize_dp_graph_key",
+      "operation": "DP all_gather then variants.cpu().tolist()"
+    },
+    {
+      "method": "_synchronize_dp_graph_presence",
+      "operation": "DP all_reduce then presence.item()"
+    }
+  ],
+  "sample_contract": {
+    "environment": "XLLM_V41_ACL_DP_GRAPH_PROBE=1",
+    "default_enabled": false,
+    "stride": 16,
+    "maximum_per_runner": 32,
+    "skip_startup_warmup": true,
+    "active_dsa_request_layout_only": true,
+    "fields": [
+      "rank",
+      "step",
+      "rows",
+      "pages",
+      "recapture",
+      "key_host_ms",
+      "presence_host_ms"
+    ],
+    "first_step": 1,
+    "last_step": 497
+  },
+  "cpu_fixture": {
+    "serving_steps_per_arm": 520,
+    "opt_in_samples": 32,
+    "default_samples": 0,
+    "same_key_and_collective_order": true
+  },
+  "private_package_preflight": {
+    "architecture": "arm64",
+    "exit_code": 0,
+    "changed_entries": [
+      "xllm/python/model_executor/runners/decode_acl_graph.py"
+    ],
+    "total_entries": 1787,
+    "model_control_files": 6,
+    "model_shards": 142
+  },
+  "target_device_run": false,
+  "decision_rule": "On a bounded representative replay window, compare these host intervals at rank and bucket boundaries with independently observed sequence throughput. If their total critical-path contribution is small, retain the graph synchronization protocol and measure device forward."
+}

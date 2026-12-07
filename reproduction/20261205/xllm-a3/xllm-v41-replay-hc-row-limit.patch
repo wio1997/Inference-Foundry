@@ -1,0 +1,34 @@
+diff --git a/xllm/python/models/deepseek_v41.py b/xllm/python/models/deepseek_v41.py
+index 4d2b9fb..a39aee7 100644
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -890,6 +890,9 @@ class DeepseekV41DecoderLayer(nn.Module):
+         super().__init__()
+         self.mode = mode
+         self.hc = DeepseekV41HyperConnection(cfg, device)
++        self.replay_hc_rows = int(os.environ.get("XLLM_V41_REPLAY_HC_ROWS", "0"))
++        if self.replay_hc_rows < 0:
++            raise ValueError("XLLM_V41_REPLAY_HC_ROWS must be nonnegative")
+         self.input_layernorm = RMSNorm(cfg.hidden_size, cfg.rms_norm_eps, dtype, device)
+         self.self_attn = DeepseekV41Attention(cfg, layer_id, dtype, device, mode, quant_mode, quant_description)
+         self.post_attention_layernorm = RMSNorm(cfg.hidden_size, cfg.rms_norm_eps, dtype, device)
+@@ -945,8 +948,17 @@ class DeepseekV41DecoderLayer(nn.Module):
+         positions: torch.Tensor,
+         cos_sin_cache: torch.Tensor,
+     ) -> None:
+-        x = self.input_layernorm(self.hc.hc_pre(hidden, pre_mix))
+-        self.self_attn.prepare_decoder_replay_kv(x, positions, cos_sin_cache)
++        rows = self.replay_hc_rows
++        if rows and hidden.size(0) > rows:
++            # HC mixes residual streams within each token. Bound the FP32
++            # temporaries while preserving the full ordered KV write.
++            mixed = hidden.new_empty((hidden.size(0), hidden.size(-1)))
++            for start in range(0, hidden.size(0), rows):
++                stop = start + rows
++                mixed[start:stop].copy_(self.hc.hc_pre(hidden[start:stop], pre_mix[start:stop]))
++        else:
++            mixed = self.hc.hc_pre(hidden, pre_mix)
++        self.self_attn.prepare_decoder_replay_kv(self.input_layernorm(mixed), positions, cos_sin_cache)
+ 
+     def forward(
+         self,

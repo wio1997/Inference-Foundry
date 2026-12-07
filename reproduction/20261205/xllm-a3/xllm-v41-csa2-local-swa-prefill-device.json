@@ -1,0 +1,80 @@
+{
+  "scope": "Synthetic fixtures through the stock and patched CSA2 tensor entry on one Ascend 910C logical device. CPU parity on the same ARM64 image. No model serving, generated-output quality, or end-to-end throughput tested.",
+  "cann": "9.3.0",
+  "image_manifest": "sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22",
+  "image_config": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "baseline_csa2_sha256": "402ba0e367823a21470011099c3e2a91f232e93a0fb75ffa7fb4fe8fda9241d2",
+  "candidate_csa2_sha256": "cef30ca3853768c995eff0ebce596656cd6fe87392aa7318d8bbc9c268d720f5",
+  "physical_card": 7,
+  "logical_device": 14,
+  "cpu_exit": 0,
+  "npu_exit": 0,
+  "opt_in": "XLLM_V41_CSA2_LOCAL_SWA_PREFILL",
+  "inputs": {
+    "local_heads": 16,
+    "head_dim": 512,
+    "window": 128,
+    "compression_ratio": 0
+  },
+  "timing": "One warmup and four timed device-event samples per implementation. Median device time. Peak allocated memory above the post-warmup state.",
+  "results": [
+    {
+      "case": "initial_partial",
+      "query_rows": 513,
+      "history": 0,
+      "attention_sink": false,
+      "npu_max_abs_bf16_error": 0.00048828125,
+      "arm64_cpu_max_abs_bf16_error": 0.000244140625,
+      "finite": true,
+      "dummy_bitwise_equal": true,
+      "original": {
+        "median_ms": 4.44907021522522,
+        "peak_extra_bytes": 62973440
+      },
+      "bounded_swa": {
+        "median_ms": 4.1958699226379395,
+        "peak_extra_bytes": 34508288
+      }
+    },
+    {
+      "case": "cached_partial",
+      "query_rows": 1025,
+      "history": 1536,
+      "attention_sink": true,
+      "npu_max_abs_bf16_error": 0.00048828125,
+      "arm64_cpu_max_abs_bf16_error": 0.0001220703125,
+      "finite": true,
+      "dummy_bitwise_equal": true,
+      "original": {
+        "median_ms": 6.335079908370972,
+        "peak_extra_bytes": 108201472
+      },
+      "bounded_swa": {
+        "median_ms": 5.742280006408691,
+        "peak_extra_bytes": 43953664
+      }
+    },
+    {
+      "case": "prefill_chunk_shape",
+      "query_rows": 8192,
+      "history": 24576,
+      "attention_sink": true,
+      "npu_max_abs_bf16_error": 0.0009765625,
+      "arm64_cpu_max_abs_bf16_error": null,
+      "finite": true,
+      "dummy_bitwise_equal": true,
+      "original": {
+        "median_ms": 74.17694091796875,
+        "peak_extra_bytes": 355064832
+      },
+      "bounded_swa": {
+        "median_ms": 23.412049293518066,
+        "peak_extra_bytes": 176170496
+      }
+    }
+  ],
+  "serving_candidate": {
+    "staged_build_exit": 0,
+    "end_to_end_measured": false
+  }
+}

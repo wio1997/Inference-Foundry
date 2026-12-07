@@ -1,0 +1,27 @@
+--- a/xllm/python/models/deepseek_v4.py
++++ b/xllm/python/models/deepseek_v4.py
+@@ -1541,18 +1541,19 @@
+             # Bound the W8A8 gate/up temporary for V4.1's gathered prefill.
+             # Routing stays unchanged and the expert outputs are still
+             # reduced once, after all token slices.
++            routed_tile_rows = 2048
+             if (
+                 self.cfg.model_type in ("deepseek_v41", "deepseek_v41_dspark")
+-                and hidden.size(0) > tile_rows
++                and hidden.size(0) > routed_tile_rows
+             ):
+                 routed_out = torch.cat([
+                     kernels.grouped_moe_with_selected_experts(
+-                        hidden[start:start + tile_rows],
+-                        topk_weights[start:start + tile_rows],
+-                        selected_ids[start:start + tile_rows],
++                        hidden[start:start + routed_tile_rows],
++                        topk_weights[start:start + routed_tile_rows],
++                        selected_ids[start:start + routed_tile_rows],
+                         *expert_args,
+                     )
+-                    for start in range(0, hidden.size(0), tile_rows)
++                    for start in range(0, hidden.size(0), routed_tile_rows)
+                 ], dim=0)
+             else:
+                 routed_out = kernels.grouped_moe_with_selected_experts(

@@ -1,0 +1,47 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -382,6 +382,28 @@
+             comb.transpose(-2, -1).contiguous().unsqueeze(0),
+         ).squeeze(0)
+ 
++    def hc_post_reuse_owned(
++        self,
++        x: torch.Tensor,
++        residual: torch.Tensor,
++        post: torch.Tensor,
++        comb: torch.Tensor,
++    ) -> torch.Tensor:
++        # The FFN caller passes the fresh residual made by the attention
++        # epilogue in this same layer. Each native call reads only its own rows.
++        tile_rows = 512
++        if (
++            x.size(0) <= tile_rows or not residual.is_contiguous()
++            or residual.dtype != x.dtype
++            or x.device != residual.device
++        ):
++            return self.hc_post(x, residual, post, comb)
++        for start in range(0, x.size(0), tile_rows):
++            end = min(x.size(0), start + tile_rows)
++            target = residual[start:end]
++            target.copy_(self.hc_post(x[start:end], target, post[start:end], comb[start:end]))
++        return residual
++
+     @staticmethod
+     def make_identity_pre_mix(x: torch.Tensor, hc_mult: int) -> torch.Tensor:
+         pre_mix = torch.zeros(x.size(0), hc_mult, dtype=torch.float32, device=x.device)
+@@ -831,7 +853,14 @@
+         x = self.hc.hc_pre(hidden, attn_pre)
+         x = self.post_attention_layernorm(x)
+         x = self.mlp(x, input_ids) if isinstance(self.mlp, (DeepseekV41MoE, DeepseekV4MoE)) else self.mlp(x)
+-        hidden = self.hc.hc_post(x, residual, ffn_post, ffn_comb)
++        if (
++            os.environ.get("XLLM_V41_EAGER_HC_POST_REUSE") == "1"
++            and x.device.type in ("npu", "privateuseone")
++            and not in_acl_graph()
++        ):
++            hidden = self.hc.hc_post_reuse_owned(x, residual, ffn_post, ffn_comb)
++        else:
++            hidden = self.hc.hc_post(x, residual, ffn_post, ffn_comb)
+         return hidden, ffn_pre
+ 
+ 

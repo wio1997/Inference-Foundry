@@ -1,9 +1,10 @@
-# Inference-Foundry
+# xLLM · DeepSeek-V4.1-Flash-1017 W8A8 · 昇腾 910C
 
-**Qwen27 两框架对比：[中文详解HTML](framework-maps/qwen27-ascend-20261028/request-flow/report.html)**（下载后直接打开）· [GitHub直接阅读版](framework-maps/qwen27-ascend-20261028/REQUEST_FLOW_COMPARISON.md)。新版将调度、图大小和算子记录解析为中文，含11章讲解、13阶段组件差异、1,344条请求与优化借鉴；不再把JSON当正文。
+这里归档 TASK-18 的 xLLM 单框架调优。#3011 冷 32K 在同机测到 321.07 输出 token/s，四提案 vLLM 为 320.57，固定答案正确 16/16。这是一次合格对照，首字及 P99 TPOT 仍有差距。
 
-## 框架对比研究归档
-
-| 归档 | 内容 | 状态 |
-|---|---|---|
-| [Qwen27 昇腾双框架地图](framework-maps/qwen27-ascend-20261028/README.md) | vLLM Ascend / SGLang Ascend：28 场景、原生 profiling 索引、机制与候选优化地图、诊断代码和公开数据 | 研究快照；完整机制验收待补证，非优化采用 |
+| 入口 | 内容 |
+| --- | --- |
+| [复现环境与启动步骤](docs/task-18-xllm/REPRODUCTION.md) | 官方 A3 镜像、精确源码与运行包、512 行 Engram 门控、冷负载和核查命令 |
+| [测试报告](docs/task-18-xllm/RESULTS.md) | 正式结果、同机参考、两次冷 32K 的波动与有效范围 |
+| [调优与失败证据](reproduction/20261205/xllm-a3/xllm-pr3011-native/) | 原生构建、内存恢复、图执行、冷启动、输入和固定答案回执 |
+| [历史调度和内核记录](reproduction/20261205/xllm-a3/xllm-colocated-dp-budget/) | 分组调度、索引、稀疏注意力和旧版尝试的代码与实测 |

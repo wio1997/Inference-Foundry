@@ -1,0 +1,27 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -36,6 +36,7 @@
+ from xllm.python.layers.rotary_embedding import RotaryEmbedding
+ from xllm.python.model_executor.forward_context import (
+     get_forward_context,
++    in_acl_graph,
+     record_layer_event,
+ )
+ from xllm.python.model_loader import W8A8WeightLoader
+@@ -549,7 +550,15 @@
+         num_tokens = hidden.size(0)
+         qr = self.q_a_layernorm(self.q_a_proj(hidden))
+         q = self.q_b_proj(qr).view(num_tokens, self.num_heads_local, self.head_dim)
+-        q = apply_interleaved_rope(q, positions, cos_sin_cache)
++        query_rotated = False
++        if (
++            os.environ.get("XLLM_V41_EAGER_QUERY_ROPE_INPLACE") == "1"
++            and num_tokens >= 1024 and not in_acl_graph()
++        ):
++            from xllm.python.attention.v41_query_rope import try_apply_query_rope_
++            query_rotated = try_apply_query_rope_(q, positions, cos_sin_cache, apply_interleaved_rope)
++        if not query_rotated:
++            q = apply_interleaved_rope(q, positions, cos_sin_cache)
+         kv = self.kv_a_layernorm(self.kv_proj(hidden))
+         kv = apply_interleaved_rope(kv, positions, cos_sin_cache)
+         kv = fp8_act_qdq(kv, 32)

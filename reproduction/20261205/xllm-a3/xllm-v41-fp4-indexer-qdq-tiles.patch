@@ -1,0 +1,24 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -1443,6 +1443,21 @@
+ 
+ 
+ def fp4_act_qdq_e8m0(x: torch.Tensor, group: int = 32) -> torch.Tensor:
++    # Each scale uses one group on the last axis. Bound the FP32 and index
++    # workspace for large Prefill activations without changing any group.
++    tile_elements = 1 << 20
++    if x.ndim < 2 or x.numel() <= tile_elements:
++        return _fp4_act_qdq_e8m0_tile(x, group)
++
++    tile_rows = max(1, tile_elements // x[0].numel())
++    output = torch.empty_like(x, memory_format=torch.contiguous_format)
++    for start in range(0, x.size(0), tile_rows):
++        end = start + tile_rows
++        output[start:end].copy_(_fp4_act_qdq_e8m0_tile(x[start:end], group))
++    return output
++
++
++def _fp4_act_qdq_e8m0_tile(x: torch.Tensor, group: int) -> torch.Tensor:
+     orig_dtype = x.dtype
+     grouped = x.float().contiguous().unflatten(-1, (-1, group))
+     amax = grouped.abs().amax(dim=-1).clamp_min(_FP4_E8M0_AMAX_FLOOR)

@@ -1,0 +1,25 @@
+--- a/xllm/python/models/deepseek_v32.py
++++ b/xllm/python/models/deepseek_v32.py
+@@ -675,6 +675,22 @@
+     if x.ndim < 2 or gate.numel() <= tile_elements:
+         return _swiglu_clamp_float(gate, up, limit)
+ 
++    if (
++        limit == 10.0
++        and x.device.type == "npu"
++        and x.dtype == torch.bfloat16
++        and x.ndim == 2
++        and x.size(-1) == 4608
++        and x.is_contiguous()
++    ):
++        import torch_npu
++
++        clipped_swiglu = getattr(torch_npu, "npu_clipped_swiglu", None)
++        if clipped_swiglu is not None:
++            return clipped_swiglu(
++                x, dim=-1, alpha=1.0, limit=limit, bias=0.0, interleaved=False,
++            )
++
+     tile_rows = max(1, tile_elements // gate[0].numel())
+     output = torch.empty_like(gate, memory_format=torch.contiguous_format)
+     for start in range(0, x.size(0), tile_rows):

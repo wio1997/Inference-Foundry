@@ -1,0 +1,60 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -60,6 +60,7 @@
+ _SELECTED_INDEXER_KEYS_MIN = 16384
+ _SELECTED_INDEXER_QUERY_TILE = 4
+ _ENABLE_SELECTED_INDEXER = os.environ.get("XLLM_V41_SELECTED_INDEXER") == "1"
++_ENABLE_FUSED_INDEXER_PREFILL = os.environ.get("XLLM_V41_FUSED_INDEXER_PREFILL") == "1"
+ _ENABLE_PAGED_DECODE = os.environ.get("XLLM_V41_CSA2_PAGED_DECODE") == "1"
+ _ENABLE_PAGED_GRAPH_INDEXER = os.environ.get("XLLM_V41_CSA2_PAGED_GRAPH_INDEXER") == "1"
+ _ENABLE_LOCAL_SWA_PREFILL = os.environ.get("XLLM_V41_CSA2_LOCAL_SWA_PREFILL") == "1"
+@@ -858,6 +859,30 @@
+                 index_k = self._gather_cache_rows(index_cache, block_table, seq, compressed_indices)
+             if selected_indexer:
+                 tile_rows = min(tile_rows, _SELECTED_INDEXER_QUERY_TILE)
++            fused_prefill = (
++                _ENABLE_FUSED_INDEXER_PREFILL
++                and eager
++                and layer_id == self.candidate_source_layer_id
++                and ratio == 1
++                and q_len == 8192
++                and capacity in (8192, 16384, 24576, 32768)
++                and q_seq.device.type == "npu"
++                and q_seq.dtype == index_k.dtype == torch.bfloat16
++                and tuple(q_seq.shape[1:]) == (32, 128)
++                and w_seq.size(-1) == 32
++                and q_seq.stride(-1) == index_k.stride(-1) == w_seq.stride(-1) == 1
++            )
++            if fused_prefill:
++                from xllm.python.attention.csa2_indexer_triton import (
++                    fused_indexer_prefix_limits,
++                    fused_indexer_score_prefix,
++                )
++
++                tile_rows = 256 if capacity <= 16384 else 128
++                prefix_limits = fused_indexer_prefix_limits(torch.minimum(visible, committed).clamp_min(0), tile_rows)
++                if not getattr(self, "_reported_fused_indexer_prefill", False):
++                    logger.info(f"DeepSeek-V4.1 fused prefill indexer active: layer={layer_id} keys={capacity}")
++                    self._reported_fused_indexer_prefill = True
+             for tile_start in range(0, q_len, tile_rows):
+                 tile_end = min(tile_start + tile_rows, q_len)
+                 tile_visible = visible[tile_start:tile_end]
+@@ -872,9 +897,15 @@
+                         capacity=capacity if paged_indexer else None,
+                     ))
+                     continue
+-                score = _indexer_score(
+-                    q_seq[tile_start:tile_end], index_k, w_seq[tile_start:tile_end], reuse_score=bounded,
+-                )
++                if fused_prefill:
++                    score = fused_indexer_score_prefix(
++                        q_seq[tile_start:tile_end], index_k, w_seq[tile_start:tile_end],
++                        prefix_limits[tile_start // tile_rows],
++                    )
++                else:
++                    score = _indexer_score(
++                        q_seq[tile_start:tile_end], index_k, w_seq[tile_start:tile_end], reuse_score=bounded,
++                    )
+                 score.masked_fill_(compressed_indices >= num_visible_groups.unsqueeze(-1), float("-inf"))
+                 if layer_id == self.candidate_source_layer_id:
+                     pool_tiles.append(

@@ -1,0 +1,102 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -17,6 +17,7 @@
+ 
+ import json
+ import os
++import time
+ from collections.abc import Callable
+ from dataclasses import dataclass, field, replace
+ from typing import TYPE_CHECKING, Any, Sequence
+@@ -760,6 +761,19 @@
+         return scatter_state.scatter(y.type_as(x)).view(shape)
+ 
+ 
++# Diagnostic-only host/device timing tags; no tensor payloads.
++_COLD_TRACE = os.environ.get("XLLM_V41_COLD_TRACE") == "1"
++
++
++def _cold_trace(marker, tensor, layer_id=-1, synchronize=False):
++    if synchronize:
++        torch.npu.synchronize(tensor.device)
++    print(
++        f"XLLM_COLD_TRACE stage={marker} rows={tensor.size(0)} "
++        f"layer={layer_id} monotonic_ns={time.monotonic_ns()}", flush=True,
++    )
++
++
+ class DeepseekV41DecoderLayer(nn.Module):
+     def __init__(
+         self,
+@@ -826,6 +840,10 @@
+         engram_hashes: torch.Tensor | None = None,
+         engram_mask: torch.Tensor | None = None,
+     ) -> tuple[torch.Tensor, torch.Tensor]:
++        trace_layer = getattr(self.self_attn, "layer_id", -1) if _COLD_TRACE else -1
++        trace = trace_layer in (0, 20, 39) and hidden.size(0) >= 256 and not in_acl_graph()
++        if trace:
++            _cold_trace("layer_begin", hidden, trace_layer)
+         if pre_mix is None:
+             pre_mix = DeepseekV41HyperConnection.make_identity_pre_mix(hidden, self.hc.hc_mult)
+         # Engram injection happens between the previous sublayer's post and
+@@ -843,7 +861,11 @@
+         )
+         x = self.hc.hc_pre(hidden, pre_mix)
+         x = self.input_layernorm(x)
++        if trace:
++            _cold_trace("attention_enter", x, trace_layer, synchronize=True)
+         x = self.self_attn(x, positions, cos_sin_cache)
++        if trace:
++            _cold_trace("attention_exit", x, trace_layer, synchronize=True)
+         hidden = self.hc.hc_post(x, residual, attn_post, attn_comb)
+ 
+         residual = hidden
+@@ -852,7 +874,11 @@
+         )
+         x = self.hc.hc_pre(hidden, attn_pre)
+         x = self.post_attention_layernorm(x)
++        if trace:
++            _cold_trace("expert_enter", x, trace_layer, synchronize=True)
+         x = self.mlp(x, input_ids) if isinstance(self.mlp, (DeepseekV41MoE, DeepseekV4MoE)) else self.mlp(x)
++        if trace:
++            _cold_trace("expert_exit", x, trace_layer, synchronize=True)
+         if (
+             os.environ.get("XLLM_V41_EAGER_HC_POST_REUSE") == "1"
+             and x.device.type in ("npu", "privateuseone")
+@@ -861,6 +887,8 @@
+             hidden = self.hc.hc_post_reuse_owned(x, residual, ffn_post, ffn_comb)
+         else:
+             hidden = self.hc.hc_post(x, residual, ffn_post, ffn_comb)
++        if trace:
++            _cold_trace("layer_end", hidden, trace_layer, synchronize=True)
+         return hidden, ffn_pre
+ 
+ 
+@@ -995,6 +1023,9 @@
+     def forward(
+         self, input_ids: torch.Tensor, positions: torch.Tensor
+     ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
++        trace_forward = _COLD_TRACE and input_ids.size(0) >= 256 and not in_acl_graph()
++        if trace_forward:
++            _cold_trace("model_begin", input_ids)
+         hidden = self.embed_tokens(input_ids)
+         aux_hidden = self.aux_hidden_capture.create_buffer(hidden)
+         positions = positions.to(torch.int64).contiguous()
+@@ -1010,6 +1041,8 @@
+             if prepare_dsa is None:
+                 raise RuntimeError("DeepSeek-V4.1 requires prepare_dsa_metadata_for_forward")
+             prepare_dsa(metadata)
++        if trace_forward:
++            _cold_trace("metadata_ready", input_ids)
+ 
+         engram_hashes: torch.Tensor | None = None
+         engram_mask: torch.Tensor | None = None
+@@ -1042,6 +1075,8 @@
+             )
+             record_layer_event(layer_id)
+         merged = self.layers[-1].hc.hc_pre(hidden, pre_mix)
++        if trace_forward:
++            _cold_trace("model_end", merged, synchronize=True)
+         if self.cfg.model_type == "deepseek_v41_dspark":
+             # The draft computes its logits norm in compute_logits.
+             return merged

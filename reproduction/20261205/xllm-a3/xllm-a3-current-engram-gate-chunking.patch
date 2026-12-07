@@ -1,0 +1,40 @@
+--- a/xllm/python/models/deepseek_v41_engram.py
++++ b/xllm/python/models/deepseek_v41_engram.py
+@@ -687,6 +687,9 @@
+         # QuaRot gates need the original basis; unrotated checkpoints leave this unset.
+         self.register_buffer("gate_unrotate", gate_unrotate, persistent=False)
+         self._staged_rows: torch.Tensor | None = None
++        self.eager_gate_rows = int(os.environ.get("XLLM_ENGRAM_EAGER_GATE_ROWS", "0"))
++        if self.eager_gate_rows < 0:
++            raise ValueError("XLLM_ENGRAM_EAGER_GATE_ROWS must be nonnegative")
+
+     def prepare_embeddings(self, hash_ids: torch.Tensor) -> None:
+         self._staged_rows = self.embed_tokens.lookup(hash_ids)
+@@ -704,6 +707,27 @@
+     ) -> torch.Tensor:
+         rows = self.embed(hash_ids).to(self.wkv.weight.dtype)
+         kv = self.wkv(rows.flatten(-2))
++        num_tokens = hidden_states.size(0)
++        chunk_size = self.eager_gate_rows
++        if 0 < chunk_size < num_tokens and not in_acl_graph():
++            # The projection is shared; each gate only reduces channels of its own token.
++            output = torch.empty_like(hidden_states)
++            mask = None if token_mask is None else token_mask.reshape(-1).expand(num_tokens)
++            for start in range(0, num_tokens, chunk_size):
++                stop = start + chunk_size
++                chunk_mask = None if mask is None else mask[start:stop]
++                output[start:stop].copy_(
++                    self._apply_gate(hidden_states[start:stop], kv[start:stop], chunk_mask)
++                )
++            return output
++        return self._apply_gate(hidden_states, kv, token_mask)
++
++    def _apply_gate(
++        self,
++        hidden_states: torch.Tensor,
++        kv: torch.Tensor,
++        token_mask: torch.Tensor | None,
++    ) -> torch.Tensor:
+         num_tokens, hc_mult, dim = hidden_states.shape
+         keys = kv[:, : hc_mult * dim].view(num_tokens, hc_mult, dim).float()
+         value = kv[:, hc_mult * dim :].float()

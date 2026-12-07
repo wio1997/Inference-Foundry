@@ -1,0 +1,57 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -62,6 +62,7 @@
+ _ENABLE_SELECTED_INDEXER = os.environ.get("XLLM_V41_SELECTED_INDEXER") == "1"
+ _ENABLE_PAGED_DECODE = os.environ.get("XLLM_V41_CSA2_PAGED_DECODE") == "1"
+ _ENABLE_PAGED_GRAPH_INDEXER = os.environ.get("XLLM_V41_CSA2_PAGED_GRAPH_INDEXER") == "1"
++_ENABLE_LOCAL_SWA_PREFILL = os.environ.get("XLLM_V41_CSA2_LOCAL_SWA_PREFILL") == "1"
+ 
+ 
+ def _csa2_prefill_tile_rows(heads: int, key_rows: int) -> int:
+@@ -83,6 +84,31 @@
+     return tile_out / normalizer
+ 
+ 
++def _csa2_local_swa_prefill(
++    output: torch.Tensor,
++    query: torch.Tensor,
++    keys: torch.Tensor,
++    positions: torch.Tensor,
++    logical_positions: torch.Tensor,
++    window: int,
++    scale: float,
++    sinks: torch.Tensor | None,
++) -> None:
++    # The current chunk follows the fixed W-row ring in key order. For
++    # queries [start, end), the union of visible keys lies within
++    # [start, window + end), including the case of negative ring positions.
++    for start in range(0, query.size(0), _ATTENTION_QUERY_TILE):
++        end = min(start + _ATTENTION_QUERY_TILE, query.size(0))
++        columns = slice(start, window + end)
++        q_positions = positions[start:end]
++        local_keys = keys[columns].to(torch.float32)
++        indices = _window_visible_idxs(q_positions, logical_positions[columns], window)
++        visible = _picked_row_mask(indices, local_keys.size(0))
++        output[start:end].copy_(
++            _csa2_prefill_weighted_attention(query[start:end], local_keys, visible, scale, sinks)
++        )
++
++
+ def _csa2_prefill_probabilities_(
+     scores: torch.Tensor,
+     valid: torch.Tensor,
+@@ -941,6 +967,14 @@
+                 kv_cat = torch.cat((ring_rows, kv_seq, compress_kv), dim=0)
+             else:
+                 kv_cat = torch.cat((ring_rows, kv_seq), dim=0)
++            if _ENABLE_LOCAL_SWA_PREFILL and ratio == 0 and q_len >= _ATTENTION_QUERY_TILE and not dsa.is_acl_graph:
++                _csa2_local_swa_prefill(
++                    out[token_offset : token_offset + q_len], q_seq, kv_cat,
++                    positions_seq, col_pos, self.sliding_window, scale, sinks,
++                )
++                token_offset += q_len
++                continue
++
+             use_selected_prefill = (
+                 not dsa.is_acl_graph
+                 and q_len >= _SELECTED_PREFILL_QUERY_TILE

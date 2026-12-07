@@ -1,0 +1,93 @@
+{
+  "scope": "Current xLLM A3 image, Ascend 910C, one visible logical device per device case",
+  "image_id": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "cann_version": "9.3.0.P256",
+  "torch_npu_version": "2.10.0.post7",
+  "tilelang_revision": "d182ae8fea4cdf809ecd2e37187a0b2489f1e30b",
+  "acl_init_mode_control": {
+    "first_restricted_runc_control_valid": false,
+    "first_restricted_error": "aclInit 107001 before the TileLang import",
+    "device_runtime_for_valid_control": "ascend",
+    "default_exit": 1,
+    "mode_one_exit": 1,
+    "both_imported_tilelang": true,
+    "both_reproduced_cce_product_init_error": true
+  },
+  "python_and_cython_scope": {
+    "private_tvm_name": "_xllm_tilelang_tvm",
+    "canonical_tvm_name_held_by_cann_in_cann_first_device_process": "tvm",
+    "rebuilt_cython_adapter_uses_private_tvm": true,
+    "cpu_import_with_default_preload_and_local_symbols_exit": 139,
+    "cpu_import_without_preload_and_local_symbols_exit": 139,
+    "cpu_import_without_preload_and_deepbind_exit": 0
+  },
+  "local_symbols_device_cases": {
+    "cann_first": {
+      "logical_device": 2,
+      "cann_int8_cast_before_and_after": "equal, output format 2",
+      "tilelang_vector_add": "256 values equal",
+      "both_python_modules_observed": true,
+      "exit": 135,
+      "log_sha256": "4a70fd3149291e4eb244366948d618594ad3e453277c623c553b4110f7a6c66e"
+    },
+    "tilelang_first": {
+      "completed_numeric_checks": 0,
+      "exit": 139,
+      "log_sha256": "7ddd25ea1090e2d52283b30728a420f3112276046b1c16d8d99b7537d5206f24"
+    }
+  },
+  "deepbind_without_preload_device_cases": {
+    "cann_first": {
+      "completed_initial_cann_cast": true,
+      "completed_vector_add": false,
+      "error": "free(): invalid pointer",
+      "exit": 133,
+      "log_sha256": "fd69adc4c99b4ed604a1eabf8f936fb9a700add43eca6e014930f867496c4ddb"
+    },
+    "tilelang_first": {
+      "completed_vector_add": false,
+      "error": "corrupted size vs. prev_size",
+      "exit": 133,
+      "log_sha256": "37553fa5b0c6d8dd3e37250189eb3ce5b8dcc4feadbc6eea2b9179b832a0db4d"
+    }
+  },
+  "startup_import_trace": {
+    "scope": "First actual Python TileLang module import intercepted before its module executed",
+    "device": "Ascend910_9382",
+    "native_xllm_initializer": "xllm/python/__init__.py:80",
+    "kernel_initialize": "xllm_kernel/runtime.py:102",
+    "first_tilelang_importer": "xllm_kernel/ops/kv_cache/tilelang.py:4",
+    "catalog_operation": "shared_full_indices_out",
+    "probe_exit": 0
+  },
+  "optional_tilelang_initializer_overlay": {
+    "baseline_python_initializer_sha256": "6deccc7de8707a974595f7bcb8bec3a371fcb19a270e67786f3e6635d7f7219f",
+    "patched_python_initializer_sha256": "e9d201ec35315eb5361fca8d42b7cf5047691931e2d2dfd4c77e1a2b4468fb36",
+    "worker_device_probe_started": true,
+    "short_probe_exit": 137,
+    "short_probe_last_observed_stage": "C++ extension build for block_sparse_attention_grad",
+    "longer_probe_started_with_private_torch_extensions_cache": true,
+    "longer_probe_exit": 0,
+    "logical_device": 4,
+    "longer_probe_log_sha256": "1d10fb41f3f91dafe568d5a94454edb06ce820acecf55863b34b226a8f56e7da",
+    "tilelang_imported": false,
+    "cann_int8_cast_equal": true,
+    "cann_cast_returned_format": 2,
+    "optional_omissions": [
+      "shared_full_indices_out",
+      "sfa_dcp_remap_out",
+      "split_qkv_rmsnorm_mrope",
+      "causal_conv1d_decode"
+    ],
+    "verified_startup_bindings": {
+      "sparse_attn_sharedkv": "npu.ascendc.sparse_attn_sharedkv",
+      "quant_lightning_indexer": "npu.ascendc.quant_lightning_indexer",
+      "hc_pre": "npu.ascendc.hc_pre",
+      "moe_gating_top_k": "npu.torch.moe_gating_top_k"
+    },
+    "full_node_target_only_smoke_queued": true,
+    "default_selection_preserved": true,
+    "model_serving_validated": false
+  },
+  "eligible_for_service_deployment": false
+}

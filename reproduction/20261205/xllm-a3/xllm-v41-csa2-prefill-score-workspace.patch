@@ -1,0 +1,64 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -51,8 +51,34 @@
+ _NEG_INF_FLOOR = -1e30
+ # Bound the [query, head, KV] score temporary.
+ _ATTENTION_QUERY_TILE = 256
++_PREFILL_SCORE_TILE_ELEMENTS = 1 << 25  # 128 MiB with FP32 scores
+ # Tile query rows to bound FP32 indexer scores without changing per-row top-k.
+ _INDEXER_QUERY_TILE = 256
++
++
++def _csa2_prefill_tile_rows(heads: int, key_rows: int) -> int:
++    return max(1, min(_ATTENTION_QUERY_TILE, _PREFILL_SCORE_TILE_ELEMENTS // (heads * key_rows)))
++
++
++def _csa2_prefill_weighted_attention(
++    query: torch.Tensor,
++    keys: torch.Tensor,
++    row_mask: torch.Tensor,
++    scale: float,
++    sinks: torch.Tensor | None,
++) -> torch.Tensor:
++    # The contraction owns the score buffer. Overwrite it as probabilities
++    # after obtaining the maxima, so two full tiles never need to coexist.
++    scores = torch.einsum("shd,nd->shn", query.to(torch.float32), keys)
++    scores.mul_(scale)
++    scores.masked_fill_(~row_mask.unsqueeze(1), float("-inf"))
++    row_max = scores.amax(dim=-1).clamp_min(_NEG_INF_FLOOR)
++    scores.sub_(row_max.unsqueeze(-1)).exp_()
++    sum_exp = scores.sum(dim=-1)
++    if sinks is not None:
++        sum_exp = sum_exp + torch.exp(sinks - row_max)
++    tile_out = torch.einsum("shn,nd->shd", scores, keys)
++    return tile_out / sum_exp.clamp_min(torch.finfo(torch.float32).tiny).unsqueeze(-1)
+ 
+ 
+ @dataclass
+@@ -707,14 +733,24 @@
+                 kv_cat = torch.cat((ring_rows, kv_seq), dim=0)
+             kv_cat_f = kv_cat.to(torch.float32)
+ 
+-            for tile_start in range(0, q_len, _ATTENTION_QUERY_TILE):
+-                tile_end = min(tile_start + _ATTENTION_QUERY_TILE, q_len)
++            query_tile = _ATTENTION_QUERY_TILE
++            if q_len and not dsa.is_acl_graph:
++                query_tile = _csa2_prefill_tile_rows(q_seq.size(1), kv_cat_f.size(0))
++            bounded_prefill = query_tile < min(q_len, _ATTENTION_QUERY_TILE)
++            for tile_start in range(0, q_len, query_tile):
++                tile_end = min(tile_start + query_tile, q_len)
+                 # The visibility indices and row mask have the same query
+                 # dimension as the score tile, even during long Prefill.
+                 idxs = _window_visible_idxs(positions_seq[tile_start:tile_end], col_pos, self.sliding_window)
+                 if compress_kv is not None:
+                     idxs = torch.cat((idxs, topk[seq, tile_start:tile_end]), dim=-1)
+                 row_mask = _picked_row_mask(idxs, kv_cat.size(0))
++                if bounded_prefill:
++                    tile_out = _csa2_prefill_weighted_attention(
++                        q_seq[tile_start:tile_end], kv_cat_f, row_mask, scale, sinks,
++                    )
++                    out[token_offset + tile_start : token_offset + tile_end] = tile_out.to(q.dtype)
++                    continue
+                 scores = torch.einsum("shd,nd->shn", q_seq[tile_start:tile_end].to(torch.float32), kv_cat_f)
+                 scores = scores * scale
+                 scores = scores.masked_fill(~row_mask.unsqueeze(1), float("-inf"))

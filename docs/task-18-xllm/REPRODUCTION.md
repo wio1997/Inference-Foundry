@@ -1,0 +1,42 @@
+# xLLM #3011 昇腾 910C 复现入口
+
+当前入口对应单机 8 张 910C 物理卡、16 个逻辑设备，ARM64，TP4×DP4、EP16、CP1。目标权重是 Eco-Tech DeepSeek-V4.1-Flash-1017 W8A8。正式负载固定 32K、64K、128K、256K，输出 1024，客户端并发 16，每档 16 次预热和 32 次计分。四个 DSpark 提案、ACLGraph、FlashComm1、INT8 索引缓存、Engram CPU offload、8192 单请求分块及 32768 全局 token 预算随运行核对。
+
+## 版本与输入
+
+- A3 开发镜像的标签为 `quay.io/xllm-ai/xllm:latest-a3-arm64`。本次固定 OCI manifest `sha256:44f3ca5ed6fddc5c970b4866179095dd646ab4fe875fe4935696ea3c6a7f2f22`，Docker image ID `sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c`。原生包使用 CANN 9.3.0.P256。[镜像校验](../../reproduction/20261205/xllm-a3/xllm-a3-official-image-tag-refresh-20261206.json)
+- xLLM 引擎取上游 PR #3011 的 `583d5e69182c2958107360246f6301bc94045c0d`，Git tree `874c35959cdcfbf8c838a9739dd833414cf5948b`。运行包清单包含 1809 项，清单 SHA-256 `9c5ba7967051ca53fc46c1f59a7b1444d3af3a2510614499a1db2796fcba9bbf`。原生引擎、依赖缓存和模型本体由有权访问的执行环境提供。[上游 PR](https://github.com/xLLM-AI/xllm/pull/3011) · [编译入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/build_a3_engine.sh) · [封包入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/stage_serving_package.sh)
+- 服务阶段按权重索引、配置和 tokenizer 摘要核对。AISBench 客户端 image ID `sha256:05358d58d23f2679c71e48d93797d5d2a28d72eedc7fb4900479c89955465d76`。原始输入、客户端配置和分析工具以 Foundry 的宽度 4 稳态复现为来源。用工作根的 `datasets-verified`、`aisbench-tools`、`aisbench-xllm-configs` 和 `log/datasets-verified.tsv` 接入已验资产。`log/data-contract.exit` 必须来自真实输入校验。[冻结输入依据](../../reproduction/20261205/xllm-a3/verified-inputs-and-probe.json) · [参考复现目录](https://github.com/wio1997/Inference-Foundry/tree/73a504699c908c2a4b51d2bc4f86af0baf30736b/reproduction/20261128/width4-steady)
+
+## 已准备运行包的同机入口
+
+下面命令在已授权 910C 节点执行。`TASK_ROOT` 指向放好脚本、客户端资产和已校验运行包的任务根；`MODEL` 为同一冻结权重目录；`POOL`、`LEGACY` 使用设备协调方提供的既有锁目录。冷 32K 另有仅编译缓存复制的复验路径，其流程依赖已有一次同包实测预热。
+
+```bash
+repo=$PWD
+src="$repo/reproduction/20261205/xllm-a3"
+cd "$TASK_ROOT"
+mkdir -p reference-images
+bash "$src/xllm-pr3011-native/stage_serving_package.sh" \
+  "$ENGINE_BUILD" "$TASK_ROOT/reference-images/xllm-a3-pr3011"
+mkdir -p engram-overlay
+python3 "$src/xllm-pr3011-native/prepare_pr3011_engram_gate.py" \
+  "$TASK_ROOT/reference-images/xllm-a3-pr3011/package/xllm/python/models/deepseek_v41_engram.py" \
+  "$TASK_ROOT/engram-overlay/deepseek_v41_engram.py"
+export XLLM_RUNTIME_PROFILE=pr3011
+export TASK18_LEGACY_NPU_LOCK_DIR="$LEGACY"
+export TASK18_XLLM_PR3011_ENGRAM_GATE_OVERLAY="$TASK_ROOT/engram-overlay/deepseek_v41_engram.py"
+bash ./run_xllm_cann93_bench.sh "$MODEL" "$POOL" "$TASK_ROOT/log/benchmark.lock" 32768
+```
+
+`run_xllm_cann93_bench.sh` 以自身所在目录作为任务根。把本分支根运行脚本和相应依赖放在同一个已准备的 `TASK_ROOT` 中，保留文件相对位置。正式结果从活跃运行指针下的 `aisbench/formal_<length>_validated.json` 与 SQLite 复算；冷前缀、长度、输出、编译变化和设备归属分别核对。固定答案从计时结束后生成的 `fixed-answer-<length>.json` 读取。后续长度可使用对应已配对节点的独立接续入口。[正式入口](../../reproduction/20261205/xllm-a3/run_xllm_cann93_bench.sh) · [种子复验入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_seeded_cold32.sh) · [独立复算](../../reproduction/20261205/xllm-a3/export_xllm_formal_timeline.py)
+
+## 调优路线和回退
+
+| 现象 | 处理和确认 | 依据 |
+| --- | --- | --- |
+| 旧原生包冷 256K 为 1.57 token/s | 保留为旧引擎结果，#3011 同档继续待测 | [旧正式回执](../../reproduction/20261205/xllm-a3/xllm-cold256-current-formal-qualified.json) |
+| #3011 32K 首次长预热遇到约 1.25 GiB Engram 临时申请 | 只限制每段门控为 512 行，保持原投影和图内执行，验证 16 rank 后接续计分 | [故障和分块回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-engram-workspace-recovery.json) |
+| 重复预热受到 JIT 和 KV 前缀命中影响 | 仅复用 15 个 Triton 对象到新进程，复核冷输入和计时后质量 | [实际比较](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json) |
+
+出现新的 OOM、编译干扰或输入身份不符时保留最近一次结果目录，在有授权的计算卡上以干净进程复测。门控覆盖由环境变量选择，移除该变量可恢复原包源码。相对指针里的内部机时、缓存或许可来源需要按相同环境重新准备。

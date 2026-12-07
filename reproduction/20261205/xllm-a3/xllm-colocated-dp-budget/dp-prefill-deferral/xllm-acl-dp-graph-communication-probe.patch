@@ -1,0 +1,55 @@
+--- a/xllm/python/model_executor/runners/decode_acl_graph.py
++++ b/xllm/python/model_executor/runners/decode_acl_graph.py
+@@ -34,6 +34,8 @@
+ from collections.abc import Callable, Sequence
+ from dataclasses import dataclass, replace
+ from operator import eq
++import os
++from time import perf_counter_ns
+ from typing import Literal, cast
+ 
+ import torch
+@@ -198,6 +200,8 @@
+         self._graphs: dict[_GraphKey | int, AclGraphEntry] = {}
+         self._startup_batch_shapes: set[tuple[int, int | None]] = set()
+         self._dp_graph_variants: dict[_GraphKey, int] = {}
++        self._probe_dp_graph = os.getenv("XLLM_V41_ACL_DP_GRAPH_PROBE") == "1"
++        self._probe_dp_graph_steps = 0
+         self._enable_mega_moe_token_mask = enable_mega_moe_token_mask
+         self._paged_kv_indices_buffer: torch.Tensor | None = None
+         self._max_blocks_per_sequence: int = 0
+@@ -1972,10 +1976,33 @@
+             )
+             # Keep model-wide tiers and the local capacity separate so DP ranks
+             # warm up the same number of variants in the same order.
++        sample_dp = False
++        if self._probe_dp_graph and not is_graph_warmup and preparation.dsa_request_layout and self.dp_size > 1:
++            self._probe_dp_graph_steps += 1
++            step = self._probe_dp_graph_steps
++            sample_dp = step <= 512 and (step - 1) % 16 == 0 and dist.is_initialized()
+         for pages in (*tiers, local_pages):
+             capacity_key = (*local_key[:2], pages, *local_key[3:])
++            if sample_dp:
++                started = perf_counter_ns()
+             graph_key = self._synchronize_dp_graph_key(capacity_key, input_ids)
+-            if self._synchronize_dp_graph_presence(graph_key, input_ids):
++            if sample_dp:
++                key_ready = perf_counter_ns()
++            needs_capture = self._synchronize_dp_graph_presence(graph_key, input_ids)
++            if sample_dp:
++                presence_ready = perf_counter_ns()
++                logger.info(
++                    "ACL DSA request DP graph rank=%d step=%d rows=%d pages=%d recapture=%s "
++                    "key_host_ms=%.3f presence_host_ms=%.3f",
++                    dist.get_rank(),
++                    step,
++                    padded_num_tokens,
++                    pages,
++                    needs_capture,
++                    (key_ready - started) / 1e6,
++                    (presence_ready - key_ready) / 1e6,
++                )
++            if needs_capture:
+                 self._graphs.pop(graph_key, None)
+                 self._prepare_graph_entry(
+                     input_ids,

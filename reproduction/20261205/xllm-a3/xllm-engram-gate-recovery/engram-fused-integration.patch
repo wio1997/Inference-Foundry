@@ -1,0 +1,44 @@
+--- a/xllm/python/models/deepseek_v41_engram.py
++++ b/xllm/python/models/deepseek_v41_engram.py
+@@ -704,6 +704,7 @@
+         # QuaRot gates need the original basis; unrotated checkpoints leave this unset.
+         self.register_buffer("gate_unrotate", gate_unrotate, persistent=False)
+         self._staged_rows: torch.Tensor | None = None
++        self.fused_eager_gate = os.environ.get("XLLM_ENGRAM_FUSED_EAGER_GATE") == "1"
+         self.eager_gate_rows = int(os.environ.get("XLLM_ENGRAM_EAGER_GATE_ROWS", "0"))
+         if self.eager_gate_rows < 0:
+             raise ValueError("XLLM_ENGRAM_EAGER_GATE_ROWS must be nonnegative")
+@@ -725,6 +726,33 @@
+         rows = self.embed(hash_ids).to(self.wkv.weight.dtype)
+         kv = self.wkv(rows.flatten(-2))
+         num_tokens = hidden_states.size(0)
++        if (
++            self.fused_eager_gate
++            and num_tokens >= 1024
++            and not in_acl_graph()
++            and hidden_states.device.type in ("npu", "privateuseone")
++            and tuple(hidden_states.shape[1:]) == (4, 5120)
++            and hidden_states.dtype == kv.dtype == self.q_weight.dtype == self.k_weight.dtype == torch.bfloat16
++            and hidden_states.is_contiguous()
++            and kv.is_contiguous()
++            and self.q_weight.is_contiguous()
++            and self.k_weight.is_contiguous()
++            and (self.gate_unrotate is None or tuple(self.gate_unrotate.shape) == (32, 32))
++        ):
++            from xllm.python.models.engram_fused_gate import fused_engram_gate_slice
++
++            output = torch.empty_like(hidden_states)
++            mask = None if token_mask is None else token_mask.reshape(-1).expand(num_tokens).contiguous()
++            for start in range(0, num_tokens, 128):
++                tile = slice(start, start + 128)
++                fused_engram_gate_slice(
++                    output[tile], hidden_states[tile], kv[tile], self.q_weight, self.k_weight,
++                    None if mask is None else mask[tile], self.eps, self.gate_unrotate, _ENGRAM_GATE_CLAMP,
++                )
++            if not getattr(self, "_reported_fused_eager_gate", False):
++                print("DeepSeek-V4.1 fused Engram gate active", flush=True)
++                self._reported_fused_eager_gate = True
++            return output
+         chunk_size = self.eager_gate_rows
+         if 0 < chunk_size < num_tokens and not in_acl_graph():
+             # The projection is shared; each gate only reduces channels of its own token.

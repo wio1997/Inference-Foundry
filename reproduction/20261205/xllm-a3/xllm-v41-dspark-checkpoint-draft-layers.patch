@@ -1,0 +1,17 @@
+--- a/xllm/core/framework/speculative/draft_config.cpp
++++ b/xllm/core/framework/speculative/draft_config.cpp
+@@ -136,9 +136,13 @@
+   if (args.model_type() == "deepseek_v41") {
+     CHECK(is_python_model)
+         << "DeepSeek-V4.1 DSpark requires the Python model implementation.";
+-    const int32_t num_draft_layers = args.num_nextn_predict_layers();
++    const int32_t num_draft_layers = config.value_or<int32_t>(
++        std::vector<std::string>{"text_config.num_nextn_predict_layers",
++                                 "num_nextn_predict_layers"},
++        args.num_nextn_predict_layers());
+     CHECK_GT(num_draft_layers, 0)
+         << "DeepSeek-V4.1 DSpark requires at least one draft layer.";
++    args.num_nextn_predict_layers(num_draft_layers);
+     args.n_routed_experts(
+         config.value_or<int32_t>("text_config.dspark_n_routed_experts", 128));
+     args.num_experts_per_tok(

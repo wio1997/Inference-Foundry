@@ -1,0 +1,88 @@
+{
+  "scope": "One cold 32768-input request on the same full 16-rank xLLM image and model, requested 8 streamed tokens. Explicit device fences in sampled layers deliberately change timing. No throughput or C16 acceptance result.",
+  "diagnostic_exit": 0,
+  "request": {
+    "observed_input_tokens": 32768,
+    "completion_tokens": 8,
+    "complete_sse": true,
+    "first_content_ms": 147265.284292,
+    "elapsed_ms": 152721.488978
+  },
+  "physical_ranks_with_prefill_markers": [
+    4,
+    5,
+    6,
+    7
+  ],
+  "representative_rank": 4,
+  "windows": [
+    {
+      "rows": 8192,
+      "model_time_ms": 50823.822891,
+      "metadata_ms": 439.589867,
+      "sampled_attention_ms": {
+        "0": 121.142,
+        "20": 955.564,
+        "39": 144.535
+      },
+      "sampled_experts_ms": {
+        "0": 163.029,
+        "20": 20.802,
+        "39": 19.618
+      }
+    },
+    {
+      "rows": 8192,
+      "model_time_ms": 29788.825429,
+      "metadata_ms": 116.415814,
+      "sampled_attention_ms": {
+        "0": 90.185,
+        "20": 1099.913,
+        "39": 203.766
+      },
+      "sampled_experts_ms": {
+        "0": 20,
+        "20": 19.941,
+        "39": 20.179
+      }
+    },
+    {
+      "rows": 8192,
+      "model_time_ms": 27464.210141,
+      "metadata_ms": 115.590903,
+      "sampled_attention_ms": {
+        "0": 90.238,
+        "20": 1201.795,
+        "39": 261.804
+      },
+      "sampled_experts_ms": {
+        "0": 20.08,
+        "20": 20.258,
+        "39": 19.19
+      }
+    },
+    {
+      "rows": 8192,
+      "model_time_ms": 39023.196561,
+      "metadata_ms": 116.478326,
+      "sampled_attention_ms": {
+        "0": 90.734,
+        "20": 1808.923,
+        "39": 808.074
+      },
+      "sampled_experts_ms": {
+        "0": 19.029,
+        "20": 19.857,
+        "39": 18.992
+      }
+    }
+  ],
+  "conclusion": "The 32K model did complete one cold long request. The four rank-local forward windows account for nearly all prefill wall time in that diagnostic. In the sampled C1 layer the attention interval grows with context while the expert interval is roughly 20 ms; split the indexer, sparse attention and projection intervals before selecting the next throughput optimization.",
+  "formal_c16_pending": true,
+  "related_queue": {
+    "primary_deepinfer_chat_resource_wait_exit": 73,
+    "backup_stock_chat_control_submitted": true,
+    "backup_stock_duplicate_service": false,
+    "packed_control_retained_in_primary_queue": true
+  }
+}

@@ -1,0 +1,157 @@
+{
+  "scope": "Observed formal 32K/C16 warmup failure on Ascend 910C plus a synthetic one-device probe of the exact offending grouped projection geometry. The optional service correction is staged and queued.",
+  "image_config": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "formal_run": {
+    "profile_tokens": 32768,
+    "failed_phase": "warmup",
+    "concurrency": 16,
+    "replay_ranks_in_short_smoke": 16,
+    "short_generation_tokens": 16,
+    "proposals": 32,
+    "verified_rounds": 8,
+    "accepted_tokens": 7,
+    "error_type": "OutOfMemoryError",
+    "allocation_requested_mib": 258,
+    "rank": 0,
+    "source_sha256": "5c087b2e1bb6cbfdd95b333e013cff40320950e21211e66f129d8cffc0f0791c",
+    "source_file": "deepseek_v41.py",
+    "source_line": 608,
+    "operation": "torch.einsum(tgd,grd->tgr) for o_a",
+    "warmup_wall_seconds": 345.0383277,
+    "run_exit": 1,
+    "formal_scoring_started": false
+  },
+  "candidate": {
+    "source_sha256": "8cfa3d3e36a7c7c5171022aaf54de8f5ab83276f7030997be4ef65d25c198f5f",
+    "rows_per_tile": 1024,
+    "minimum_rows": 4096,
+    "runtime_flag": "XLLM_V41_EAGER_O_A_TILED",
+    "standby_package_verified": true,
+    "primary_queued": true,
+    "service_output_quality_validated": false
+  },
+  "device_probe": {
+    "physical_card": 6,
+    "logical_device": 12,
+    "exit": 0,
+    "note": "A strict bitwise first attempt detected a BF16 rounding difference on the short partial tile. Same contraction tested against the original under the documented rtol=0.015 and atol=0.0008 fixture bound.",
+    "strict_first_attempt": [
+      {
+        "rows": 1025,
+        "groups": 2,
+        "input_group_width": 4096,
+        "rank": 1024,
+        "elementwise_equal": false,
+        "finite": true,
+        "max_abs_bf16_error": 0.000030517578125,
+        "stock": {
+          "median_ms": 0.1730400025844574,
+          "samples_ms": [
+            0.240339994430542,
+            0.1730400025844574,
+            0.14404000341892242
+          ],
+          "peak_extra_bytes": 20995072
+        },
+        "row_tiled": {
+          "median_ms": 0.22934000194072723,
+          "samples_ms": [
+            0.2897000014781952,
+            0.22934000194072723,
+            0.22752000391483307
+          ],
+          "peak_extra_bytes": 25173504
+        }
+      }
+    ],
+    "tolerance_results": [
+      {
+        "rows": 1025,
+        "groups": 2,
+        "input_group_width": 4096,
+        "rank": 1024,
+        "elementwise_equal": false,
+        "different_elements": 2,
+        "finite": true,
+        "max_abs_bf16_error": 0.000030517578125,
+        "within_fixture_tolerance": true,
+        "stock": {
+          "median_ms": 0.15578000247478485,
+          "samples_ms": [
+            0.11540000140666962,
+            0.18828000128269196,
+            0.15578000247478485
+          ],
+          "peak_extra_bytes": 20995072
+        },
+        "row_tiled": {
+          "median_ms": 0.26524001359939575,
+          "samples_ms": [
+            0.33177998661994934,
+            0.26524001359939575,
+            0.2610599994659424
+          ],
+          "peak_extra_bytes": 25173504
+        }
+      },
+      {
+        "rows": 8192,
+        "groups": 2,
+        "input_group_width": 4096,
+        "rank": 1024,
+        "elementwise_equal": true,
+        "different_elements": 0,
+        "finite": true,
+        "max_abs_bf16_error": 0,
+        "within_fixture_tolerance": true,
+        "stock": {
+          "median_ms": 0.770799994468689,
+          "samples_ms": [
+            0.7648400068283081,
+            0.8362600207328796,
+            0.770799994468689
+          ],
+          "peak_extra_bytes": 167775232
+        },
+        "row_tiled": {
+          "median_ms": 0.9371399879455566,
+          "samples_ms": [
+            1.0053999423980713,
+            0.9290400147438049,
+            0.9371399879455566
+          ],
+          "peak_extra_bytes": 54529536
+        }
+      },
+      {
+        "rows": 16512,
+        "groups": 2,
+        "input_group_width": 4096,
+        "rank": 1024,
+        "elementwise_equal": false,
+        "different_elements": 61,
+        "finite": true,
+        "max_abs_bf16_error": 0.00048828125,
+        "within_fixture_tolerance": true,
+        "stock": {
+          "median_ms": 1.3960800170898438,
+          "samples_ms": [
+            1.443560004234314,
+            1.3960800170898438,
+            1.392899990081787
+          ],
+          "peak_extra_bytes": 338168832
+        },
+        "row_tiled": {
+          "median_ms": 1.9366999864578247,
+          "samples_ms": [
+            1.960919976234436,
+            1.936079978942871,
+            1.9366999864578247
+          ],
+          "peak_extra_bytes": 88608256
+        }
+      }
+    ]
+  }
+}

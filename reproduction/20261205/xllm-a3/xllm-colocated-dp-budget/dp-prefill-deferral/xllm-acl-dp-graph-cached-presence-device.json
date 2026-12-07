@@ -1,0 +1,61 @@
+{
+  "scope": "Actual xLLM DP HCCL gather/reduce on four logical NPU devices with synthetic cache transitions and no model.",
+  "image_config": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "cann": "9.3.0",
+  "torch_npu": "2.10.0.post7",
+  "physical_cards": [
+    1,
+    3
+  ],
+  "logical_devices": [
+    2,
+    3,
+    6,
+    7
+  ],
+  "base_runner_sha256": "115e07321a22edfb8ac2e25d1e23bf20b447f3097f8c1c2cde33bf146e187028",
+  "candidate_runner_sha256": "e3d81eb520d022af906ee3bff026c0db2f84009cdf6dde9965f0aaf9e738e0cc",
+  "enable_environment": "XLLM_V41_ACL_DP_GRAPH_CACHED_PRESENCE=1",
+  "agreement_rule": "Every peer endorses a locally cached entry for the exact current all-rank variant vector.",
+  "passed_transition_checks_per_rank": 9,
+  "tested": [
+    "initial miss",
+    "stable hit",
+    "one peer evicts",
+    "stable recaptured hit",
+    "one peer changes layout",
+    "stable changed layout hit",
+    "one peer has stale last vector",
+    "one peer cannot endorse",
+    "final stable hit"
+  ],
+  "samples_per_rank_per_path": 80,
+  "run_exit": 0,
+  "results": [
+    {
+      "rank": 0,
+      "reference_two_collective_host_median_ms": 0.701021,
+      "candidate_one_collective_host_median_ms": 0.3881025
+    },
+    {
+      "rank": 1,
+      "reference_two_collective_host_median_ms": 0.700711,
+      "candidate_one_collective_host_median_ms": 0.386417
+    },
+    {
+      "rank": 2,
+      "reference_two_collective_host_median_ms": 0.7015365,
+      "candidate_one_collective_host_median_ms": 0.3866775
+    },
+    {
+      "rank": 3,
+      "reference_two_collective_host_median_ms": 0.701726,
+      "candidate_one_collective_host_median_ms": 0.387207
+    }
+  ],
+  "setup_failures_recovered": [
+    "CANN HCCL connect timeout accepts at least 120 seconds",
+    "Standalone probe initializes the HCCL operation catalog"
+  ],
+  "serving_graph_verified": false
+}

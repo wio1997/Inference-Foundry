@@ -1,0 +1,109 @@
+--- a/xllm/python/attention/csa2_attention.py
++++ b/xllm/python/attention/csa2_attention.py
+@@ -57,6 +57,9 @@
+ # Tile query rows to bound FP32 indexer scores without changing per-row top-k.
+ _INDEXER_QUERY_TILE = 256
+ _INDEXER_SCORE_TILE_ELEMENTS = 1 << 25  # 128 MiB with FP32 scores
++_SELECTED_INDEXER_KEYS_MIN = 65536
++_SELECTED_INDEXER_QUERY_TILE = 4
++_ENABLE_SELECTED_INDEXER = os.environ.get("XLLM_V41_SELECTED_INDEXER") == "1"
+ 
+ 
+ def _csa2_prefill_tile_rows(heads: int, key_rows: int) -> int:
+@@ -191,6 +194,35 @@
+     else:
+         score = score * weight
+     return score.sum(dim=1)
++
++
++def _selected_indexer_picks(
++    query: torch.Tensor,
++    index_k: torch.Tensor,
++    weight: torch.Tensor,
++    block_indices: torch.Tensor,
++    visible: torch.Tensor,
++    block_size: int,
++    topk: int,
++    offset: int,
++) -> torch.Tensor:
++    # The producer emits each block at most once. Sorting original IDs keeps
++    # the dense path's lower-column preference on equal scores.
++    capacity = index_k.size(0)
++    blocks = block_indices.long().sort(dim=-1).values
++    rows = blocks.unsqueeze(-1) * block_size + torch.arange(block_size, device=blocks.device)
++    rows = rows.flatten(-2)
++    valid = (rows >= 0) & (rows < visible.unsqueeze(-1)) & (rows < capacity)
++    safe = torch.where(valid, rows, 0)
++    keys = index_k.index_select(0, safe.reshape(-1)).view(*safe.shape, index_k.size(-1)).float()
++    weighted = torch.bmm(query.float(), keys.transpose(1, 2)).relu_()
++    weighted.mul_(weight.float().unsqueeze(-1))
++    score = weighted.sum(dim=1).masked_fill_(~valid, float("-inf"))
++    order = torch.argsort(score, dim=-1, descending=True, stable=True)[..., :topk]
++    chosen = rows.gather(-1, order)
++    chosen.masked_fill_(~torch.isfinite(score.gather(-1, order)), capacity)
++    chosen = chosen.sort(dim=-1).values
++    return torch.where(chosen < capacity, chosen + offset, -1).to(torch.int32)
+ 
+ 
+ def _select_candidate_blocks(
+@@ -687,13 +719,39 @@
+             tile_rows = _indexer_prefill_tile_rows(q_seq.size(1), capacity) if eager else _INDEXER_QUERY_TILE
+             bounded = tile_rows < min(q_len, _INDEXER_QUERY_TILE)
+             packed_pool = eager and (q_len >= _INDEXER_QUERY_TILE or capacity > 16384 * self.candidate_block_size)
++            pool = None
++            if 0 <= self.candidate_source_layer_id < layer_id:
++                if shared.candidates is None or seq >= len(shared.candidates):
++                    raise RuntimeError(
++                        f"DeepSeek-V4.1 reindex layer {layer_id} requires the candidate pool "
++                        f"from layer {self.candidate_source_layer_id}"
++                    )
++                pool = shared.candidates[seq]
++                if pool is None:
++                    raise RuntimeError(
++                        f"DeepSeek-V4.1 reindex layer {layer_id} has no candidate pool for sequence {seq}"
++                    )
++            selected_indexer = (
++                _ENABLE_SELECTED_INDEXER and eager and capacity >= _SELECTED_INDEXER_KEYS_MIN
++                and pool is not None and pool.dtype == torch.int32 and index_k.dtype == torch.bfloat16
++                and pool.size(-1) * self.candidate_block_size >= self.index_topk
++            )
++            if selected_indexer:
++                tile_rows = min(tile_rows, _SELECTED_INDEXER_QUERY_TILE)
+             for tile_start in range(0, q_len, tile_rows):
+                 tile_end = min(tile_start + tile_rows, q_len)
++                tile_visible = visible[tile_start:tile_end]
++                num_visible_groups = torch.minimum(tile_visible, committed)
++                if selected_indexer:
++                    row_tiles.append(_selected_indexer_picks(
++                        q_seq[tile_start:tile_end], index_k, w_seq[tile_start:tile_end],
++                        pool[tile_start:tile_end], num_visible_groups, self.candidate_block_size,
++                        self.index_topk, offset,
++                    ))
++                    continue
+                 score = _indexer_score(
+                     q_seq[tile_start:tile_end], index_k, w_seq[tile_start:tile_end], reuse_score=bounded,
+                 )
+-                tile_visible = visible[tile_start:tile_end]
+-                num_visible_groups = torch.minimum(tile_visible, committed)
+                 score.masked_fill_(compressed_indices >= num_visible_groups.unsqueeze(-1), float("-inf"))
+                 if layer_id == self.candidate_source_layer_id:
+                     pool_tiles.append(
+@@ -705,17 +763,7 @@
+                             packed=packed_pool,
+                         )
+                     )
+-                elif 0 <= self.candidate_source_layer_id < layer_id:
+-                    if shared.candidates is None or seq >= len(shared.candidates):
+-                        raise RuntimeError(
+-                            f"DeepSeek-V4.1 reindex layer {layer_id} requires the candidate pool "
+-                            f"from layer {self.candidate_source_layer_id}"
+-                        )
+-                    pool = shared.candidates[seq]
+-                    if pool is None:
+-                        raise RuntimeError(
+-                            f"DeepSeek-V4.1 reindex layer {layer_id} has no candidate pool for sequence {seq}"
+-                        )
++                elif pool is not None:
+                     keep = _expand_candidate_pool(
+                         pool[tile_start:tile_end], capacity, self.candidate_block_size,
+                     )

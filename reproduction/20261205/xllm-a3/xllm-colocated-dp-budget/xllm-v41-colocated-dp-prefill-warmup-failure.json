@@ -1,0 +1,49 @@
+{
+  "scope": "Terminal phase of the repaired xLLM ARM64 run on one Ascend 910C host. The failing phase was the first warmup.",
+  "run": "xllm-v41-acl-trial.98xxZP",
+  "engine_sha256": "8922dc922c92011396f7b7e8ee1f304499d5cf2b20455d348c97edb58bf68865",
+  "image_config": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "startup_smoke_receipt": "xllm-v41-colocated-dp-budget-live-smoke.json",
+  "phase": {
+    "type": "warmup",
+    "input_tokens": 32768,
+    "configured_output_tokens": 1024,
+    "configured_concurrency": 16,
+    "request_count": 16,
+    "before_cli_unix_seconds": 1796573691.4090037,
+    "after_cli_unix_seconds": 1796574074.540546,
+    "cli_window_seconds": 383.13154220581055,
+    "request_token_counter_at_live_sample": 524299,
+    "prior_smoke_prompt_tokens": 11,
+    "prefix_hit_token_counter_at_live_sample": 0,
+    "completed_request_database_rows": 0,
+    "launcher_exit": 1,
+    "formal_scoring_started": false
+  },
+  "first_observed_failure": {
+    "rank_min": 4,
+    "rank_max": 7,
+    "local_time": "2026-12-07T00:20:45.450289+08:00",
+    "location": "draft_extend_input.cpp:81",
+    "condition": "sample_hidden_states.defined()",
+    "missing_output_field": "selected_embeddings",
+    "rank4_log_sha256": "17102f077482519a04626ca25f71cad32c9210d482194e1abfb6f707c3cf453d",
+    "rank5_log_sha256": "3fe1bc85530e6da91ef97fbe13a72162475a365910654fe37c44046889530b1b",
+    "observed_oom_at_failure": false
+  },
+  "subsequent_events": {
+    "rank0_local_time": "2026-12-07T00:21:06.022444+08:00",
+    "rank0_reported_worker_rpc_failure": true,
+    "previous_task_device_processes": 16,
+    "previous_foreign_device_processes": 0,
+    "last_task_device_processes": 11,
+    "last_foreign_device_processes": 1,
+    "aisbench_terminated_by_ownership_check": true
+  },
+  "source_hypothesis": {
+    "scheduler_policy_sha256": "88a94989370437284c9e400216c976a4f6b802cc8e7e55c9ea3fa0a34dfe7274",
+    "when_group_budget_is_exhausted": "schedule_one_prefill_request can remove the request and add it to running_requests without adding a sequence to running_sequences.",
+    "downstream_effect": "PrefillFirstPolicy can put a tokenless new prefill into decode_queue. schedule_decode_from_queue can then mix that prefill with decode work across DP groups. The locally decoding worker can enter the non-speculative fallback while its target forward returns ordinary decode embeddings.",
+    "trigger_confirmed_for_failed_service_run": false
+  }
+}

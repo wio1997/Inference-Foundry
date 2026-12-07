@@ -1,0 +1,57 @@
+{
+  "scope": "16-rank A3 xLLM cold 32K warmup and isolated pinned CANN 9.3.0 rotation probe.",
+  "engram_256_formal": {
+    "round": "32K C16",
+    "exit": 1,
+    "formal_score": null,
+    "ranks": [
+      {
+        "rank": 8,
+        "reported_free_mib": 210.45
+      },
+      {
+        "rank": 10,
+        "reported_free_mib": 208.6
+      }
+    ],
+    "allocation_mib": 226,
+    "frame": "csa2_attention.py:175 apply_interleaved_rope",
+    "caller": "deepseek_v41.py:552, just-projected query",
+    "error_scope": "RoPE full-query torch.cat; no hit at the previously observed 42 MiB Engram gate site in the terminating traceback."
+  },
+  "rotation_asset": {
+    "sha256": "8cd564089bd88fb0e695cd2d4b3dd2ff7e019d8b006fee7ca2e4f900af4ccab1",
+    "dims": [
+      5120,
+      5120
+    ],
+    "dtype": "F32",
+    "all_off_diagonal_blocks_zero": true,
+    "exact_repeated_block_width": 32,
+    "repeated_blocks": 160,
+    "full_storage_bytes": 104857600,
+    "compact_storage_bytes": 4096
+  },
+  "cpu": {
+    "rows": 129,
+    "gate_max_abs": 0.00390625,
+    "fp32_rotation_max_abs": 9.5367431640625e-07,
+    "shared_head_and_draft_embeddings_exact": true,
+    "nonrepeated_matrix_fallback": true
+  },
+  "device": {
+    "logical_device": 4,
+    "process_exit": 0,
+    "rows": 129,
+    "hidden_streams": 4,
+    "width": 5120,
+    "fp32_unrotation_bitwise_equal": true,
+    "engram_three_mask_modes_bitwise_equal": true,
+    "shared_logits_and_draft_embedding_paths_bitwise_equal": true,
+    "dense_rotation_gate_ms": 0.6601999998092651,
+    "block32_rotation_gate_ms": 0.6546000242233276,
+    "dense_gate_peak_extra_bytes": 55570944,
+    "compact_gate_peak_extra_bytes": 55570944
+  },
+  "note": "Persistent rotation byte reduction follows the verified shapes. Full model resident allocation and end-to-end throughput require device measurement."
+}

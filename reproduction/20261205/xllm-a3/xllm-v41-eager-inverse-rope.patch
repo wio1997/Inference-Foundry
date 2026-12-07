@@ -1,0 +1,69 @@
+--- a/xllm/python/models/deepseek_v41.py
++++ b/xllm/python/models/deepseek_v41.py
+@@ -539,6 +539,7 @@
+         cos_sin_cache: torch.Tensor,
+     ) -> torch.Tensor:
+         from xllm.python.attention.csa2_attention import (
++            Csa2AttentionBackend,
+             Csa2LayerContext,
+             apply_interleaved_rope,
+         )
+@@ -551,10 +552,12 @@
+         qr = self.q_a_layernorm(self.q_a_proj(hidden))
+         q = self.q_b_proj(qr).view(num_tokens, self.num_heads_local, self.head_dim)
+         query_rotated = False
+-        if (
++        use_tiled_rope = (
+             os.environ.get("XLLM_V41_EAGER_QUERY_ROPE_INPLACE") == "1"
+             and num_tokens >= 1024 and not in_acl_graph()
+-        ):
++            and q.device.type in ("npu", "privateuseone")
++        )
++        if use_tiled_rope:
+             from xllm.python.attention.v41_query_rope import try_apply_query_rope_
+             query_rotated = try_apply_query_rope_(q, positions, cos_sin_cache, apply_interleaved_rope)
+         if not query_rotated:
+@@ -569,7 +572,15 @@
+             cos_sin_cache=cos_sin_cache,
+         )
+         attn_out = execute_csa2(q, kv, self)
+-        attn_out = apply_interleaved_rope(attn_out, positions, cos_sin_cache, inverse=True)
++        output_rotated = False
++        if use_tiled_rope and isinstance(backend, Csa2AttentionBackend):
++            # The CSA2 backend returns a new output buffer; ring and compressed
++            # KV retain their original contents and use different storage.
++            output_rotated = try_apply_query_rope_(
++                attn_out, positions, cos_sin_cache, apply_interleaved_rope, inverse=True,
++            )
++        if not output_rotated:
++            attn_out = apply_interleaved_rope(attn_out, positions, cos_sin_cache, inverse=True)
+         out = attn_out.view(num_tokens, self.n_local_groups, -1)
+         wo_a = self.o_a_proj.weight.view(self.n_local_groups, self.o_lora_rank, -1)
+         o_low = torch.einsum("tgd,grd->tgr", out, wo_a)
+--- a/xllm/python/attention/v41_query_rope.py
++++ b/xllm/python/attention/v41_query_rope.py
+@@ -1,14 +1,13 @@
+-"""Apply the existing xLLM v4.1 RoPE to bounded slices of a fresh query."""
++"""Apply xLLM v4.1 RoPE in bounded slices of a fresh attention tensor."""
+ 
+ import torch
+ 
+ 
+ def try_apply_query_rope_(query: torch.Tensor, positions: torch.Tensor, cos_sin_cache: torch.Tensor,
+-                          apply_rope) -> bool:
++                          apply_rope, *, inverse: bool = False) -> bool:
+     """Rotate only the suffix of a newly projected query, using the stock math."""
+     if (
+-        query.device.type not in ("npu", "privateuseone")
+-        or query.ndim != 3 or query.dtype != torch.bfloat16
++        query.ndim != 3 or query.dtype != torch.bfloat16
+         or not query.is_contiguous() or cos_sin_cache.ndim != 2
+         or cos_sin_cache.size(1) != 64 or query.size(-1) < 64
+         or query.numel() == 0 or positions.numel() != query.size(0)
+@@ -23,5 +22,5 @@
+     for start in range(0, rows, rows_per_tile):
+         end = min(start + rows_per_tile, rows)
+         suffix = query[start:end, :, -64:]
+-        suffix.copy_(apply_rope(suffix, positions[start:end], cos_sin_cache))
++        suffix.copy_(apply_rope(suffix, positions[start:end], cos_sin_cache, inverse=inverse))
+     return True

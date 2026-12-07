@@ -1,0 +1,27 @@
+--- a/xllm/core/kv_cache/block/composite_block_manager.cpp
++++ b/xllm/core/kv_cache/block/composite_block_manager.cpp
+@@ -247,16 +247,15 @@
+   const bool is_decode = options.instance_is_decode();
+   // A window alone cannot restore a complete grouped prefix.
+   bool grouped_anchor_participates = false;
+-  bool has_token_group = false;
+   for (const auto& partition : options.grouped_partitions()) {
+-    if (!partition.participates_in_admission()) {
+-      continue;
+-    }
+-    has_token_group = true;
+-    grouped_anchor_participates |=
+-        !partition.is_sliding_window() && partition.enable_prefix_cache();
+-  }
+-  if (prefix_cache_on && has_token_group && !grouped_anchor_participates) {
++    if (partition.participates_in_admission() &&
++        partition.enable_prefix_cache()) {
++      grouped_anchor_participates = true;
++      break;
++    }
++  }
++  if (prefix_cache_on && !options.grouped_partitions().empty() &&
++      !grouped_anchor_participates) {
+     LOG(WARNING) << "grouped cache has no prefix-cache-capable group; "
+                     "disabling prefix cache for this instance";
+     prefix_cache_on = false;

@@ -1,0 +1,20 @@
+--- a/xllm/python/__init__.py
++++ b/xllm/python/__init__.py
+@@ -27,6 +27,7 @@
+ from __future__ import annotations
+ 
+ import importlib
++import os
+ import sys
+ from importlib.util import find_spec
+ from pathlib import Path
+@@ -154,7 +155,8 @@
+                         "fused_gdn_gating",
+                         "causal_conv1d_decode",
+                     )
+-                    if find_spec("tilelang") is not None
++                    if os.environ.get("XLLM_PREPARE_OPTIONAL_TILELANG", "1") != "0"
++                    and find_spec("tilelang") is not None
+                     else ()
+                 ),
+                 "fused_attention",

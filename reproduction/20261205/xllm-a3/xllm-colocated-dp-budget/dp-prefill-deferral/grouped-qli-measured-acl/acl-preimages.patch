@@ -1,0 +1,83 @@
+--- a/xllm/core/kv_cache/layout/kv_cache_estimation.cpp
++++ b/xllm/core/kv_cache/layout/kv_cache_estimation.cpp
+@@ -327,7 +327,7 @@
+   DeepSeekV4KVCacheEstimateCost cache_cost;
+   cache_cost.swa_count = dsv4_swa_block_count(model_args, options);
+ 
+-  if (model_args.model_type() == "deepseek_v41") {
++  if (is_deepseek_v41_family(model_args.model_type())) {
+     // Only KV-source layers allocate C1/C2 storage; reuse layers share it.
+     // One allocation unit spans two engine blocks to preserve the C1:C2 ratio.
+     for (const int32_t layer_id : model_args.kv_source_layer_ids()) {
+--- a/xllm/core/kv_cache/storage/deepseek_v4_kv_cache_impl.cpp
++++ b/xllm/core/kv_cache/storage/deepseek_v4_kv_cache_impl.cpp
+@@ -32,6 +32,7 @@
+ #include <sstream>
+ #include <utility>
+ 
++#include "core/framework/model/model_type.h"
+ #include "core/util/tensor_helper.h"
+ 
+ #if defined(USE_NPU)
+@@ -449,7 +450,7 @@
+         dims, torch::dtype(dtype).device(create_options.device())));
+   };
+ 
+-  if (create_options.model_type() == "deepseek_v41") {
++  if (is_deepseek_v41_family(create_options.model_type())) {
+     const int64_t c1_count = pool_counts[1];
+     const int64_t c2_count = pool_counts[2];
+     const std::vector<int32_t>& kv_source_layer_ids =
+--- a/xllm/core/common/options.cpp
++++ b/xllm/core/common/options.cpp
+@@ -15,6 +15,8 @@
+ 
+ #include "core/common/options.h"
+ 
++#include <cstdlib>
++
+ #include <glog/logging.h>
+ 
+ #include <boost/algorithm/string/case_conv.hpp>
+@@ -131,9 +133,38 @@
+     CHECK(!enable_kvcache_store() && host_blocks_factor() <= 1.0)
+         << "DeepSeek-V4.1 does not support KV cache Store or host offload: "
+            "restore for the grouped KV (C1/C2) is not implemented.";
+-    CHECK_EQ(num_speculative_tokens(), 0)
+-        << "DeepSeek-V4.1 does not support speculative decoding: grouped KV "
+-           "(C1/C2) is not implemented in the speculative path.";
++    if (num_speculative_tokens() > 0) {
++      const char* eager_trial = std::getenv("XLLM_V41_DSPARK_EAGER_TRIAL");
++      const char* acl_trial = std::getenv("XLLM_V41_DSPARK_ACL_TRIAL");
++      const bool use_eager = eager_trial && std::string_view(eager_trial) == "1";
++      const bool use_acl = acl_trial && std::string_view(acl_trial) == "1";
++      CHECK_NE(use_eager, use_acl)
++          << "DeepSeek-V4.1 DSpark requires one explicit trial mode.";
++      const auto& execution = ExecutionConfig::get_instance();
++      const auto graph_backend =
++          boost::algorithm::to_lower_copy(execution.python_graph_backend());
++      const bool default_backend = graph_backend.empty() ||
++          graph_backend == "off" || graph_backend == "none" ||
++          graph_backend == "0";
++      if (use_acl) {
++        CHECK(execution.enable_graph() && execution.disable_graph_warmup() &&
++              (default_backend || graph_backend == "aclgraph"))
++            << "DeepSeek-V4.1 grouped ACL trial requires lazy NPU graph capture.";
++      } else {
++        CHECK(!execution.enable_graph() && default_backend)
++            << "DeepSeek-V4.1 eager trial requires graph execution to be disabled.";
++      }
++      CHECK(Platform::is_npu() &&
++            ModelConfig::is_python_model_impl(model_impl) &&
++            SpeculativeConfig::is_dspark_algorithm(algorithm) &&
++            num_speculative_tokens() == 4 && cp_size() == 1 &&
++            layerwise_split_size == 1 && !enable_disagg_pd() &&
++            instance_role() == InstanceRole::DEFAULT)
++          << "DeepSeek-V4.1 trial requires four DSpark proposals "
++             "on the Python NPU engine in a co-located service.";
++      CHECK_EQ(KVCacheConfig::get_instance().indexer_cache_dtype(), "auto")
++          << "DeepSeek-V4.1 grouped C1/C2 stores index rows in model dtype.";
++    }
+     CHECK(!enable_disagg_pd())
+         << "DeepSeek-V4.1 does not support disaggregated PD: the grouped "
+            "TOKEN KV (C1/C2) transfer path is not implemented.";
