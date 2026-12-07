@@ -1,0 +1,54 @@
+--- a/sglang/srt/eplb/expert_location_dispatch.py
++++ b/sglang/srt/eplb/expert_location_dispatch.py
+@@ -13,6 +13,7 @@
+ # ==============================================================================
+ 
+ from dataclasses import dataclass
++import os
+ from typing import Literal, Optional
+ 
+ import torch
+@@ -21,6 +22,9 @@
+ from sglang.srt.environ import envs
+ from sglang.srt.eplb.expert_location import get_global_expert_location_metadata
+ from sglang.srt.runtime_context import get_exec
++
++
++_REUSE_DECODE_REPLICA = os.environ.get("SGLANG_DSV41_DECODE_REPLICA_REUSE") == "bounded"
+ 
+ 
+ @dataclass
+@@ -177,12 +181,27 @@
+             torch.randint(0, 65536, topk_ids.shape, dtype=torch.int32, device=device)
+             % num_valid
+         )
+-    topk_ids = info.partial_logical_to_all_physical_map[topk_ids, chosen_dispatch_index]
+-    if topk_ids.dtype != original_dtype:
+-        topk_ids = topk_ids.to(original_dtype)
+-
+-    topk_ids = topk_ids.view(topk_ids_original_shape)
+-    return topk_ids
++    physical_ids = info.partial_logical_to_all_physical_map[topk_ids, chosen_dispatch_index]
++    if physical_ids.dtype != original_dtype:
++        physical_ids = physical_ids.to(original_dtype)
++    if (
++        _REUSE_DECODE_REPLICA
++        and device.type == "npu"
++        and not info.rank_invariant
++        and info.ep_dispatch_algorithm == "dynamic"
++        and info.num_physical_experts == 400
++        and info.partial_logical_to_all_physical_map_num_valid.shape[0] == 384
++        and len(topk_ids_original_shape) == 2
++        and 2 <= topk_ids_original_shape[0] <= 20
++        and topk_ids_original_shape[1] == 6
++    ):
++        from sglang.srt.layers.dp_attention import get_is_extend_in_batch
++
++        if get_is_extend_in_batch() is False:
++            from decode_replica_capacity import coalesce_without_peak_growth
++
++            physical_ids = coalesce_without_peak_growth(topk_ids, physical_ids)
++    return physical_ids.view(topk_ids_original_shape)
+ 
+ 
+ def _topk_ids_logical_to_physical_probability(

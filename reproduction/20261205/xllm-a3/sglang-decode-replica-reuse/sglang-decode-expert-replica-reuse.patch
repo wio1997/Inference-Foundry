@@ -1,0 +1,55 @@
+--- a/sglang/srt/eplb/expert_location_dispatch.py
++++ b/sglang/srt/eplb/expert_location_dispatch.py
+@@ -13,6 +13,7 @@
+ # ==============================================================================
+ 
+ from dataclasses import dataclass
++import os
+ from typing import Literal, Optional
+ 
+ import torch
+@@ -20,7 +21,10 @@
+ from sglang.kernels.ops.moe.eplb_map_record import eplb_map_and_record
+ from sglang.srt.environ import envs
+ from sglang.srt.eplb.expert_location import get_global_expert_location_metadata
+-from sglang.srt.runtime_context import get_exec
++from sglang.srt.runtime_context import get_exec, get_parallel
++
++
++_REUSE_DECODE_REPLICA = os.environ.get("SGLANG_DSV41_DECODE_REPLICA_REUSE") == "1"
+ 
+ 
+ @dataclass
+@@ -173,10 +177,28 @@
+         )
+         chosen_dispatch_index = row_index % num_valid
+     else:
+-        chosen_dispatch_index = (
+-            torch.randint(0, 65536, topk_ids.shape, dtype=torch.int32, device=device)
+-            % num_valid
+-        )
++        reuse_decode = False
++        if (
++            _REUSE_DECODE_REPLICA
++            and device.type == "npu"
++            and info.ep_dispatch_algorithm == "dynamic"
++            and info.num_physical_experts == 400
++            and info.partial_logical_to_all_physical_map_num_valid.shape[0] == 384
++            and len(topk_ids_original_shape) == 2
++            and 2 <= topk_ids_original_shape[0] <= 32
++            and topk_ids_original_shape[1] == 6
++        ):
++            from sglang.srt.layers.dp_attention import get_is_extend_in_batch
++
++            reuse_decode = get_is_extend_in_batch() is False
++        if reuse_decode:
++            # Give repeated logical experts one draw within this sender's
++            # batch, while rotating rank-aligned RNG streams across replicas.
++            rank = get_parallel().moe_ep_rank
++            random_draw = torch.randint(rank, rank + 65536, (384,), dtype=torch.int32, device=device)[topk_ids]
++        else:
++            random_draw = torch.randint(0, 65536, topk_ids.shape, dtype=torch.int32, device=device)
++        chosen_dispatch_index = random_draw % num_valid
+     topk_ids = info.partial_logical_to_all_physical_map[topk_ids, chosen_dispatch_index]
+     if topk_ids.dtype != original_dtype:
+         topk_ids = topk_ids.to(original_dtype)
