@@ -966,3 +966,11 @@ xLLM 的第二次冷 64K 预热通过 16 条满长、冻结输入、零前缀命
 原小批 EP16 目标图的六个回放中，11008/14533 个活动物理专家组只有 1–2 行，最大组为 25 行。当前按每个接收端 25 个本地专家在第 22 个之后通知 SwiGLU。用活动专家数作为负载代理，将候选分界提前到 5，可让更重分段的累计活动专家由 13967 降至 9843。有两段实际工作的接收端与层窗口由 540 增至 2698。源码候选只匹配已测的 W8A8、EP16、小批形状，已在原部署源校验并应用。算子重新构建、正确性和真机耗时仍待验证。 [分析与预检](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-split-preflight.json) · [候选补丁](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-split.patch)
 
 原版与候选在同一 ARM64 CANN 9.2.1 镜像构建，均已生成算子包。离线构建先后遇到 makeself 和 JSON 源文件缺失，复用原成功构建的缓存后通过。两份包的 DispatchFFNCombine 导出符号一致，三个设备对象摘要均改变，解出的头文件与预期分界一致。已将两份包复制到 EP16 测试节点并校验。真机数值及速度对照待收。 [构建回执](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-built-pair.json) · [构建入口](sglang-decode-replica-reuse/build_fuseep_epilogue_pair.sh)
+
+两份包以 22、5、5、22 的顺序在同一 EP16 节点回放四个真实路由样本。每轮使用相同的合成隐藏状态、权重和路由概率。全部 16 rank 的 BF16 输出和专家计数逐位一致。按每次回放的最慢 rank 合并两轮，四个样本的时延差分别为 +8.97%、-4.31%、-0.39%、-7.02%。稀疏样本出现退化，部分较密样本有改善。生产继续使用原版。 [首次设备回放回执](sglang-decode-replica-reuse/fuseep-ep16-epilogue-abba-initial.json)
+
+扩大为六个回放窗口、每个固定四层后，24 个样本的所有 BF16 输出与专家计数仍逐位一致。23 个样本的合并中位数下降，19 个样本在两组相邻对照中都下降。按全局有效行数 5、20、25、40 汇总，各组中位变化分别为 -2.82%、-5.49%、-4.40%、-4.43%。扩大后未复现初次稀疏样本的退化方向。回放仍使用合成权重与隐藏状态，下一步观察同模型正式吞吐。 [扩大样本回执](sglang-decode-replica-reuse/fuseep-ep16-epilogue-abba-wide.json)
+
+已从原合格的双供体 SGLang 运行包重建冷 32K 整模两臂，启动配方归一化后仅算子包不同。两个阶段的冻结输入、权重控制和八条计分干命令均通过。整模入口在健康、冒烟和实际 provider 映射核对通过后才启动计分。控制器当前等待整机租约。 [整模预检回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-preflight.json) · [整模入口](sglang-decode-replica-reuse/run_sglang_fuseep_model_pair.sh)
+
+同负载的 xLLM 冷 32K 历史 9.1 包与当前 9.3 包分别测得 115.5281 和 8.9799 token/s。两者实际都回放目标 ACL 图，索引缓存、SWA、图预热、SDK 和源码有差异。当前冷 64K 正式的一个 20 秒只读窗口中，已处理的 Prefill 计数增加约 8192，生成与草稿轮计数未增加。该窗口支持优先核对当前 Prefill 期间的执行和等待，尚不能归因到单一参数。 [启动差异与计数](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-32k-profile-regression-current-window.json)

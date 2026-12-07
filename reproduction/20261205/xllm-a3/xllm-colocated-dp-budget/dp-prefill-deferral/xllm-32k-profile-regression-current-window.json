@@ -1,0 +1,107 @@
+{
+  "scope": "Diagnostic comparison across measured 910C hosts and different xLLM packages. Both formal 32K examples qualified, but this comparison does not isolate the cause of the performance gap.",
+  "frozen_contract": {
+    "input_tokens": 32768,
+    "output_tokens": 1024,
+    "concurrency": 16,
+    "formal_requests": 32
+  },
+  "historical": {
+    "run": "xllm-pr2844-run.2ayZgL",
+    "cann": "9.1.0",
+    "tps": 115.5281,
+    "mean_ttft_ms": 60853.6,
+    "mean_tpot_ms": 68.4,
+    "csa2_sha256": "30ae6196a1834fa2bcdd87ef367d6f6e4e314a39f6f41fadf21b14575c6bea0d",
+    "target_acl_replay_observed": true,
+    "draft_acl_replay_observed": true
+  },
+  "current": {
+    "run": "xllm-v41-acl-trial.TjpwsN",
+    "cann": "9.3.0",
+    "tps": 8.9799,
+    "mean_ttft_ms": 326204.6,
+    "mean_tpot_ms": 1425.3,
+    "csa2_sha256": "1dca0dc37ab7c2a215e828367cc369fa41dd8bedd82db75191e6108f946fbf3b",
+    "target_acl_replay_observed": true,
+    "proof_scope": "Formal 32K metrics use the previously qualified run of the same candidate; the current 64K run supplied launch readback and counters."
+  },
+  "normalized_argv_differences": {
+    "--indexer_cache_dtype": {
+      "previous": "int8",
+      "current": "auto"
+    },
+    "--enable_swa_bounded_replay": {
+      "previous": "true",
+      "current": null
+    },
+    "--enable_engram_host_offload": {
+      "previous": "true",
+      "current": null
+    },
+    "--max_cache_size": {
+      "previous": "6442450944",
+      "current": "6308233216"
+    },
+    "--disable_graph_warmup": {
+      "previous": null,
+      "current": "true"
+    }
+  },
+  "current_runtime_environment": {
+    "XLLM_COLOCATED_DP_PREFILL_BUDGET": "1",
+    "XLLM_V41_EAGER_HC_POST_REUSE": "1",
+    "XLLM_V41_CSA2_PAGED_GRAPH_INDEXER": "1",
+    "XLLM_V41_EAGER_O_A_TILED": "1",
+    "XLLM_V41_DSPARK_EAGER_TRIAL": "0",
+    "XLLM_V41_TRITON_SELECTED_PREFILL": "1",
+    "XLLM_V41_EAGER_QUERY_ROPE_INPLACE": "1",
+    "XLLM_V41_CSA2_LOCAL_SWA_PREFILL": "1",
+    "XLLM_V41_SELECTED_INDEXER": "1",
+    "XLLM_V41_EAGER_KV_QDQ_TILED": "1",
+    "XLLM_V41_CSA2_PAGED_DECODE": "1",
+    "XLLM_V41_DSPARK_ACL_TRIAL": "1"
+  },
+  "current_64k_live_counter_window": {
+    "scope": "Read-only rank-0 window inside the ongoing xLLM 64K formal campaign",
+    "before": {
+      "at": "2026-12-07T10:53:52.750713+08:00",
+      "monotonic_s": 8357594.926539029,
+      "counters": {
+        "num_concurrent_requests": "16",
+        "num_processing_tokens_total_generated": "124668",
+        "num_processing_tokens_total_prompt": "3.6946e+06",
+        "prefix_cache_prompt_tokens_total": "3.73556e+06",
+        "scheduling_latency_seconds": "0.206383",
+        "speculative_execution_latency_seconds_draft": "157.518",
+        "speculative_execution_latency_seconds_target": "5031.13",
+        "speculative_num_drafts_total": "3034"
+      }
+    },
+    "after": {
+      "at": "2026-12-07T10:54:12.771906+08:00",
+      "monotonic_s": 8357614.947736854,
+      "counters": {
+        "num_concurrent_requests": "16",
+        "num_processing_tokens_total_generated": "124668",
+        "num_processing_tokens_total_prompt": "3.7028e+06",
+        "prefix_cache_prompt_tokens_total": "3.73556e+06",
+        "scheduling_latency_seconds": "0.20653",
+        "speculative_execution_latency_seconds_draft": "157.526",
+        "speculative_execution_latency_seconds_target": "5060.11",
+        "speculative_num_drafts_total": "3034"
+      }
+    },
+    "delta": {
+      "num_concurrent_requests": "0",
+      "num_processing_tokens_total_generated": "0",
+      "num_processing_tokens_total_prompt": "8.2E+3",
+      "prefix_cache_prompt_tokens_total": "0E+1",
+      "scheduling_latency_seconds": "0.000147",
+      "speculative_execution_latency_seconds_draft": "0.008",
+      "speculative_execution_latency_seconds_target": "28.98",
+      "speculative_num_drafts_total": "0"
+    }
+  },
+  "interpretation": "The current 64K live window contained completed prefill work and no change in the generated-token counter. Host counters record completed timed calls and do not partition this wall interval. The earlier and current packages both run target ACL graphs. Explicit INT8 and bounded SWA flags, runtime cache capacities, source and SDK differ. A singleton switch test is needed for attribution."
+}
