@@ -1192,3 +1192,7 @@ DeepInfer 用相邻八个 head 为一组后，四组 packed Prefill 设备测试
 整分区回退在严格逐值验证的冻结冷 256K/C16 波次上完成 32 条各 1024 token。4224 次调用中 3073 次回到原布局，占 72.75%。有风险的查询行只占 0.16%。即使每个风险行都落在不同的四行组，选择性重算也只涉及至多约 0.64% 的查询行。新候选在两个真实设备夹具里保留原逻辑页位置，仅处理受影响的组。253952 键、2048 行的夹具重算 28 行，索引集匹配从 2043/2048 恢复到 2048/2048。已经启动新的整模严格逐值诊断，端到端性能仍待独立压测。[真实验证与选择性回退回执](virtual-service/qli-token-merge/score-probe/verified-cutoff-and-selected-fallback.json)
 
 DeepInfer 两臂的原 packed 归并正式通过同一节点冷 32K/C16。32 条均为 1024 输出，零前缀且无编译活动。独立 SQLite 186.8828 秒、175.3398 token/s，客户端平均/P99 TTFT 23.001/48.429 秒，TPOT 65.7/136.5 ms/token。候选容器已核对只读挂载的 head 分块实现及实际开启的融合开关，正式成绩待收。[原组独立核对及候选容器指纹](deepinfer-packed-service/fused-page-merge/deepinfer-head-tiles-original-formal32.json)
+
+按四行组回退的冷 256K/C16 逐值复验已完成，32 条输入和 1024 输出均与约定匹配。4224 次选用调用中无整分区回退，仅 55180/8650752 查询行重算，占 0.638%。原生 Top-K 校验未触发停机。单卡 2048 查询、253952 键下，原算子 24.02 ms，复用页表的有保护压缩方案 12.47 ms，计入页表准备为 24.79 ms。该条件下配方是否获益取决于页表实际复用，整模时间需要单独计分。[整模逐值验证](virtual-service/qli-token-merge/score-probe/real-256k-selected-group-exact.json) · [单卡耗时及正式预检](virtual-service/qli-token-merge/score-probe/selected-group-qli-cost-and-formal-preflight.json)
+
+同一 910C 上的两臂冷 256K 正式对照已开始。两臂使用相同模型、运行包基底和四提案配置。原组使用原逻辑页；候选只开启已通过同负载逐值验证的压缩和选择性回退，计分阶段不再重复进行全量诊断比对。原组当前启动中，正式吞吐待收。
