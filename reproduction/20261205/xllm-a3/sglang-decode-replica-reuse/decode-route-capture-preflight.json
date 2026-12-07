@@ -1,0 +1,47 @@
+{
+  "scope": "SGLang diagnostic-only target verify routes for the fixed Ascend 910C fusion runtime. No captured service route sample or benchmark score yet.",
+  "image_id": "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+  "overlays": {
+    "graph_runner": {
+      "source_sha256": "7a2665a6976511651cb6dae997398b8954ca47f54cdd74b6b402fa2ff5d944f5",
+      "overlay_sha256": "60261c5f332ef1e346412054bbf2813423fad195b8548b9d210eddae7aed0f1b"
+    },
+    "fuseep": {
+      "source_sha256": "b1ef33f54ccc5a10b69b31ece52c366a7efc26b658f6cffba129dd93240b9b1d",
+      "overlay_sha256": "131bc02d31bd6380b9b7a482f1bd772702ec2ff01ff4b1e76b9869af4b37967b"
+    },
+    "capture_helper_sha256": "3152cb1d1330ed8c6ecdd570dbc8f84376b5ec38420ce8f23d8508c37cf9eebf",
+    "composed_trace_launcher_sha256": "7bb6591b12d82fae5afb8aef97f2706c220521be6b91d6ca767eeea12444ea94"
+  },
+  "capture": {
+    "samples_per_rank": 6,
+    "graph_scope": "Target verify graph with five tokens per request and captured 5–20 tokens",
+    "fields": "40 layers of physical top-k IDs and active row masks, exact graph key and host replay timing",
+    "uses_extra_collective": false,
+    "requires_arm_marker_after_ready": true
+  },
+  "cpu_fixture": {
+    "layers": 40,
+    "accepted_samples": 6,
+    "ids_and_active_mask_preserved": true,
+    "unarmed_and_wrong_graph_skipped": true,
+    "device_capture_validated": false
+  },
+  "frozen_input": {
+    "input_tokens": 32768,
+    "output_tokens": 1024,
+    "concurrency": 16,
+    "requests": 32,
+    "data_sha256": "2ae5083c0b0ca50b98a0d8976c6d8ec8a370d92e475061a1f05584688b9776f1"
+  },
+  "queue": {
+    "stage_relative": "sglang-qli-geometry.decode-route.5yZgcm",
+    "overlay_stage_relative": "sglang-decode-route-capture.Xy53JF",
+    "pid": 991716,
+    "dependency": "deepinfer-packed-coalescing.fjdsJ9/pair.exit",
+    "launcher_dry_run_exit": 0,
+    "device_stage_status": "waiting"
+  },
+  "guard_fixture": "replica-guard-real-placement-fixture.json",
+  "limits": "The CPU fixture uses synthetic routes. Route analysis refuses all-rank aggregate claims for incomplete or disjoint captures. An accepted capture gives route counts, not graph timing or throughput."
+}

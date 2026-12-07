@@ -936,3 +936,9 @@ SGLang 首次启动在加载 FuseEP 原生库时退出。按原版计分运行�
 64K、128K 和 256K 中，保留逐请求从首 token 到结束的实际耗时，仅缩短首 token 前的等待，C16 理论上限分别为 144.64、65.89 和 41.64 token/s。256K 的 1005.13 秒墙时中，约 855.93 秒同时有请求等待首 token 和请求在流式输出。该客户端时间边界同时覆盖调度、模型执行与流式返回。能减少混跑期间干扰的 Prefill 改动也可能缩短首 token 后的耗时。 [SQLite 分解与上限](deepinfer-packed-service/packed-cold-long-client-window-comparison.json) · [复算入口](deepinfer-packed-service/compare_cold_client_windows.py)
 
 在同一 910C 和已计分的 packed 运行包上启动冷 64K 双臂。两臂使用同一 ARM64 调度扩展和既有编译缓存种子，合并投票配置分别为 0 和 4。0 臂容器内已核实实际载入的扩展和配置。准备入口在两臂通过卡位申请前的检查，复现的启动包与正在执行的版本逐字节一致。正式吞吐和输出质量待测。 [启动回执](deepinfer-prefill-coalescing/packed-coalescing-64k-device-launch.json) · [准备入口](deepinfer-prefill-coalescing/stage_packed_coalescing_pair.sh) · [双臂运行入口](deepinfer-prefill-coalescing/run_packed_coalescing_pair.sh)
+
+### SGLang 目标校验图的路由诊断
+
+按固定镜像实际代码，在目标校验图中记录 FuseEP 的物理专家 ID 和有效行掩码，完成对应图回放后才取样。固定 ARM64 镜像的 CPU 夹具核对 40 层和每 rank 六次的采样上限，冷 32K/C16 的冻结输入验证通过。诊断按既有设备锁排在 DeepInfer 64K 对照之后。图上路由、设备耗时和端到端吞吐仍待核实。 [预检回执](sglang-decode-replica-reuse/decode-route-capture-preflight.json)
+
+用实际 EP16 placement 构造的反例表明，即使单个发送端的峰值未增长，跨接收端合并仍可把全局接收峰值从 3 增到 4。只在同一接收端内合并，示例的每条发送链路负载保持一致，活动物理专家可从 2 降到 1。两者均在合成路由上验证。实际回放采样用于判断这种局部机会的频率，并为后续图时延实测筛选候选。 [放置反例](sglang-decode-replica-reuse/replica-guard-real-placement-fixture.json) · [离线复算入口](sglang-decode-replica-reuse/analyze_ep16_routes.py)
