@@ -1,0 +1,55 @@
+--- a/xllm/core/scheduler/prefill_first_policy.cpp
++++ b/xllm/core/scheduler/prefill_first_policy.cpp
+@@ -16,6 +16,7 @@
+ #include <glog/logging.h>
+
+ #include <cstdint>
++#include <cstdlib>
+ #include <limits>
+
+ #include "framework/request/priority_comparator.h"
+@@ -31,6 +32,7 @@
+     SchedulerState& state,
+     ScheduleBudget& budget,
+     std::vector<std::shared_ptr<Request>>& finished) {
++  const bool previous_step_prefill = state.last_step_prefill;
+   // === Requeue phase ===
+   if (batch_mode_.priority_strategy == "fcfs") {
+     // ContinuousScheduler / PrefillOnlyScheduler with FCFS:
+@@ -105,7 +107,26 @@
+   const bool retry_decode_before_restore =
+       !state.decode_restore_waiting.empty() &&
+       !has_pending_block_release(state);
+-  if (retry_decode_before_restore) {
++  // In the exclusive MTP path, an eligible Decode may get one complete step
++  // after Prefill. A Decode step clears the flag at the next requeue.
++  static const bool kDecodeAfterPrefill = [] {
++    const char* flag = std::getenv("XLLM_COLOCATED_DECODE_AFTER_PREFILL");
++    return flag != nullptr && flag[0] == '1' && flag[1] == '\0';
++  }();
++  const bool offer_decode_after_prefill =
++      kDecodeAfterPrefill && previous_step_prefill &&
++      !options_.enable_disagg_pd() && options_.dp_size() > 1 &&
++      options_.cp_size() == 1 && options_.kv_split_size() == 1 &&
++      options_.num_speculative_tokens() == 4 && !state.decode_queue.empty() &&
++      state.decode_restore_waiting.empty() &&
++      (!state.chunk_queue.empty() || !state.prefill_queue.empty());
++  const bool try_decode_first =
++      retry_decode_before_restore || offer_decode_after_prefill;
++  if (try_decode_first) {
++    if (offer_decode_after_prefill) {
++      LOG_FIRST_N(INFO, 1)
++          << "Colocated exclusive Decode opportunity after Prefill";
++    }
+     budget.latency_budget = options_.max_global_tpot_ms();
+     adjust_latency_budget_and_reorder(&state.decode_queue,
+                                       /*second_queue=*/nullptr,
+@@ -152,7 +173,7 @@
+   }
+
+   // If no prefill sequences were scheduled, try decode.
+-  if (!retry_decode_before_restore && state.running_sequences.empty()) {
++  if (!try_decode_first && state.running_sequences.empty()) {
+     budget.latency_budget = options_.max_global_tpot_ms();
+     adjust_latency_budget_and_reorder(&state.decode_queue,
+                                       /*second_queue=*/nullptr,

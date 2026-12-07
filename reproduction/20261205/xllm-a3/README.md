@@ -1292,3 +1292,9 @@ DeepInfer 将每条查询展开到五个选中页。备用镜像的 910C 单卡�
 已计分的昇腾 Engram 层在门控使用逐算子路径，实测 `aten::copysign.out` 回退到 CPU。沿用 SGLang 原有 FP32 融合归约，并参考 xLLM 的昇腾启动方式，为 4 路、5120 隐藏维加入原生 Triton 门控。固定镜像单卡上，5 行为 0.6400→0.1263 ms，8192 行为 12.1778→2.8316 ms。BF16 最大绝对差 0.00390625，图像屏蔽行保持逐值一致。5、20、512 行各完成四次更换输入与屏蔽掩码的 ACLGraph 重放。[原件与时延](sglang-engram-a3-gate/sglang-a3-engram-gate-device-and-model-preflight.json) [运行源码生成](sglang-engram-a3-gate/prepare_sglang_a3_engram_gate.py)
 
 冷 256K/C16 同机正式配对和独立审计均已排队。两臂保留同一套选择性四行组和关闭路由工作区的配方，唯一启动差是 `SGLANG_NPU_FUSED_ENGRAM_GATE`。等待整机和生成回执，设备级结果尚未换算为 TPS。[整模配对入口](sglang-engram-a3-gate/prepare_sglang_a3_engram_gate_pair.py) [实际挂载检查](sglang-engram-a3-gate/audit_sglang_a3_engram_pair_live.py)
+
+### xLLM 冷态输入与流式输出的调度
+
+冷 64K 共享 KV 的混跑区间为 5475.68 秒，只有 508 个 SSE 时间戳；仅流式区间为 1077.63 秒，记录 8964 个。最长无任何新帧的间隔为 249.05 秒，开始时有 4 条已流式和 12 条待首 token。冷 32K 掩码原组的正式段独立复算为 9.4346 token/s，32 条满长、零前缀和零编译。该段最长无新帧 162.27 秒，当时 14 条已流式和 2 条待首 token。首轮预热有编译，32K 整对排除。[64K 时间线](xllm-colocated-dp-budget/decode-after-prefill/xllm-cold64-streaming-and-scheduler-qualification.json) [32K 正式段诊断](xllm-colocated-dp-budget/decode-after-prefill/xllm-cold32-compile-affected-pair-diagnostic.json)
+
+4 提案的独占路径默认 Prefill 优先。候选在上一轮是 Prefill 且两种队列均有活跃请求的场合，提供一次独立的 Decode 步，之后沿用原 Prefill 优先级。保留恢复等待器和无可调度 Decode 时的已有路径。CPU 夹具验证了开关、轮转、无资源和恢复；ARM64 重链先复现原计分二进制，再只替换调度策略对象。冷 64K 两臂使用同一个新二进制，仅切换调度开关，待原 256K 结束后开始。独立审计核对原始 SSE 时间、TPS 及选项中的吞吐权衡。[源码补丁](xllm-colocated-dp-budget/decode-after-prefill/prefill-first-decode-opportunity.patch) [CPU 夹具入口](xllm-colocated-dp-budget/decode-after-prefill/run_xllm_decode_after_prefill_cpu_check.py) [同机配对入口](xllm-colocated-dp-budget/decode-after-prefill/run_xllm_decode_after_prefill_pair.sh)
