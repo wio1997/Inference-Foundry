@@ -29,6 +29,7 @@ docker run --rm --runtime runc --network none --cpus 14 --memory 90g \
   -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
   -e TEST_DATA_ROOT_PATH=/task18-engine/cache-tvm-data -e XDG_CACHE_HOME=/task18-engine/cache-xdg \
   -e TILELANG_CACHE_DIR=/task18-engine/cache-tilelang \
+  -e TRITON_ASCEND_ARCH=Ascend910_9382 -e TRITON_CACHE_DIR=/task18-engine/cache-triton \
   -e CCACHE_DIR=/task18-engine/cache-ccache -e CARGO_HOME=/task18-engine/caches/cargo/home \
   -e GOPROXY=file:///task18-engine/caches/go/proxy -e GOMODCACHE=/task18-engine/caches/go/modules \
   -e GOCACHE=/task18-engine/caches/go/build-cache -e GOTOOLCHAIN=local \
