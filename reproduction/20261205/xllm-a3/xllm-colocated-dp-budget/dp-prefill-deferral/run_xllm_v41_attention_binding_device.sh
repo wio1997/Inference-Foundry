@@ -7,6 +7,7 @@ pool=$(realpath -- "$2")
 legacy=$(realpath -- "$3")
 cd -- "$stage"
 sha256sum --check --quiet full-device-provider.sha256
+test -s native-build/ascendc_opp/xllm_kernel_math/op_impl/cpu/config/cust_aicpu_kernel.json
 exec {guard}>device-probe.lock
 flock -n "$guard"
 local_tools="$stage"
@@ -52,7 +53,8 @@ timeout --kill-after=20 240 docker run --rm --name "$name" --label task=TASK-18 
         set -e
         source /usr/local/Ascend/cann-9.3.0/set_env.sh
         vendor=/probe/native-build/ascendc_opp/xllm_kernel
-        export ASCEND_CUSTOM_OPP_PATH="$vendor${ASCEND_CUSTOM_OPP_PATH:+:$ASCEND_CUSTOM_OPP_PATH}"
+        aicpu_vendor=/probe/native-build/ascendc_opp/xllm_kernel_math
+        export ASCEND_CUSTOM_OPP_PATH="$vendor:$aicpu_vendor${ASCEND_CUSTOM_OPP_PATH:+:$ASCEND_CUSTOM_OPP_PATH}"
         export LD_LIBRARY_PATH="$vendor/op_api/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         python3 -B /probe/probe_xllm_v41_attention_binding_device.py \
             /probe/native-build/task18_xllm_v41_attention.so > /probe/device-verified.json.next

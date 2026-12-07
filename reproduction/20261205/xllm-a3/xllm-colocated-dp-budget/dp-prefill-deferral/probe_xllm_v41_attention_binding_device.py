@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import sys
 
 import torch
 import torch_npu  # noqa: F401
@@ -40,20 +41,34 @@ def probe_indexer(ops, ratio, offsets, device):
     return {"compression_ratio": ratio, "selected": len(actual), "exact_ranked_set": True}
 
 
-def probe_mla(ops, offsets, device):
-    heads, dim = 16, 512
-    query = torch.zeros((1, heads, dim), dtype=torch.bfloat16, device=device)
-    cache = torch.full((1, PAGE, 1, dim), 1.25, dtype=torch.bfloat16, device=device)
-    table = torch.zeros((1, 1), dtype=torch.int32, device=device)
-    used = torch.ones(1, dtype=torch.int32, device=device)
-    meta = ops.sparse_flash_mla_metadata(offsets, used, None, None, heads, dim, 1, 1, 0, 0, 0, PAGE)
+def probe_mla(ops, device):
+    heads, dim, width, ratio = 16, 512, 5, 2
+    cache_rows = COMMITTED * ratio
+    query = torch.zeros((width, heads, dim), dtype=torch.bfloat16, device=device)
+    cache = torch.full((cache_rows // PAGE, PAGE, 1, dim), 1.25, dtype=torch.bfloat16, device=device)
+    compressed = torch.full((COMMITTED // PAGE, PAGE, 1, dim), 1.25, dtype=torch.bfloat16, device=device)
+    table = torch.arange(cache_rows // PAGE, dtype=torch.int32, device=device)[None]
+    cmp_table = torch.arange(COMMITTED // PAGE, dtype=torch.int32, device=device)[None]
+    picks = torch.arange(TOPK, dtype=torch.int32, device=device)[None, None].repeat(width, 1, 1)
+    offsets = torch.tensor([0, width], dtype=torch.int32, device=device)
+    used = torch.tensor([cache_rows], dtype=torch.int32, device=device)
+    cmp_used = torch.tensor([COMMITTED], dtype=torch.int32, device=device)
+    residual = torch.zeros(1, dtype=torch.int32, device=device)
+    meta = ops.sparse_flash_mla_metadata(
+        offsets, used, cmp_used, residual, heads, dim, width, cache_rows, COMMITTED, TOPK, ratio, PAGE,
+    )
+    raw_meta = meta.cpu().contiguous()
+    print(json.dumps({"mla_metadata_nonzero_words": int(raw_meta.count_nonzero()),
+                      "mla_metadata_sha256": hashlib.sha256(raw_meta.numpy().tobytes()).hexdigest()}),
+          file=sys.stderr, flush=True)
     result = ops.sparse_flash_mla(
-        query, cache, table, offsets, used, None, None, None, None, None, None,
-        meta, dim ** -0.5, 0, PAGE,
+        query, cache, table, offsets, used, compressed, cmp_table, picks, cmp_used,
+        residual, None, meta, dim ** -0.5, ratio, PAGE,
     )
     if not torch.equal(result, torch.full_like(query, 1.25)):
-        raise ValueError("One-token Sparse MLA does not reproduce its only valid value row")
-    return {"query_width": 1, "heads": heads, "head_dim": dim, "exact_output": True}
+        raise ValueError("Compressed Sparse MLA does not reproduce constant value rows")
+    return {"query_width": width, "compression_ratio": ratio, "context_rows": cache_rows,
+            "compressed_rows": COMMITTED, "heads": heads, "head_dim": dim, "exact_output": True}
 
 
 if __name__ == "__main__":
@@ -71,7 +86,8 @@ if __name__ == "__main__":
     device = torch.device("npu:0")
     offsets = torch.tensor([0, 1], dtype=torch.int32, device=device)
     report = {"binding_sha256": hashlib.sha256(args.binding.read_bytes()).hexdigest(),
-              "qli": [probe_indexer(ops, ratio, offsets, device) for ratio in (1, 2)],
-              "mla": probe_mla(ops, offsets, device)}
+              "qli": [probe_indexer(ops, ratio, offsets, device) for ratio in (1, 2)]}
+    print(json.dumps({"completed_qli": report["qli"]}), file=sys.stderr, flush=True)
+    report["mla"] = probe_mla(ops, device)
     torch.npu.synchronize()
     print(json.dumps(report, indent=2))

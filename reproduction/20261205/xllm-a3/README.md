@@ -980,3 +980,7 @@ xLLM 当前 V4.1 分组缓存为 C1/C2 源层分配模型 dtype 的索引张量�
 SGLang 整模首轮因新包 API 库不在原固定指纹中停在模型就绪前。用两份 EP16 已通过包的共同 API 库指纹重新固定，并在容器核对三个设备对象。控制臂映射覆盖 16 个进程，冷 32K 正式独立复算为 386.998 token/s。候选臂已通过就绪和 provider 核对，正式数据待收。 [重试与控制臂回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-provider-pin-retry.json)
 
 同机 32K 两臂均正式通过，16 个进程映射预期 API 库，实际三个设备对象均与各自包一致。输出吞吐从 386.9980 升至 398.7703 token/s，单轮对照 +3.04%。平均 TTFT 7177.9→7150.2 ms，平均 TPOT 30.4→30.5 ms/token，P99 TPOT 下降 13.84%。客户端纯流式区间缩短 3.81 秒，同时有等待首 token 和流式输出的区间增加 1.31 秒。两臂通过合格预热时的吞吐有差异，稳定收益、其他长度与模型质量仍待复验。 [两臂原始资格与独立 SQLite 复算](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-32k-qualified.json)
+
+新版 xLLM 的冷 64K 正式完成 32 条满长输出，冻结输入、零前缀命中、零编译，以及 189 个设备归属样本通过。独立 SQLite 为 5.4940 token/s，平均 TTFT 为 546.577 秒，平均 TPOT 为 2329.5 ms/token。客户端 5964.36 秒墙时中，等待首 token 与流式输出并存 4651.84 秒。同口径旧版本的已测值为 93.8962 token/s，当前 128K 已进入预热。 [64K 正式及归属回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-64k-recovery-formal-qualified.json)
+
+独立 Torch 绑定在 910C/CANN 9.3 下完成 INT8 QLI V2 的单卡校验。首轮缺原包单独注册的 AiCPU vendor，恢复后 C1 和 C2 两个 768-key 样本均选对全部 512 个键。Sparse MLA 在单窗口和 5 行压缩样本中仍于设备启动时报告 blockDim=0，压缩样本已生成 14 个非零的元数据字。当前设备结论覆盖 QLI V2 的两项确定性输入，MLA 与整模接入继续验证。 [设备回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-cann93-qli-and-mla-device.json)
