@@ -1321,6 +1321,8 @@ Foundry 历史领先的 32K/C8 数据来自约 90% KV 命中、TP8×DP2 的服�
 
 冷 32K 掩码复测的原组通过预热和正式，独立 SQLite 复算为 8.7534 token/s，平均 TTFT 311.725 秒、平均 TPOT 1460.9 ms，正式 32/32 满长。掩码候选仍在预热。冷 256K 同容器复试预热 16/16、零前缀和零编译，独立计时 6214.05 秒，已出现正式请求阶段。[独立回执](xllm-cold32-original-and-cold256-retry-audited.json)
 
+共享 KV + auto 的冷 128K/C16 正式独立复算为 3.1938 token/s，32 条均满长，零前缀、零编译。混跑 8698.21 秒共观测到 418 个 SSE 帧时间戳，仅流式 1028.19 秒有 8982 个。最长无新帧 549.09 秒，起点为 14 条流式、2 条待首 token。该诊断继续指向混跑下发与流式输出的相互影响。[128K 资格与流式时间线](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-formal128-qualified.json)
+
 SGLang 冷 256K Engram 对照在原节点整机等待退出 73，两臂均未启动。备用节点校验了原镜像和 AISBench 镜像、模型六项控制和 142 个分片、冻结预热与正式输入。两臂 28 个挂载文件的 SHA 一致，归一化启动参数仅有 Engram 门控差。已接续整机等待并启用独立审计。[迁移验证](sglang-engram-a3-gate/sglang-engram-gate-spare-recovery.json) [迁移入口](sglang-engram-a3-gate/relocate_sglang_a3_engram_gate_pair.py)
 
 ### SGLang 冷 256K FuseEP 设备分项
