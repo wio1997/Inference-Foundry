@@ -5,7 +5,7 @@ import os
 
 import torch
 
-from xllm_fused_ep_layout import prepare_dispatch, restore_dispatch
+from xllm_fused_ep_layout import merge_routed_and_shared, prepare_dispatch
 
 
 @lru_cache(maxsize=1)
@@ -94,11 +94,7 @@ def run_prefill(moe, hidden, layout, counts, raw, group, native_dispatch=None):
             group, capacity, moe.cfg.swiglu_limit,
         )
         outputs.append(torch.where(mask.unsqueeze(1), result, 0))
-    local_rows = layout.shard_tokens
-    routed = torch.cat(outputs, dim=0)
-    shard = routed[:local_rows]
-    shard.add_(moe._shared_expert_output(rows.hidden[:local_rows]))
-    result = restore_dispatch(layout, routed)
+    result = merge_routed_and_shared(moe, layout, rows, torch.cat(outputs, dim=0))
     if native_dispatch is None:
         report_prefill_routing(str(hidden.device), hidden.shape[0], layout.dispatch_tokens, len(capacities))
     return result

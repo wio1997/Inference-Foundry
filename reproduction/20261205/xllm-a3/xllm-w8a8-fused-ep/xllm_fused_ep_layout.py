@@ -40,3 +40,9 @@ def restore_dispatch(layout, output):
     if output.ndim != 2 or output.shape[0] != layout.dispatch_tokens:
         raise ValueError("Fused output must cover the full EP dispatch extent")
     return layout.gather(output[:layout.shard_tokens])
+
+
+def merge_routed_and_shared(moe, layout, rows, routed):
+    local = layout.shard_tokens
+    routed[:local].add_(moe._shared_expert_output(rows.hidden[:local]))
+    return restore_dispatch(layout, routed)
