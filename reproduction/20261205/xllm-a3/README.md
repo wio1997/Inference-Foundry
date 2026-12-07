@@ -1334,3 +1334,5 @@ SGLang 冷 256K Engram 对照在原节点整机等待退出 73，两臂均未启
 较早计分的 PR #2844 在 V4.1 构造中显式接入融合 MC2，先按 attention TP 切分实际 token，再用原生融合算子派发并汇总。本轮回读 CANN 9.3.0 的实际模型文件，确认 W8A8 现走 DP 激活汇集、本地专家计算和 EP 归约，长 Prefill 还会分成 1024 行的 DP 窗口。运行版本的差别给出了可验证的优化方向。设备构建绑定原模型的 384 专家、top-6、5120 隐藏维和 SwiGLU clamp10。
 
 已定点编译 xLLM AscendC 的 DispatchFFNCombine，ARM64 Torch 桥加载并解析了两个 ACLNN 符号。用实际 `TokenParallelLayout` 的 16 rank CPU 夹具验证不等宽、空 rank、整批 padding、输出顺序和缩放编码。备用机 ND、NZ 两组在 ACL 507899 初始化失败，未到算子。已把相同包和桥迁到已验证设备入口的 910C，排在同机诊断之后验证四 rank 5/20 行、路由计数、clamp 与 ACLGraph 重放。[构建与验证回执](xllm-w8a8-fused-ep/xllm-w8a8-fused-ep-preflight.json) [设备验证入口](xllm-w8a8-fused-ep/run_xllm_fused_ep_probe.sh)
+
+按实际 `DeepseekV4MoE` 源码接入可开关的 eager Prefill 派发。路由函数、共享专家和 attention TP 输出顺序沿用原实现，候选按全局 DP 计数确定参与条件和分块，并保留原图和纯 Decode 路径。固定镜像的 CPU 预检覆盖原路由、各 rank 一致性和 64 个容量对照。QLI V3 与融合 MoE 的 45 个共有文件逐字节一致，在原运行包中给 MoE 补入 7 个设备文件并合并设备索引，宿主库保持相同。在独立 910C 的 ND 图与计数验证通过后，已排队的同机冷 32K/C16 诊断将核对 16 个 rank 的真实 Prefill 调用。[模型接入回执](xllm-w8a8-fused-ep/xllm-w8a8-fused-ep-prefill-model-preflight.json) [模型诊断入口](xllm-w8a8-fused-ep/run_xllm_fused_ep_prefill_model.sh)
