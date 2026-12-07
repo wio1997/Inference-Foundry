@@ -1,0 +1,29 @@
+--- a/engram_npu_uva.py
++++ b/engram_npu_uva.py
+@@ -19,4 +19,5 @@
+ CHUNK_ROWS = 1 << 22
+ ALIGNMENT = 1 << 16
++VIRTUAL_ALIGNMENT = 1 << 21
+ 
+ 
+@@ -34,5 +35,5 @@
+ 
+ class AlignedSharedMapping:
+-    """Reserve our own address range, then map the memfd at 64 KiB alignment.
++    """Reserve our own address range, then map the memfd at a PMD-aligned virtual address.
+ 
+     MAP_FIXED replaces only the reservation owned here. Every rank maps offset
+@@ -49,5 +50,5 @@
+         libc.munmap.restype = ctypes.c_int
+         self.libc = libc
+-        total = self.size + ALIGNMENT
++        total = self.size + VIRTUAL_ALIGNMENT
+         base = libc.mmap(None, total, 0, mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS, -1, 0)
+         failed = ctypes.c_void_p(-1).value
+@@ -55,5 +56,5 @@
+             raise OSError(ctypes.get_errno(), "reserve aligned mapping")
+         self.base, self.total = base, total
+-        self.address = math.ceil(base / ALIGNMENT) * ALIGNMENT
++        self.address = math.ceil(base / VIRTUAL_ALIGNMENT) * VIRTUAL_ALIGNMENT
+         actual = libc.mmap(self.address, self.size, mmap.PROT_READ | mmap.PROT_WRITE,
+                            mmap.MAP_SHARED | 0x10, fd, 0)  # MAP_FIXED within reservation

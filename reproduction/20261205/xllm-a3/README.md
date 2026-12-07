@@ -1196,3 +1196,7 @@ DeepInfer 两臂的原 packed 归并正式通过同一节点冷 32K/C16。32 条
 按四行组回退的冷 256K/C16 逐值复验已完成，32 条输入和 1024 输出均与约定匹配。4224 次选用调用中无整分区回退，仅 55180/8650752 查询行重算，占 0.638%。原生 Top-K 校验未触发停机。单卡 2048 查询、253952 键下，原算子 24.02 ms，复用页表的有保护压缩方案 12.47 ms，计入页表准备为 24.79 ms。该条件下配方是否获益取决于页表实际复用，整模时间需要单独计分。[整模逐值验证](virtual-service/qli-token-merge/score-probe/real-256k-selected-group-exact.json) · [单卡耗时及正式预检](virtual-service/qli-token-merge/score-probe/selected-group-qli-cost-and-formal-preflight.json)
 
 同一 910C 上的两臂冷 256K 正式对照已开始。两臂使用相同模型、运行包基底和四提案配置。原组使用原逻辑页；候选只开启已通过同负载逐值验证的压缩和选择性回退，计分阶段不再重复进行全量诊断比对。原组当前启动中，正式吞吐待收。
+
+DeepInfer 的 8-head 臂正式段 32/32、零前缀和零新增编译，记录 176.131 token/s；第二次预热仍有 113 项编译产物变化，整轮排除。已从同宿主同镜像同候选复制 1991 个缓存文件，其中 241 个设备二进制，重跑保持同一模型、四提案及冷 32K/C16 冻结输入。[排除边界和重跑缓存](deepinfer-packed-service/fused-page-merge/head-tiles-qualified-formal-phase-warmup-rejected.json)
+
+原 SGLang 服务的 Engram memfd 在三个 worker 里，两个大表的地址相对 2 MiB 均错开 704 KiB，worker 的 `ShmemPmdMapped` 为零，宿主的共享大页总量计数并非零。CPU 同一 16 MiB memfd 的两个映射中，2 MiB 对齐的别名全部以 PMD 映射，错开 64 KiB 的别名未以 PMD 映射。该证据区分了共享页背书与进程虚拟映射。候选仅提升虚拟地址对齐，大小仍按原布局。已在同节点安排当前正式对照后的隔离 UVA 测试，实际映射状态、输出及延迟待设备回执。[Engram 映射与隔离测试](engram-shmem-alignment/engram-shmem-cpu-alias-proof.json)
