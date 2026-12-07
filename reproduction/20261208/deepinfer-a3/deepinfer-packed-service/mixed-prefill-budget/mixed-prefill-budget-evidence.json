@@ -1,0 +1,26 @@
+{
+  "scope": "Packed DeepInfer 910C formal-run driver timers and native CPU verification of the mixed-prefill budget. The candidate has no NPU throughput or output-quality result.",
+  "benchmark": "DeepSeek-V4.1-Flash-1017 W8A8, cold DP4 CP4 EP16, formal 32 requests, concurrency 16, 1024 output tokens",
+  "timer_method": "Four driver ranks, logger windows contained within each SQLite request interval with a one-second margin. Active Decode windows have as many locally active decode steps as logged device forwards and no logged prefill. Mixed windows log both. Means are weighted by the count of each timer's calls across rank windows. The mixed device-forward timer includes both phases, and CPU and NPU timings overlap.",
+  "packed_32k_engine_log_sha256": "f0a25712107d53e1e309d48aae6e2c2d95fef0ab546d1ffbb4f46c010880bc82",
+  "packed_long_engine_log_sha256": "4d6f911311257962a396f4e4e8171c90d31a2546cf542643e183201f28d4258b",
+  "formal": [
+    {"input_tokens": 32768, "formal_receipt_sha256": "d9dc9da73f224283d8ea8d54f3ad8731eda4284a6ce1b1cae3d6256fe06895af", "decode_rank_windows": 12, "mixed_rank_windows": 11, "decode_forward_ms": 57.533, "decode_step_ms": 66.500, "mixed_decode_step_ms": 427.118, "mixed_host_launch_forward_ms": 326.109},
+    {"input_tokens": 65536, "formal_receipt_sha256": "17800b0e3e9a2d788bf55d0a6c54eb6abf7f1d3d5a353f357c68968b7f597780", "decode_rank_windows": 12, "mixed_rank_windows": 11, "decode_forward_ms": 57.917, "decode_step_ms": 65.658, "mixed_decode_step_ms": 843.724, "mixed_host_launch_forward_ms": 577.855},
+    {"input_tokens": 131072, "formal_receipt_sha256": "cae54c4d66c9d98461e5dbb5928f69e2a4bb69f276dbafeaee555fec03468223", "decode_rank_windows": 9, "mixed_rank_windows": 16, "decode_forward_ms": 56.378, "decode_step_ms": 63.967, "mixed_decode_step_ms": 883.176, "mixed_host_launch_forward_ms": 761.031},
+    {"input_tokens": 262144, "formal_receipt_sha256": "13631cad309aeaf8e35521f34be1f286eaff8f7d05ddba39c35c14a9718ab18e", "decode_rank_windows": 12, "mixed_rank_windows": 21, "decode_forward_ms": 54.942, "decode_step_ms": 62.125, "mixed_decode_step_ms": 1134.030, "mixed_host_launch_forward_ms": 929.841}
+  ],
+  "intervention": "Use the existing collective to convey both readiness and active decode counts. In the mixed case only, cap each prefill batch and force one decode step next. Keep the measured packed attention path and nominal 8192-token limit. The 64K NPU pair uses the same binary and ANY polling interval of 1, budgets 0 and 4096, and the same frozen inputs and compile seed.",
+  "native_cpu": {
+    "source_sha": "61eaf4058d5aae1ba61eb725dded86b8117fdc8e",
+    "build_exit": 0,
+    "image_config": "sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c",
+    "patch_sha256": "07ffc559bbe9fdfd9e28d652b5c3b6a13edf8453df5c1a2e408a5f31d24d4e6b",
+    "extension_sha256": "cdce142817bec5496f79c9cf8a52c0a557864f9387856c6b986fe5bcf1ab9066",
+    "fixture_result_sha256": "26934156632dff5ca05c59c784e387c14f2994d58372d5c1375f676743f56e37",
+    "gloo_ranks": 4,
+    "control_and_no_active_decode": [32, 32],
+    "one_or_all_groups_have_active_decode": [16, "decode", 16],
+    "device_preflight_pair": "Both budget variants passed dry-run configuration checks. The controller is live and waits for the existing SGLang campaign and xLLM device probes."
+  }
+}

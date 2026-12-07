@@ -1,0 +1,31 @@
+diff --git a/deepinfer/model_executor/models/v4_modules/attn.py b/deepinfer/model_executor/models/v4_modules/attn.py
+index 5d71d15..1b1ef05 100644
+--- a/deepinfer/model_executor/models/v4_modules/attn.py
++++ b/deepinfer/model_executor/models/v4_modules/attn.py
+@@ -6,6 +6,7 @@ and cross-layer-shared paths. `DFlashAttention` serves DFlash/MTP drafts through
+ draft KV.
+ """
+ 
++import os
+ from collections.abc import Callable
+ 
+ import tile_kernels
+@@ -127,9 +128,17 @@ class V4AttentionBase(nn.Module):
+         if self.native_bf16_wv:
+             self.o_head_dim = attn_module.o_head_dim
+             # vLLM-Ascend DSA consumes wo_a in [group, input, output] ND layout.
+-            wv_weight = attn_module.Wv.weight.view(
++            weight = attn_module.Wv.weight.detach()
++            stage_on_cpu = os.environ.get("DEEPINFER_910C_CPU_WV_LAYOUT") == "1"
++            if stage_on_cpu:
++                device = weight.device
++                weight = weight.to("cpu")
++                attn_module.Wv.weight = None
++            wv_weight = weight.view(
+                 self.n_wv_group, self.o_head_dim, self.wv_group_dim
+             ).transpose(1, 2).contiguous()
++            if stage_on_cpu:
++                wv_weight = wv_weight.to(device)
+             self.wv_weight = nn.Parameter(wv_weight, requires_grad=False)
+             # The loaded source module is retained until all runtime layers are
+             # built. Its original NK weight has been consumed by the KN copy;

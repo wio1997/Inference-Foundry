@@ -1,0 +1,56 @@
+{
+  "scope": "DeepInfer PR #285 910C startup memory from the combined host Wv and W8A8 MoE weight layouts. No performance sample.",
+  "image_id": "sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c",
+  "runtime_sources": {
+    "deepinfer/worker/base.py": "40e6ca29aebd9d475eaad4b86326783f76dba2b73feaa51d86a200b7704a05ed",
+    "deepinfer/worker/cache_engine.py": "43ad286ac04c4512d434e2648c4c1b2f32f857a80119ff599f7ae09e4570d5ad",
+    "deepinfer/engine/llm_engine.py": "a636d60ca5711f6b7c21e68370c3bd9c2de6fc3f4439a7429ca4f572f0edeebe"
+  },
+  "first_launch": {
+    "engine_log_sha256": "e64290cf8ed30982973af73fc1d3ae45cada90bbc64b913a9aaa0c09150e41b5",
+    "exit_status": 76,
+    "gpu_memory_utilization": 0.93,
+    "logical_devices": 16,
+    "layout": {"dp": 4, "cp": 4, "ep": 16},
+    "scheduler": {"max_num_seqs_per_dp": 4, "max_num_batched_tokens": 8192},
+    "mem_total_gib": [61.27, 61.28],
+    "torch_peak_gib": [52.12, 52.13],
+    "non_torch_gib": [4.81, 5.08],
+    "state_gib": 0.03,
+    "local_kv_budget_groups_gib": [{"ranks": 8, "range": [-0.25, -0.24]}, {"ranks": 8, "range": [0.02, 0.03]}],
+    "temporary_profile_blocks": 2161,
+    "final_reported_blocks": 70,
+    "final_limit_tokens": 7168,
+    "runtime_required_tokens": 270349,
+    "max_model_len": 270336,
+    "block_tokens": 128,
+    "bytes_per_block": 211200,
+    "source_reduction": "SUM of locally floored nonnegative block counts, integer average across all ranks, rounded down to even",
+    "startup_length_formula": "floor(0.8 * final reported blocks * 128)"
+  },
+  "prediction_only": {
+    "gpu_memory_utilization": 0.97,
+    "change": "Retain weights, Wv/MoE source, placement, CP4/DP4/EP16, scheduler and model lengths. Change only memory utilization.",
+    "kv_budget_from_existing_profile_gib": [2.20, 2.48],
+    "blocks_required_to_pass_startup_length_check": 2641,
+    "four_requests_262144_input_1024_output_nominal_blocks": 8224,
+    "four_requests_nominal_bytes": 1736908800,
+    "limitations": "Ranges are computed from rounded logs. Actual graph capture, cache reservations and real long-context admission require device verification."
+  },
+  "second_launch_device_observation": {
+    "gpu_memory_utilization": 0.97,
+    "rank_profile_count": 16,
+    "observed_local_kv_budget_gib": [2.20, 2.48],
+    "final_reported_blocks": 11902,
+    "startup_token_limit_from_observed_blocks": 1218764,
+    "allocation_bytes_per_rank": 2513702400,
+    "startup_cache_initialization_completed_on_all_four_drivers": true,
+    "graph_warmup_completed_on_all_four_drivers": true,
+    "exit_status": 0,
+    "engine_log_sha256": "da304b2ae7891403ee7b0f2afb8b0e97cdead4b0cdcb058e27e552fa098d9195",
+    "short_completion_receipt_sha256": "71f047e4d717ae8edb071222cd7cdcef5a56cc73afdc74c5b12365a2626cabd8",
+    "short_prompt_tokens": [11, 10, 11, 10],
+    "short_completion_tokens": [16, 16, 16, 16],
+    "qualified_formal_requests": null
+  }
+}

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+cd -- "$root"
+image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
+source_marker="$root/deepinfer-pr285/provider-inputs/source-ready.txt"
+sources=$(cat -- "$source_marker")
+[[ "$sources" == "$root/deepinfer-pr285/provider-inputs/"* && -s "$sources/csrc/build.sh" ]]
+
+deadline=$((SECONDS + 65000))
+for job in vllm-reference-single xllm-engram-gate-512-queue xllm-smoke-pr2844 xllm-aisbench-pr2844; do
+  until [[ -s "log/$job.exit" ]]; do
+    ((SECONDS < deadline)) || exit 75
+    sleep 40
+  done
+done
+[[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
+
+build=$(mktemp -d -- "$root/deepinfer-pr285/operator-build.XXXXXX")
+cp -a -- "$sources/." "$build/"
+previous=$(cat log/active-deepinfer-pr285-operator-build.txt)
+[[ "$previous" == "$root/deepinfer-pr285/operator-build."* && -s "$previous/operator-archives.sha256" ]]
+cp -a -- "$previous/csrc/build_cache" "$build/csrc/"
+if [[ -d "$previous/csrc/third_party/pkg" ]]; then
+  mkdir -p "$build/csrc/third_party/pkg"
+  cp -an -- "$previous/csrc/third_party/pkg/." "$build/csrc/third_party/pkg/"
+fi
+printf '%s\n' "$build" > log/active-deepinfer-pr285-provider-binding-build.txt
+docker run -i --rm --runtime runc --network host --cpus 12 --memory 64g --label task=TASK-18 \
+  --security-opt seccomp=unconfined -e http_proxy -e https_proxy -e no_proxy -e NO_PROXY \
+  -e MAX_JOBS=8 -e OPENBLAS_NUM_THREADS=1 -e OMP_NUM_THREADS=1 \
+  -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -v "$build:$build" -w "$build" --entrypoint /bin/bash "$image" -s <<'BUILD'
+    set -e
+    source /usr/local/Ascend/cann-9.2.1/set_env.sh
+    test "$(uname -m)" = aarch64
+    command -v cmake
+    command -v g++
+    command -v bisheng
+    cmake --version
+    export SOC_VERSION=ascend910_9391 VLLM_BATCH_INVARIANT=0 COMPILE_CUSTOM_KERNELS=1
+    export SETUPTOOLS_SCM_PRETEND_VERSION=0.32.0
+    python3 - <<'PY'
+from pathlib import Path
+
+builder = Path('csrc/build_aclnn.sh')
+source = builder.read_text()
+anchor = 'elif [[ "$SOC_VERSION" =~ ^ascend910_93 ]]; then'
+next_platform = 'elif [[ "$SOC_VERSION" =~ ^ascend950 ]]; then'
+start = source.index(anchor)
+end = source.index(next_platform, start)
+block = source[start:end]
+metadata = '        "sparse_flash_mla_metadata"\n'
+assert block.count(metadata) == 1
+extra = '        "sparse_flash_mla_packed"\n        "sparse_flash_mla_packed_metadata"\n'
+builder.write_text(source[:start] + block.replace(metadata, metadata + extra) + source[end:])
+PY
+    python3 setup.py build_py --build-lib "$PWD/binding-build-lib"
+    python3 setup.py build_ext --inplace
+    provider="$PWD/vllm_ascend/_cann_ops_custom/vendors/custom_transformer"
+    # CANN 9.2.1 generates a kernel-library constructor that queries the active SoC.
+    # Check ELF exports here and import the binding after set_device() in the device validator.
+    nm -D --defined-only "$provider/op_api/lib/libcust_opapi.so" | awk '
+      $3 == "aclnnSparseFlashMlaPacked" { packed = 1 }
+      $3 == "aclnnSparseFlashMlaPackedMetadata" { metadata = 1 }
+      END { exit !(packed && metadata) }'
+BUILD
+mapfile -t packages < <(find "$build/csrc/build" -maxdepth 1 -type f -name 'cann-ops-transformer*.run' -print | sort)
+mapfile -t bindings < <(find "$build/vllm_ascend" -maxdepth 1 -type f -name 'vllm_ascend_C*.so' -print | sort)
+[[ ${#packages[@]} == 1 && ${#bindings[@]} == 1 ]]
+sha256sum "${packages[@]}" "${bindings[@]}" > "$build/provider-build.sha256"

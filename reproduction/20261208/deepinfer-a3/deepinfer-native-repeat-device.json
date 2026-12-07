@@ -1,0 +1,61 @@
+{
+  "scope": "Fixed DeepInfer CANN 9.2.1 real provider on a separate Ascend 910C logical device, reusing the earlier failure fixture and imported stock attention module. Synthetic BF16 sorted and unique indices. CPU FP32 reference for three selected rows, full tensor comparison with original Triton path.",
+  "image_config": "sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c",
+  "logical_device": 8,
+  "exit": 0,
+  "variants": [
+    "same_buffers",
+    "fresh_index_buffer",
+    "after_stock_prefill"
+  ],
+  "results": [
+    {
+      "rows": 512,
+      "keys": 16384,
+      "initial_native_vs_stock": {
+        "max_abs": 0.44873046875,
+        "rows_over_0_003": 441
+      },
+      "initial_native_vs_oracle_max_abs": 0.29340824484825134,
+      "stock_vs_oracle_max_abs": 0.00024394690990447998,
+      "max_replay_difference": 0.44873046875,
+      "max_replay_lse_difference": 1.6765012741088867,
+      "rows_outside_each_run": [
+        338,
+        464,
+        333,
+        464,
+        320,
+        463,
+        310,
+        464,
+        323
+      ]
+    },
+    {
+      "rows": 2048,
+      "keys": 65536,
+      "initial_native_vs_stock": {
+        "max_abs": 0.44970703125,
+        "rows_over_0_003": 1935
+      },
+      "initial_native_vs_oracle_max_abs": 0.29845762252807617,
+      "stock_vs_oracle_max_abs": 0.00024344772100448608,
+      "max_replay_difference": 0.462890625,
+      "max_replay_lse_difference": 1.6962776184082031,
+      "rows_outside_each_run": [
+        1923,
+        1932,
+        1922,
+        1954,
+        1935,
+        1915,
+        1921,
+        1960,
+        1930
+      ]
+    }
+  ],
+  "conclusion": "Large discrepancy and instability reproduced even with sorted unique indices. Separate diagnostic for import sequence is prepared; the first device gate was unavailable.",
+  "accepted_for_serving": false
+}

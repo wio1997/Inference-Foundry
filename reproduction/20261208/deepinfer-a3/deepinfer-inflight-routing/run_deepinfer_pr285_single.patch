@@ -1,0 +1,40 @@
+--- a/run_deepinfer_pr285_single.sh
++++ b/run_deepinfer_pr285_single.sh
+@@ -128,6 +128,18 @@
+   yoco_env=(-e DEEPINFER_YOCO_PREFILL_TRUNCATION_MODE=compact -e "DEEPINFER_YOCO_PREFILL_KEEP_TOKENS=$yoco_keep_tokens")
+   run_pointer=log/active-deepinfer-pr285-yoco-compact.txt
+ fi
++routing_overlay=${TASK18_DEEPINFER_ROUTING_OVERLAY:-}
++routing_mount=()
++if [[ -n "$routing_overlay" ]]; then
++  routing_overlay=$(realpath -- "$routing_overlay")
++  [[ "$routing_overlay" == "$launcher_dir/task18_deepinfer_pr285.py" && "$mode" == formal ]]
++  [[ -z "$forward_overlay" && -z "$yoco_keep_tokens" ]]
++  routing_source="$work/benchmark-adapter/task18_deepinfer_pr285.py"
++  printf '%s  %s\n' 5d8d8ff5743440c551d64d79bd88df06efc60c289b8d1757708f2822cdd9ee17 "$routing_source" | sha256sum --check --quiet
++  printf '%s  %s\n' 5fe37eda6e3c4aa8147ef9a592108c9965695ae3176c47f738515e1d657fb9bc "$routing_overlay" | sha256sum --check --quiet
++  routing_mount=(-v "$routing_overlay:/benchmark-adapter/task18_deepinfer_pr285.py:ro" -e DEEPINFER_TASK18_ROUTE_BY_INFLIGHT=1)
++  run_pointer=log/active-deepinfer-pr285-inflight-routing.txt
++fi
+ test -s "$benchmark_runner"
+ 
+ out=$(mktemp -d "$work/single-run.XXXXXX")
+@@ -141,6 +153,9 @@
+ if [[ -n "$forward_overlay" ]]; then
+   sha256sum "$forward_overlay" >"$out/forward-mode-overlay.sha256"
+ fi
++if [[ -n "$routing_overlay" ]]; then
++  sha256sum "$routing_overlay" >"$out/routing-overlay.sha256"
++fi
+ if [[ -n "${TASK18_DEEPINFER_SEED_RUN:-}" ]]; then
+   [[ "$mode" == formal ]]
+   seed=$(realpath -- "$TASK18_DEEPINFER_SEED_RUN")
+@@ -182,7 +197,7 @@
+   -e PYTHONPATH=/provider:/deepinfer-source:/flashmla:/python-deps:/benchmark-adapter \
+   -v "$host_runtime/source:/deepinfer-source:ro" -v "$flashmla:/flashmla:ro" -v "$provider:/provider:ro" \
+   "${prefill_mount[@]}" "${packed_mount[@]}" "${forward_mount[@]}" "${yoco_env[@]}" \
+-  -v "$python_deps:/python-deps:ro" -v "$work/benchmark-adapter:/benchmark-adapter:ro" \
++  -v "$python_deps:/python-deps:ro" -v "$work/benchmark-adapter:/benchmark-adapter:ro" "${routing_mount[@]}" \
+   -v "$out:/run-task" -v "$model:/model:ro" \
+   -w /deepinfer-source --entrypoint /bin/bash "$image" -lc '
+     set -e

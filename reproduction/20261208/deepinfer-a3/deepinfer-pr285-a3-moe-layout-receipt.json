@@ -1,0 +1,31 @@
+{
+  "scope": "Native 910C W8A8 NZ layout and scale comparison in the pinned CANN 9.2.1 image; no request scoring",
+  "image_id": "sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c",
+  "observed_wv_only_failure": {
+    "status": 78,
+    "load_stage": "runtime MoE construction after checkpoint load",
+    "operation": "AscendW8A8DynamicFusedMoEMethod.prepare_stacked_weights -> torch_npu.npu_format_cast(w13, ACL_FORMAT_FRACTAL_NZ)",
+    "allocation_mib": 542,
+    "allocated_before_failure_gib": 56.29,
+    "sample_free_mib": 257.46
+  },
+  "verified_candidate": {
+    "patch_sha256": "bba29dff00d794787556cba9f71388e4132d6c24f723e8da1e17560cf043c690",
+    "staged_mlp_sha256": "d86e652287e6abe47ac5ade4d91ac40856e7b03a7fb1eeecf046b149fb9753a6",
+    "scope": "Two actual NPU fixture calls matched native NZ formats, logical INT8 weight values and all three scale tensors"
+  },
+  "cases": [
+    {
+      "weight_shapes": [[2, 256, 128], [2, 128, 128]],
+      "original": {"allocated_before_bytes": 103424, "peak_allocated_bytes": 268800},
+      "host_staged": {"allocated_before_bytes": 311296, "peak_allocated_bytes": 344576}
+    },
+    {
+      "weight_shapes": [[12, 4096, 2048], [12, 2048, 2048]],
+      "original": {"allocated_before_bytes": 151499776, "peak_allocated_bytes": 403159552},
+      "host_staged": {"allocated_before_bytes": 151499776, "peak_allocated_bytes": 201831936},
+      "peak_bytes_saved": 201327616
+    }
+  ],
+  "combined_wv_and_moe_runtime": "Primary overlay matches the device fixture source hash; peer startup underway"
+}

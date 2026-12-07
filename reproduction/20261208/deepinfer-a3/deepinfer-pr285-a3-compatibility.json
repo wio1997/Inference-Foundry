@@ -1,0 +1,70 @@
+{
+  "upstream": {
+    "pull_request": "https://github.com/deepseek-ai/DeepInfer/pull/285",
+    "head": "61eaf4058d5aae1ba61eb725dded86b8117fdc8e",
+    "stage": "Open draft",
+    "verified_source_blobs": 452,
+    "archive_sha256": "a7a07314998ce548232f7cec3e453d9c780fbe0b4dacfac300104196170fef83",
+    "published_device_scope": {
+      "model_quantization": "ModelSlim W4A8",
+      "logical_devices": 16,
+      "context_parallel_size": 16,
+      "data_parallel_size": 1,
+      "expert_parallel_size": 16,
+      "nextn": 5,
+      "graph_paths": ["target", "draft"],
+      "input_tokens": 262118,
+      "output_tokens": 128,
+      "requests": 2,
+      "documented_cann": "9.2.1"
+    }
+  },
+  "local_host_build": {
+    "image_id": "sha256:2563b513892fa771785854e9a720b0f452d89c60e843cd07c13f51a9bae9e835",
+    "cann": "9.2.0",
+    "torch": "2.10.0+cpu",
+    "torch_npu": "2.10.0.post7",
+    "hardware_of_build_host": "Ascend 910C, aarch64",
+    "docker_runtime": "runc, no NPU devices",
+    "compiler": "GCC 13",
+    "exit_code": 0,
+    "module": "_C.cpython-312-aarch64-linux-gnu.so",
+    "sha256": "cfab642244e1482251818976884f449c53a043abe23cafc91ad496896d7571e4",
+    "imports": ["deepinfer._C.engine", "deepinfer._C.cuda_utils"]
+  },
+  "w8a8_source_path": {
+    "checkpoint": "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8",
+    "weight_index_sha256": "c32977056a3e8bb17d2330d566020f49ff65facb022c25035b8d3fcf5d2af3a2",
+    "quant_description_sha256": "2f4020a0a12daa621cfd2ff9d09a2c73e5674af7c624ef47df5c66796c3774bf",
+    "quant_descriptor_w8a8_dynamic_entries": 142237,
+    "indexed_tensors": 143324,
+    "draft_tensors": 3554,
+    "draft_layers": 3,
+    "confidence_heads_in_index": 1,
+    "markov_head_tensors_in_index": 2,
+    "checkpoint_reader": "deepinfer/ascend_910c/checkpoint/modelslim.py",
+    "w8a8_expert_execution": "deepinfer/ascend_910c/ops/moe_community.py",
+    "draft_implementation": "deepinfer/model_executor/models/mtp/dflash.py",
+    "configuration_for_four_proposals": {
+      "DEEPINFER_USE_NEXTN_DECODE": 4,
+      "DEEPINFER_ENABLE_MTP_VARLEN": 0,
+      "DEEPINFER_CUDAGRAPH_BATCH_SIZE_INTERVAL": 5
+    }
+  },
+  "dependency_check": {
+    "vllm_ascend_revision_required_by_pr": "e0e8dc91ce5a5a03f5cd18176bc6f4ec5fd0e4a8",
+    "catlass_revision_required_by_pr": "41bf90da655bba3c66d0acd7e00abe33960ecfd6",
+    "existing_image_vllm_ascend": "0.30.0rc2",
+    "existing_image_w8a8_constructor": "self",
+    "existing_image_moe_comm_constructor": "self, moe_config: FusedMoEConfig",
+    "packed_mla_symbols_in_default_visible_vendor_libraries": [],
+    "required_customizations": ["standalone W8A8 and MC2 constructor options", "packed SMLA and matching Python binding", "A3 QLI candidate handling"],
+    "patch_dry_runs_on_pinned_source_passed": ["community-mc2-context.patch", "smla-packed-community-extension.patch", "qli-candidate-whitelist.patch"]
+  },
+  "remaining_validation": [
+    "Install the pinned matching CANN operator packages and Python bindings in an isolated runtime",
+    "Verify W8A8 target and draft graph capture and replay on 910C with the actual checkpoint",
+    "Validate request admission across DP groups, exact output generation parameters and identical client timing",
+    "Establish whether DP4 with CP4 can satisfy the required comparison and measure all four workloads"
+  ]
+}

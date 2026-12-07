@@ -1,0 +1,25 @@
+{
+  "runtime_revision": "DeepInfer PR285 61eaf4058d5aae1ba61eb725dded86b8117fdc8e",
+  "model": "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8",
+  "platform": "BAAI Ascend 910C, ARM64, CANN 9.2.1, 16 logical devices",
+  "observed": {
+    "phase": "building inference modules after checkpoint load",
+    "service_exit": 76,
+    "confirmed_fatal_worker_allocation_errors": 6,
+    "verified_failed_copy": "V4AttentionBase._init_wv_o_proj, BF16 transpose(1,2).contiguous()",
+    "sample_allocation_mib": 66,
+    "allocated_before_failure_gib": 56.29,
+    "other_allocator_diagnostics_mib": [
+      46,
+      542
+    ],
+    "requirement": "Headroom during weight layout must be resolved before KV allocation or request scoring."
+  },
+  "candidate": {
+    "flag": "DEEPINFER_910C_CPU_WV_LAYOUT=1",
+    "patch_sha256": "e5f2c21bf31ecaf6eeae337048a3ba15b66036faadabf900ea63d4efa7a583ce",
+    "cpu_test_sha256": "d03d96c4dc9f7d157835ec810e92605acc8954a85001b764b5770381bd93e2dc",
+    "cpu_exact_bf16_layout_cases": 3,
+    "910c_memory_peak_and_model_correctness": "pending"
+  }
+}

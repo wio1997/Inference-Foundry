@@ -1,0 +1,36 @@
+{
+  "scope": "Read-only availability check on two authorized BAAI 910C standby nodes and a bounded exposed-device diagnostic on the node that reported seven idle physical cards.",
+  "availability": {
+    "physical_idle_by_checked_node": [3, 7],
+    "logical_devices_per_node": 16,
+    "pinned_sglang_and_client_images_present": true,
+    "pinned_xllm_and_deepinfer_images_present": false,
+    "same_model_controls_and_142_shards_present": true,
+    "both_device_lock_sets_present": true
+  },
+  "component_probe": {
+    "image_config": "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+    "purpose": "Compile and run just the fused DeepInfer page merge on a compatible A3 environment; this would be a portability check separate from the fixed-image run.",
+    "leased_physical_card": 0,
+    "single_logical_mount_exit": 1,
+    "full_physical_pair_mount_exit": 1,
+    "operator_executed": false,
+    "single_mount_log_sha256": "542aab43e44213f69a9f1a2c937796e93ff6cbc37bb8e7fdef941cfabdc41377",
+    "pair_mount_log_sha256": "645467d4721426d1ea50922b27509551ae6ec55eb23f3fba339f9f177bfa9080"
+  },
+  "driver_diagnostic": {
+    "same_driver_library": "libascend_hal.so",
+    "host_drvGetDevNum_status": 0,
+    "host_count": 16,
+    "ascend_container_pair_drvGetDevNum_status": 87,
+    "ascend_container_count": 0,
+    "explicit_runc_device_pair_drvGetDevNum_status": 87,
+    "explicit_runc_container_count": 0,
+    "status_name_from_installed_ascend_hal_error_header": "DRV_ERROR_RESOURCE_OCCUPIED",
+    "host_log_sha256": "cc72405614155026956b23a8d489195dda7b7ab8534368f1c64c92cd20b53f6a",
+    "ascend_runtime_log_sha256": "c1c2c15c83d013ef13d422cbcf1f2ed8e438fc738efbe7dce31e4a4c99260e69",
+    "explicit_driver_log_sha256": "b5a463bc538cbaf5747d71477dbeefd1ad19cb758cd53568c5563d76963dafc9"
+  },
+  "host_metadata": "Several already running containers declared visibility or explicit mounts for all 16 logical devices, despite the npu-smi process table showing only one occupied physical device at inspection. The driver error does not identify an owning process.",
+  "decision": "Release the diagnostic lease. Retain the independent DeepInfer fixed-image queue. Skip additional enumeration attempts under the same observed resource occupancy conditions."
+}

@@ -1,0 +1,35 @@
+--- a/deepinfer/ascend_910c/ops/attention_prefill_packed.py
++++ b/deepinfer/ascend_910c/ops/attention_prefill_packed.py
+@@ -9,7 +9,8 @@
+ _CHUNK_ROWS = 64
+ _MIN_Q = 512
+ _AUDIT = os.environ.get("DEEPINFER_TASK18_PACKED_PREFILL_AUDIT") == "1"
+-_AUDIT_COUNT = 0
++_AUDIT_ARM = os.environ.get("DEEPINFER_TASK18_PACKED_PREFILL_AUDIT_ARM")
++_AUDIT_COUNT = {True: 0, False: 0}
+ 
+ 
+ def packed_dense_attention(query, key, indices, scale, sink, lengths):
+@@ -87,6 +88,8 @@
+         or (sink is not None and (sink.dtype != torch.float32 or sink.shape != (64,)))
+         or (lengths is not None and lengths.numel() != query.shape[0])
+     ):
++        if _AUDIT and _AUDIT_ARM and query.ndim == 3 and query.shape[0] >= _MIN_Q:
++            _record_packed_use(query.shape[0], 0)
+         return None
+     if lengths is not None:
+         lengths = lengths.reshape(-1)
+@@ -96,8 +99,10 @@
+ 
+ 
+ def _record_packed_use(rows, packed_rows):
+-    global _AUDIT_COUNT
+-    if _AUDIT and _AUDIT_COUNT < 32:
++    if not _AUDIT or (_AUDIT_ARM and not os.path.isfile(_AUDIT_ARM)):
++        return
++    packed = packed_rows > 0
++    if _AUDIT_COUNT[packed] < 32:
+         import logging
+         logging.getLogger(__name__).info("DEEPINFER_PACKED_PREFILL rows=%d packed=%d", rows, packed_rows)
+-        _AUDIT_COUNT += 1
++        _AUDIT_COUNT[packed] += 1

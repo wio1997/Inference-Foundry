@@ -1,0 +1,130 @@
+{
+  "scope": "Single die, synthetic packed SWA and CSA. No projections, communication, or full-model claim.",
+  "cases": [
+    {
+      "query_rows": 5,
+      "compressed_kv": null,
+      "medians_ms": {
+        "64": 0.11975,
+        "16": 0.11585
+      },
+      "samples_ms": {
+        "64": [
+          0.1395,
+          0.1203,
+          0.1192,
+          0.118
+        ],
+        "16": [
+          0.1211,
+          0.1166,
+          0.1151,
+          0.1147
+        ]
+      },
+      "max_abs_shard_difference": 0.0,
+      "max_abs_full_vs_oracle": 0.0004879981279373169,
+      "max_abs_shards_vs_oracle": 0.0004879981279373169,
+      "equivalent_outputs_bitwise": true,
+      "kernel_speed_ratio_64_to_16": 1.0337
+    },
+    {
+      "query_rows": 5,
+      "compressed_kv": "fp4",
+      "medians_ms": {
+        "64": 0.27375,
+        "16": 0.2653
+      },
+      "samples_ms": {
+        "64": [
+          0.2851,
+          0.2734,
+          0.2739,
+          0.2736
+        ],
+        "16": [
+          0.2648,
+          0.2704,
+          0.2658,
+          0.2638
+        ]
+      },
+      "max_abs_shard_difference": 0.0,
+      "max_abs_full_vs_oracle": 0.00022971630096435547,
+      "max_abs_shards_vs_oracle": 0.00022971630096435547,
+      "equivalent_outputs_bitwise": true,
+      "kernel_speed_ratio_64_to_16": 1.0319
+    },
+    {
+      "query_rows": 20,
+      "compressed_kv": null,
+      "medians_ms": {
+        "64": 0.11979999999999999,
+        "16": 0.11585000000000001
+      },
+      "samples_ms": {
+        "64": [
+          0.1458,
+          0.119,
+          0.1204,
+          0.1192
+        ],
+        "16": [
+          0.1219,
+          0.116,
+          0.1157,
+          0.115
+        ]
+      },
+      "max_abs_shard_difference": 0.0,
+      "max_abs_full_vs_oracle": 0.00048826634883880615,
+      "max_abs_shards_vs_oracle": 0.00048826634883880615,
+      "equivalent_outputs_bitwise": true,
+      "kernel_speed_ratio_64_to_16": 1.0341
+    },
+    {
+      "query_rows": 20,
+      "compressed_kv": "fp4",
+      "medians_ms": {
+        "64": 0.27835,
+        "16": 0.26644999999999996
+      },
+      "samples_ms": {
+        "64": [
+          0.2968,
+          0.2791,
+          0.277,
+          0.2776
+        ],
+        "16": [
+          0.2669,
+          0.266,
+          0.2661,
+          0.2668
+        ]
+      },
+      "max_abs_shard_difference": 0.0,
+      "max_abs_full_vs_oracle": 0.0002410411834716797,
+      "max_abs_shards_vs_oracle": 0.0002410411834716797,
+      "equivalent_outputs_bitwise": true,
+      "kernel_speed_ratio_64_to_16": 1.0447
+    }
+  ],
+  "attention_decode_source_sha256": "075aa2a10944c26e310c35c10f22d5e2f318f5bfa3949e76d38c9497c7fcea56",
+  "probe_sha256": "539f276b25c8a401585ed31361456ec331e6c0e9ea1ac52c153a21a5cbcf64fb",
+  "device_process_exit": 0,
+  "device_image_id": "sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c",
+  "verified_model_dimensions": {
+    "hidden_size": 5120,
+    "num_attention_heads": 64,
+    "output_groups": 8,
+    "head_dim": 512,
+    "q_lora_rank": 1280,
+    "o_lora_rank": 1024
+  },
+  "topology_source_sha256": {
+    "deepseek.py": "906fe32413c27b5b8389cdfe41127f1ff2e9d5f1bc5b1228c3ddc7091a833998",
+    "v4_modules/attn.py": "a3b69952911d7bbfc8a51d1f96ce16441055bc44c0c6d5d17b4e712be2ad55ed"
+  },
+  "decision": "The local packed kernel accepts head partitions with equal outputs, but its small speedup does not justify prioritizing MLA sharding. Projection, MoE and collective costs still need separate measurements."
+}

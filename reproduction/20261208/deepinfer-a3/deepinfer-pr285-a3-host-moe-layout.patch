@@ -1,0 +1,77 @@
+diff --git a/deepinfer/model_executor/models/v4_modules/mlp.py b/deepinfer/model_executor/models/v4_modules/mlp.py
+index 47a8819..29a814d 100644
+--- a/deepinfer/model_executor/models/v4_modules/mlp.py
++++ b/deepinfer/model_executor/models/v4_modules/mlp.py
+@@ -9,6 +9,7 @@ HF-shaped ones.
+ from __future__ import annotations
+ 
+ import math
++import os
+ from functools import partial
+ from typing import TYPE_CHECKING, Any
+ 
+@@ -52,6 +53,34 @@ def _transfer_community_bf16_weight(src: torch.Tensor) -> nn.Parameter:
+     return nn.Parameter(weight, requires_grad=False)
+ 
+ 
++def _prepare_host_staged_w8a8_weights(moe_module):
++    import torch_npu
++    from vllm_ascend.utils import ACL_FORMAT_FRACTAL_NZ
++
++    def take_weight(linear):
++        source = linear.weight
++        host = source.detach().to('cpu')
++        scale = source.weight_scale
++        device = source.device
++        linear.weight = None
++        return host, scale, device
++
++    def convert_weight(host, device):
++        transposed = host.transpose(1, 2).contiguous().to(device)
++        return torch_npu.npu_format_cast(transposed, ACL_FORMAT_FRACTAL_NZ)
++
++    # The checkpoint loader has finished with both source projections here.
++    # Transfer and release both before allocating the first device layout.
++    gate, gate_scale, gate_device = take_weight(moe_module.linear1)
++    down, down_scale, down_device = take_weight(moe_module.linear2)
++    gate_weight = convert_weight(gate, gate_device)
++    del gate
++    down_weight = convert_weight(down, down_device)
++    gate_scale_bf16 = gate_scale.to(torch.bfloat16).view(gate_scale.shape[0], -1)
++    down_scale = down_scale.to(torch.bfloat16).view(down_scale.shape[0], -1)
++    return gate_weight, down_weight, gate_scale_bf16, gate_scale_bf16.float(), down_scale
++
++
+ def process_moe_weight(
+     src_w: torch.Tensor,
+     n_experts: int,
+@@ -257,17 +286,19 @@ class DeepseekMoE(nn.Module):
+             self.register_buffer("gate_up_proj_bias", gate_up.bias)
+             self.register_buffer("down_proj_bias", down.bias)
+         elif self.use_w8a8:
+-            from vllm_ascend.quantization.methods.w8a8.w8a8_dynamic import AscendW8A8DynamicFusedMoEMethod
+-            from vllm_ascend.quantization.quant_type import QuantType
+-
+-            gate = moe_module.linear1.weight
+-            down = moe_module.linear2.weight
+-            gate_weight, down_weight, gate_scale_bf16, gate_scale, down_scale = (
+-                AscendW8A8DynamicFusedMoEMethod.prepare_stacked_weights(
+-                    gate.data, down.data, gate.weight_scale, down.weight_scale, QuantType.W8A8,
+-                    params_dtype=torch.bfloat16,
++            if os.environ.get('DEEPINFER_910C_CPU_MOE_LAYOUT') == '1':
++                prepared = _prepare_host_staged_w8a8_weights(moe_module)
++            else:
++                from vllm_ascend.quantization.methods.w8a8.w8a8_dynamic import AscendW8A8DynamicFusedMoEMethod
++                from vllm_ascend.quantization.quant_type import QuantType
++
++                gate = moe_module.linear1.weight
++                down = moe_module.linear2.weight
++                prepared = AscendW8A8DynamicFusedMoEMethod.prepare_stacked_weights(
++                    gate.data, down.data, gate.weight_scale, down.weight_scale,
++                    QuantType.W8A8, params_dtype=torch.bfloat16,
+                 )
+-            )
++            gate_weight, down_weight, gate_scale_bf16, gate_scale, down_scale = prepared
+             self.gate_up_proj_weight = nn.Parameter(gate_weight, requires_grad=False)
+             self.down_proj_weight = nn.Parameter(down_weight, requires_grad=False)
+             self.register_buffer("gate_up_proj_scale", gate_scale)

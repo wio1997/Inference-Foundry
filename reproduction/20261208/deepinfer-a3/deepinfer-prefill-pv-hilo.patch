@@ -1,0 +1,18 @@
+--- a/deepinfer/ascend_910c/ops/attention_prefill.py
++++ b/deepinfer/ascend_910c/ops/attention_prefill.py
+@@ -84,9 +84,12 @@
+                 value = tl.where(valid[:, None], value, 0.)
+             else:
+                 value = tl.full((64, 128), 0., tl.bfloat16)
+-            accumulator = accumulator * rescale[:, None] + tl.dot(
+-                probability, value.to(tl.float32), allow_tf32=False,
+-            )
++            # Preserve the low part of the FP32 probability when using the
++            # A3 BF16 cube path. The source value is already BF16.
++            probability_high = probability.to(tl.bfloat16)
++            probability_low = (probability - probability_high.to(tl.float32)).to(tl.bfloat16)
++            contribution = tl.dot(probability_high, value) + tl.dot(probability_low, value)
++            accumulator = accumulator * rescale[:, None] + contribution
+             maximum = new_maximum
+         nonempty = denominator > 0.
+         lse = tl.where(nonempty, maximum + tl.log(denominator), float('inf'))

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+stage=$(realpath -- "$1")
+pool=$(realpath -- "$2")
+export TASK18_LEGACY_NPU_LOCK_DIR
+TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -- "$3")
+physical=$4
+mode=${5:-local}
+[[ "$mode" == local || "$mode" == hccl ]]
+cd "$stage"
+exec {guard}>probe.lock
+flock -n "$guard"
+finish() { local status=$?; printf '%s\n' "$status" >probe.exit.next; mv -- probe.exit.next probe.exit; }
+trap finish EXIT
+trap 'exit 143' TERM
+sha256sum --check --quiet fixture.sha256
+image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
+[[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
+source ./acquire_910c_node.sh
+acquire_910c_node "$pool" "$stage/npu-before.txt" 600 physical-device "$physical"
+logical=$((2 * physical))
+visible=$logical
+if [[ "$mode" == hccl ]]; then visible="$logical,$((logical + 1))"; fi
+printf '%s %s\n' "$physical" "$logical" >selection.txt
+
+mkdir -p ascend-device
+timeout --kill-after=15 240 docker run --rm --runtime ascend --network none --cpus 4 --memory 12g \
+    --security-opt seccomp=unconfined --ulimit core=0:0 --label task=TASK-18 \
+    --label task18.run=deepinfer-shared-overlap \
+    -e "ASCEND_VISIBLE_DEVICES=$visible" -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
+    -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e ASCEND_PROCESS_LOG_PATH=/probe/ascend-device \
+    -v "$stage:/probe" --entrypoint /bin/bash "$image" -c '
+        set -e
+        source /usr/local/Ascend/cann-9.2.1/set_env.sh
+        cd /probe
+        if [[ "$1" == hccl ]]; then
+            exec python3 -B -m torch.distributed.run --master-addr=127.0.0.1 --master-port=29517 --nproc-per-node=2 \
+                probe_deepinfer_shared_overlap.py original.py candidate.py --ep-probe
+        fi
+        exec python3 -Bu probe_deepinfer_shared_overlap.py original.py candidate.py
+    ' probe "$mode" >probe.jsonl 2>probe.log

@@ -1,0 +1,107 @@
+{
+  "scope": "Same 910C logical device, isolated synthetic prefill shapes, BF16; partial and empty rows use the existing Triton kernel",
+  "native_backend": "SparseFlashMla BF16 TND/PA_BBND explicit indices",
+  "singleton_requests": false,
+  "sorted_unique_large_rows": true,
+  "correctness": [
+    {
+      "rows": 1,
+      "heads": 64,
+      "topk": 128,
+      "key_rows": 257,
+      "variable_lengths_and_invalid_indices": false,
+      "native_max_output_abs_error": 0.0006827861070632935,
+      "native_max_output_abs_error_by_row": [
+        0.0006827861070632935
+      ],
+      "triton_max_output_abs_error": 0.0004874765872955322,
+      "native_finite_lse_max_abs_error": 0.02010822296142578,
+      "triton_finite_lse_max_abs_error": 4.76837158203125e-07,
+      "native_empty_row_positive_infinity": true,
+      "lse_matches_reference_at_original_tolerance": false,
+      "bitwise_kernel_outputs_equal": false
+    },
+    {
+      "rows": 7,
+      "heads": 64,
+      "topk": 640,
+      "key_rows": 1131,
+      "variable_lengths_and_invalid_indices": false,
+      "native_max_output_abs_error": 0.0003589838743209839,
+      "native_max_output_abs_error_by_row": [
+        0.00031123310327529907,
+        0.00034590065479278564,
+        0.00035092979669570923,
+        0.0003404095768928528,
+        0.0003263428807258606,
+        0.0003589838743209839,
+        0.0003208369016647339
+      ],
+      "triton_max_output_abs_error": 0.00024410337209701538,
+      "native_finite_lse_max_abs_error": 0.004181861877441406,
+      "triton_finite_lse_max_abs_error": 4.76837158203125e-07,
+      "native_empty_row_positive_infinity": true,
+      "lse_matches_reference_at_original_tolerance": true,
+      "bitwise_kernel_outputs_equal": false
+    },
+    {
+      "rows": 7,
+      "heads": 64,
+      "topk": 640,
+      "key_rows": 1131,
+      "variable_lengths_and_invalid_indices": true,
+      "native_max_output_abs_error": 0.00048810243606567383,
+      "native_max_output_abs_error_by_row": [
+        0.0,
+        0.00048810243606567383,
+        0.00048795342445373535,
+        0.00048169493675231934,
+        0.00048752129077911377,
+        0.0002504587173461914,
+        0.0003208369016647339
+      ],
+      "triton_max_output_abs_error": 0.00048810243606567383,
+      "native_finite_lse_max_abs_error": 0.004142284393310547,
+      "triton_finite_lse_max_abs_error": 9.5367431640625e-07,
+      "native_empty_row_positive_infinity": true,
+      "lse_matches_reference_at_original_tolerance": true,
+      "bitwise_kernel_outputs_equal": false
+    }
+  ],
+  "diagnostic_timings_ms_including_python_dispatch": [
+    {
+      "rows": 512,
+      "heads": 64,
+      "key_rows": 16384,
+      "topk": 640,
+      "native": [
+        6.233,
+        6.218,
+        6.184
+      ],
+      "current": [
+        20.361,
+        20.284,
+        20.307
+      ]
+    },
+    {
+      "rows": 2048,
+      "heads": 64,
+      "key_rows": 65536,
+      "topk": 640,
+      "native": [
+        22.549,
+        22.536,
+        22.923
+      ],
+      "current": [
+        80.168,
+        80.167,
+        80.4
+      ]
+    }
+  ],
+  "accepted_for_serving": false,
+  "scope_limit": "The benchmark uses sorted full rows. Production input order, row eligibility and costs versus head32 on identical inputs are unverified."
+}

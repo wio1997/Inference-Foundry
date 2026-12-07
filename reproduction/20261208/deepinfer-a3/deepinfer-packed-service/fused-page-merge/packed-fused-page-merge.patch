@@ -1,0 +1,63 @@
+--- a/attention_prefill_packed.py
++++ b/attention_prefill_packed.py
+@@ -9,9 +9,34 @@
+ _CHUNK_ROWS = 64
+ _MIN_Q = 512
+ _AUDIT = os.environ.get("DEEPINFER_TASK18_PACKED_PREFILL_AUDIT") == "1"
++_FUSED_PAGE_MERGE = os.environ.get("DEEPINFER_TASK18_PACKED_FUSED_PAGE_MERGE") == "1"
+ _AUDIT_COUNT = 0
+ 
+ 
++if _FUSED_PAGE_MERGE:
++    import triton
++    import triton.language as tl
++
++    @triton.jit
++    def _merge_packed_pages(output, probability, has_keys, result,
++                            rows: tl.constexpr, pages: tl.constexpr, heads: tl.constexpr,
++                            dim: tl.constexpr, tile: tl.constexpr):
++        offsets = tl.program_id(0) * tile + tl.arange(0, tile)
++        mask = offsets < rows * heads * dim
++        row = offsets // (heads * dim)
++        head = offsets // dim % heads
++        within_row = offsets % (heads * dim)
++        merged = tl.full((tile,), 0, dtype=tl.float32)
++        for page in tl.static_range(0, pages):
++            packed_row = row * pages + page
++            page_active = tl.load(has_keys + packed_row, mask, other=False)
++            valid = mask & page_active
++            weight = tl.load(probability + packed_row * heads + head, valid, other=0)
++            value = tl.load(output + packed_row * heads * dim + within_row, valid, other=0)
++            merged += weight * value.to(tl.float32)
++        tl.store(result + offsets, merged, mask)
++
++
+ def packed_dense_attention(query, key, indices, scale, sink, lengths):
+     """Compact valid keys within static pages on device and merge FP32 normalizers."""
+     ops = torch.ops._C_ascend
+@@ -62,15 +87,22 @@
+             sinks=no_sink, metadata=meta, softmax_scale=scale, return_softmax_lse=True, **options,
+         )
+         stats = stats.reshape(active, pages_per_row, heads).float()
+-        output = output.reshape(active, pages_per_row, heads, dim).float()
+         stats.masked_fill_(~has_keys.unsqueeze(-1), float("-inf"))
+-        output.masked_fill_(~has_keys[..., None, None], 0)
+         row_has_keys = has_keys.any(dim=1, keepdim=True)
+         one_lse = torch.logsumexp(stats, dim=1)
+         total = one_lse if sink is None else torch.logaddexp(one_lse, sink)
+         total = total.masked_fill(~row_has_keys, 0)
+         probability = torch.exp(stats - total[:, None, :])
+-        result[start:end].copy_((output * probability.unsqueeze(-1)).sum(dim=1))
++        if _FUSED_PAGE_MERGE and output.is_contiguous() and result.is_contiguous():
++            tile = 2048
++            _merge_packed_pages[(triton.cdiv(active * heads * dim, tile),)](
++                output, probability.contiguous(), has_keys.contiguous(), result[start:end],
++                active, pages_per_row, heads, dim, tile,
++            )
++        else:
++            output = output.reshape(active, pages_per_row, heads, dim).float()
++            output.masked_fill_(~has_keys[..., None, None], 0)
++            result[start:end].copy_((output * probability.unsqueeze(-1)).sum(dim=1))
+         lse[start:end].copy_(one_lse.masked_fill(~row_has_keys, float("inf")))
+     return result, lse
+ 

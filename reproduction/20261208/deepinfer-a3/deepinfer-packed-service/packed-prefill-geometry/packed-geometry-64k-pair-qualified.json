@@ -1,0 +1,65 @@
+{
+  "scope": "Same-host DeepInfer cold 64K/C16 comparison using packed Ascend 910C prefill, DeepSeek-V4.1-Flash-1017 W8A8, and four proposals",
+  "control_receipt": "packed-geometry-64k-control-qualified.json",
+  "pair_exit": 0,
+  "independent_audit_exit": 0,
+  "matched": {
+    "engine": "DeepInfer PR 285",
+    "service_image_id": "sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c",
+    "client_image_id": "sha256:05358d58d23f2679c71e48d93797d5d2a28d72eedc7fb4900479c89955465d76",
+    "model_index_sha256": "c32977056a3e8bb17d2330d566020f49ff65facb022c25035b8d3fcf5d2af3a2",
+    "launcher_sha256": "2fb526ed65d278e396a655924a467890569a3c8c87e237cf530dfafab1dcc8c2",
+    "frozen_requests": true,
+    "per_arm_warmup_completed": 16,
+    "per_arm_formal_completed": 32,
+    "output_tokens_per_request": 1024,
+    "per_arm_compile_changes_in_accepted_phases": 0
+  },
+  "candidate": {
+    "changes": [
+      "Increase the packed prefill chunk from 64 to 128 rows.",
+      "Build the page index and table once per invocation and slice both for each chunk."
+    ],
+    "source_sha256": "ce42987db6e7daac6131bf56bd620341e47b41c581972c29fca11263fd7dde20",
+    "warmup_steady_receipt_sha256": "7e639c116c73114f4ecb38201a185c27a4e95e4aa6defdacc0c0c98054585ea0",
+    "formal_steady_receipt_sha256": "047f9023a722ffaa838e8f1ca124fb075adc3bdaaf7d0510059acac015a5004c",
+    "formal_sqlite_sha256": "a95ff85e2e7a011a0d4e5fb0e8f3c86ff9bc3e2c506fec1913192424562bed31",
+    "independent_audit_sha256": "028078ac3374e754e8e9fe865058b6cbc2f8bbccef0ad346ca747481f41d6fef",
+    "formal_during_ownership_samples": 9,
+    "task_device_processes_per_sample": 16,
+    "foreign_device_processes_per_sample": 0,
+    "formal_duration_s": 283.7443158379756,
+    "output_tokens_per_s": 115.4842517399054,
+    "ttft_mean_ms": 39792.5,
+    "ttft_p99_ms": 76694.5,
+    "tpot_mean_ms": 94.7,
+    "tpot_p99_ms": 187.5
+  },
+  "client_timeline": {
+    "scope": "Client request states computed from the audited SQLite timestamps, including scheduling and SSE delivery.",
+    "audit_sha256": "8fba02ff5637d0c9d3c2db36a1fdc1e109b6a7a76c386e433e3f8fa0e657953f",
+    "original": {
+      "waiting_only_s": 23.965706286020577,
+      "mixed_s": 263.96690246788785,
+      "streaming_only_s": 31.500807359348983,
+      "mean_post_first_token_s": 110.60265283554327,
+      "tps_upper_bound_with_observed_post_first_spans": 137.86284784502035
+    },
+    "geometry_128": {
+      "waiting_only_s": 21.99503780109808,
+      "mixed_s": 222.58794859284535,
+      "streaming_only_s": 39.16132944403216,
+      "mean_post_first_token_s": 96.85769651889859,
+      "tps_upper_bound_with_observed_post_first_spans": 165.95068095164638
+    }
+  },
+  "comparison": {
+    "output_tps_change_percent": 12.577908448978814,
+    "independent_summary_sha256": "d4615354776522306f306addfa3f8346112a3d2d653fc95232a26fce37d4c8ae",
+    "matched_free_generation_inputs": 32,
+    "exact_prediction_matches": 8,
+    "paired_prediction_identity_sha256": "51584b00584610e748d2cb91622db69ea535f54704c08a251f7db427eed60d3f",
+    "output_comparison_sha256": "6a127b087b4114d90cf51e2d129f3fb7fc9315d9c6c5afb70010d34c19042676",
+    "retrieval_quality": "Paired 64K fixed-answer quality run staged"
+  }
+}

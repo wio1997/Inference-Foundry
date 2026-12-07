@@ -1,0 +1,36 @@
+# DeepInfer PR #285 昇腾 910C 复现入口
+
+本次在 ARM64 的 910C 单机上使用 DeepSeek-V4.1-Flash-1017 W8A8，8 张物理卡映射为 16 个逻辑设备。DP4、CP4、EP16，4 个 DSpark 提案。深度推理程序取 `61eaf4058d5aae1ba61eb725dded86b8117fdc8e`，vLLM Ascend 算子提供程序取 `e0e8dc91ce5a5a03f5cd18176bc6f4ec5fd0e4a8`。CANN 9.2.1 镜像 Docker image ID 为 `sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c`。[PR #285](https://github.com/deepseek-ai/DeepInfer/pull/285) · [原件清单](../../reproduction/20261208/deepinfer-a3/deepinfer-pr285-native-source-stage.json)
+
+## 准备运行时
+
+`TASK_ROOT` 为当前节点的可写任务根，模型目录、目标驱动和已签封运行包由执行环境提供。使用分支的 [provider 准备脚本](../../reproduction/20261208/deepinfer-a3/stage_deepinfer_pr285_provider.sh)、[provider 构建记录](../../reproduction/20261208/deepinfer-a3/build_deepinfer_pr285_native_provider.sh) 和 [主机运行包准备](../../reproduction/20261208/deepinfer-a3/prepare_deepinfer_pr285_host_runtime.sh) 对照原来的准备过程。历史构建脚本含旧任务的完成回执和构建缓存依赖，复用时先核对依赖和已存在的材料。设备 ABI 和实际软件依赖以 [原生 ABI 回执](../../reproduction/20261208/deepinfer-a3/deepinfer-pr285-provider-a3-device-abi.json) 及 [Python 依赖](../../reproduction/20261208/deepinfer-a3/deepinfer-pr285-python-wheels.tsv) 为准。
+
+使用 [冷负载 Packed 服务入口](../../reproduction/20261208/deepinfer-a3/deepinfer-packed-service/run_deepinfer_pr285_single.sh) 前，运行根应包含经过验证的 DeepInfer `deepinfer-pr285`、模型校验、编译好的 host runtime、FlashMLA、Python 依赖、provider、AISBench 客户端工具和冻结输入。在 Linux 上使用 Bash。启动脚本会复查实际 provider、运行时根、资源状态并进入正式或质量入口。模型权重由调用者提供。
+
+## 已准备运行包的首档调用
+
+`MODEL` 是运行权重目录，`POOL` 和 `LEGACY` 指向既有设备锁。`PACKED_DIR` 是经过 `packed-overlay.sha256` 校验的服务目录，含启动器、Packed Prefill 覆盖和必要脚本。把本分支对应实现放到该目录后，从当前空闲的整机运行。
+
+```bash
+export TASK18_DEEPINFER_TASK_ROOT="$TASK_ROOT"
+export DEEPINFER_910C_CPU_WV_LAYOUT=1 DEEPINFER_910C_CPU_MOE_LAYOUT=1
+export TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION=0.964
+export TASK18_LEGACY_NPU_LOCK_DIR="$LEGACY"
+export TASK18_DEEPINFER_PACKED_PREFILL_DIR="$PACKED_DIR"
+export TASK18_DEEPINFER_RETRY_PROFILES=32768
+bash "$PACKED_DIR/run_deepinfer_pr285_single.sh" "$MODEL" "$POOL" formal
+```
+
+压测使用冷 32K、64K、128K、256K，输出 1024、并发 16、16 条预热和 32 条正式。受影响的稳态阶段单独注明。计分以临时服务运行记录中的正式 JSONL 和 SQLite 为准，检查真实请求长度、全部输出长度、并发、编译活动和设备归属。跨机的参考仅作历史参考。使用相同入口的 `quality` 模式跑生成正确性；固定答案测试结果独立于计时。
+
+## 调优路线和取舍
+
+| 方向 | 处理和决定 | 回执 |
+| --- | --- | --- |
+| 前向输入、启动内存 | Wv 及 MoE 布局在 CPU 侧准备，避免 NPU 装载峰值；真实图、短输出及正式可复现入口已有材料 | [启动布局](../../reproduction/20261208/deepinfer-a3/deepinfer-pr285-a3-moe-layout-receipt.json) |
+| Packed Prefill 几何 | 64K 并行读取与一次性页表准备的候选提高同机吞吐；128K 同一几何回退 | [64K](../../reproduction/20261208/deepinfer-a3/deepinfer-packed-service/packed-prefill-geometry/packed-geometry-64k-pair-qualified.json) · [128K](../../reproduction/20261208/deepinfer-a3/deepinfer-packed-service/packed-prefill-geometry/packed-geometry-128k-pair-qualified.json) |
+| Engram NUMA | 真机 INT8 权重和 FP32 缩放均匀注册，冷 64K 整模没有建立可重复增益 | [机制](../../reproduction/20261208/deepinfer-a3/deepinfer-engram-numa/int8-two-rank-qualified.json) · [整模正式窗口](../../reproduction/20261208/deepinfer-a3/deepinfer-engram-numa/cold64-model-formal-observed.json) |
+| W8A8 路由 | EP16 真实设备、合成专家权重，统一 padding 后逐值一致，局部设备图耗时低 2.71% | [混合行数](../../reproduction/20261208/deepinfer-a3/deepinfer-w8-mega-moe/route-probe-ep16-mixed-qualified.json) |
+
+保持原候选数据和服务护栏。发生 OOM、取卡失败或测量窗口编译时保留原件，再从项目已有锁入口恢复。已接受的配置和设备探针不互相外推。

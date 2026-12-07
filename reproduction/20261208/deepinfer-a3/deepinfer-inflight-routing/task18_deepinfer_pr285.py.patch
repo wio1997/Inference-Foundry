@@ -1,0 +1,68 @@
+--- a/task18_deepinfer_pr285.py
++++ b/task18_deepinfer_pr285.py
+@@ -2,6 +2,7 @@
+ 
+ import argparse
+ import json
++import os
+ import signal
+ import threading
+ import time
+@@ -12,7 +13,7 @@
+ from task18_deepinfer_http import CompletionService, RequestError, make_http_server
+ 
+ 
+-def drive(llm, dist, group, sampling_params, service, stopping):
++def drive(llm, dist, group, sampling_params, service, stopping, route_by_inflight=False):
+     """Assign work to DP drivers and let the native engine coordinate CP."""
+     rank = dist.get_rank(group)
+     size = dist.get_world_size(group)
+@@ -21,7 +22,12 @@
+     tickets = {}
+     active = {}
+     routing = [0] * size
+-    coordination = {"admission_seconds": 0.0, "output_gather_seconds": 0.0}
++    coordination = {
++        "admission_seconds": 0.0,
++        "output_gather_seconds": 0.0,
++        "routing_mode": "least_inflight" if route_by_inflight else "round_robin",
++        "least_inflight_redirects": 0,
++    }
+     first_request = None
+ 
+     def admit():
+@@ -35,6 +41,10 @@
+                         ticket.fail(RequestError("model service is stopping", 503))
+                     commands[owner][1].append(key)
+                     del tickets[key]
++            outstanding = [0] * size
++            if route_by_inflight:
++                for _, owner, _ in tickets.values():
++                    outstanding[owner] += 1
+             for _ in range(16):
+                 if stopping.is_set():
+                     break
+@@ -45,7 +55,12 @@
+                     break
+                 if ticket.cancelled.is_set():
+                     continue
+-                owner = next(sequence) % size
++                turn = next(sequence) % size
++                owner = turn
++                if route_by_inflight:
++                    owner = min(range(size), key=lambda dp: (outstanding[dp], (dp - turn) % size))
++                    outstanding[owner] += 1
++                    coordination["least_inflight_redirects"] += owner != turn
+                 routing[owner] += 1
+                 tickets[ticket.identifier] = (ticket, owner, [])
+                 commands[owner][0].append((ticket.identifier, ticket.token_ids, ticket.max_tokens,
+@@ -168,7 +183,8 @@
+                 handlers[sig] = signal.signal(sig, lambda *_: stopping.set())
+             print(f"DeepInfer is ready on 127.0.0.1:{args.port}", flush=True)
+         with torch.inference_mode():
+-            drive(llm, dist, group, SamplingParams, service, stopping)
++            drive(llm, dist, group, SamplingParams, service, stopping,
++                  route_by_inflight=os.environ.get("DEEPINFER_TASK18_ROUTE_BY_INFLIGHT") == "1")
+     finally:
+         if server is not None:
+             server.shutdown()
