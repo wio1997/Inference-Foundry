@@ -38,7 +38,7 @@ def capture_candidate(run):
             "container_id_sha256": digest(run / "container.id"), "flags": {key: env[key] for key in checked}}
 
 
-def audit(run, tools, expected_source):
+def audit(run, tools, expected_source, length=32768):
     sys.path.insert(0, str(tools))
     from analyze_stream_timeline import load_times
     from export_sglang_receipt import inspect_phase
@@ -51,21 +51,22 @@ def audit(run, tools, expected_source):
               "prefill_source_sha256": expected_source, "phases": {}}
     ownership = [json.loads(line) for line in (evidence / "ownership.jsonl").read_bytes().splitlines()]
     for phase in ("warmup", "formal"):
-        path = evidence / f"{phase}_32768_validated.json"
+        path = evidence / f"{phase}_{length}_validated.json"
         proof = json.loads(path.read_bytes())
         assert proof["steady_activity_passed"] and not proof["changed_compile_artifacts"]
         req = proof["request"]
         assert req["exact_actual_inputs_match_shared_dataset"]
         assert (req["input_tokens"], req["successful"], req["output_tokens"], req["max_concurrency"]) == (
-            32768, 16 if phase == "warmup" else 32, 1024, 16)
+            length, 16 if phase == "warmup" else 32, 1024, 16)
         timeline = inspect_phase(
             evidence, dict(req, SQLite_timestamp_contract=proof["timing"],
                            steady_activity={"observed_activity": False}), load_times,
         )
-        sizes = Counter(row["phase"] for row in ownership if row["phase"].startswith(f"{phase}_32768_"))
-        assert sizes[f"{phase}_32768_during"] > 0
+        prefix = f"{phase}_{length}_"
+        sizes = Counter(row["phase"] for row in ownership if row["phase"].startswith(prefix))
+        assert sizes[f"{prefix}during"] > 0
         assert all(row["task_pids"] == 16 and row["foreign_processes"] == 0 for row in ownership
-                   if row["phase"].startswith(f"{phase}_32768_"))
+                   if row["phase"].startswith(prefix))
         audited = {
             "client": timeline, "validated_sha256": digest(path), "phase_ownership_samples": dict(sizes),
         }
@@ -87,10 +88,14 @@ if __name__ == "__main__":
     receipt = sub.add_parser("audit")
     receipt.add_argument("run", type=Path)
     receipt.add_argument("reference_tools", type=Path)
-    receipt.add_argument("--head-tiles", action="store_true")
+    sources = receipt.add_mutually_exclusive_group()
+    sources.add_argument("--head-tiles", action="store_true")
+    sources.add_argument("--expected-source-sha256")
+    receipt.add_argument("--input-tokens", type=int, default=32768)
     args = cli.parse_args()
     if args.operation == "capture-head-tiles":
         payload = capture_candidate(args.run)
     else:
-        payload = audit(args.run, args.reference_tools, HEAD_TILE_SHA if args.head_tiles else BASELINE_SHA)
+        source = HEAD_TILE_SHA if args.head_tiles else args.expected_source_sha256 or BASELINE_SHA
+        payload = audit(args.run, args.reference_tools, source, args.input_tokens)
     print(json.dumps(payload, indent=2))

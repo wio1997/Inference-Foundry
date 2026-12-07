@@ -1278,3 +1278,11 @@ xLLM 共享 KV/auto 的另一台 910C 冷 64K 正式通过独立检查。32 条�
 用同一广播掩码采集重导出 rank 0、1 和 4 的 CANN 数据库。按通信组、原始操作标识、参与设备数和元素数配对。rank 0/4 共享四卡组的 215 次 AllGather 中，rank 4 每次都先开始，两路开始时间差的中位数为 20.456 ms，结束差为 0.018 ms。rank 4 在 rank 0 开始前的累计通信区间为 5.236 秒，其中 4.919 秒在 rank 0 关联的 `launch` 节点进入之前。该段有 3.616 秒被 ACL API 调用覆盖，观察到的主要调用包括 kernel launch、ReduceSum 及工作区查询。后续用同一统计边界核对 V3 是否缩短提交前时间。当前证据覆盖关联的 CANN 节点，没有定位具体 Python 调用点。[跨 rank 对照及原件摘要](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-cold32k-collective-launch-attribution.json) [启动节点分析](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/analyze_xllm_collective_enqueue.py)
 
 冷 32K 掩码原组首轮预热 16 条满长、零前缀命中，新增了 12 个编译文件。该轮不计入正式配对，保留原始段，并准备带预热重试的客户端。资格复测等已排队的 V3 诊断终止后执行，沿用固定输入、同一宿主和原候选开关。[预热资格与恢复](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-mask-cold32k-warmup-compile-recovery.json)
+
+### DeepInfer packed Prefill 分块与页表
+
+DeepInfer 将每条查询展开到五个选中页。备用镜像的 910C 单卡筛选中，广播展开与原查询逐值一致，完整 64 行连续 BF16 输入的中位耗时由 0.0373 增至 0.0701 ms，保留原查询复制。[查询展开实测](deepinfer-packed-service/packed-prefill-geometry/deepinfer-packed-query-copy-screening.json)
+
+在原正式镜像与原生算子包中，复用静态页表并将分块增至 128 行，使 515 行和 2048 行 packed Prefill 分别从 11.97 降至 10.26 ms、43.71 降至 36.57 ms，输出及 LSE 逐值一致。2048 行 TorchNPU 额外峰值增加约 121 MiB。256 行在该形状下降至 35.67 ms，相对 128 行多用约 253 MiB。选择 128 行进行冷 64K/C16 同机整模配对，独立核验已排队。函数级结果尚未换算为正式吞吐。[分块实测](deepinfer-packed-service/packed-prefill-geometry/deepinfer-packed-query-geometry-device-qualification.json) [配对入口](deepinfer-packed-service/packed-prefill-geometry/run_deepinfer_packed_geometry_pair.sh)
+
+用已验 DeepInfer 客户端流式记录与同机四提案 vLLM 比较。保持每条请求首 token 后的时长时，64K、128K、256K 的 C16 批次耗时下界仍比参照多 89.31、249.63、351.47 秒。该计算把首 token 当作立即可用，用于检验是否必须缩短观察到的首 token 后区间。此区间含 Prefill 和 Decode 的交错影响。[对照耗时下界](deepinfer-packed-service/packed-prefill-geometry/deepinfer-mixed-headroom.json)
