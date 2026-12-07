@@ -107,6 +107,7 @@ def verify(rows, end, width, measure=False):
         "rows": rows, "logical_key_end": end, "forced_tie_groups": len(forced_groups),
         "fallback_groups": len(groups), "recomputed_rows": 4 * len(groups),
         "same_sets_before": before, "same_sets_after": after,
+        "mean_virtual_keys": float(state.used_keys.float().mean().cpu()),
     }
     if after != rows:
         print(json.dumps(result), flush=True)
@@ -122,6 +123,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--measure", action="store_true")
+    parser.add_argument("--key-end", nargs="+", type=int, choices=(32768, 65536, 131072, 196608, 253952))
     args = parser.parse_args()
     torch.set_num_threads(1)
     if torch.npu.device_count() != 1:
@@ -129,5 +131,9 @@ if __name__ == "__main__":
     torch.npu.set_device(0)
     init_npu_backend()
     with torch.inference_mode():
-        verify(32, 17411, 128, args.measure)
-        verify(2048, 253952, 2048, args.measure)
+        if args.key_end:
+            for end in args.key_end:
+                verify(2048, end, 2048, args.measure)
+        else:
+            verify(32, 17411, 128, args.measure)
+            verify(2048, 253952, 2048, args.measure)

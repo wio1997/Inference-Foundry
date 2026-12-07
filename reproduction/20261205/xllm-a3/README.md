@@ -1216,3 +1216,9 @@ SGLang 两臂的原组正式完成冷 256K/C16，32 条均为 1024 输出，输�
 ### xLLM 验证 Decode 的第二节点隔离采集
 
 同一个冷 32K 引擎和运行包已在另一台 910C 校验。核对模型控制文件、142 分片、16 条冷 32K 输入、引擎和原生模块摘要，仍采用四提案及 DP4/EP16。固定 Quay 摘要的 ARM64/CANN 9.3.0 镜像已开始下载，采集控制器等待镜像与整机租约。线上四档计分继续独立执行。诊断请求保留每条 1024 token，原生 Ascend 采集在确认 16 个同批请求进入流式输出后打开；完成后分别导出 rank 0 和 rank 8，按各自的设备时钟统计活动并集，等待真实时间线。[便携采集预检](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-decode-profile-peer-preflight.json)
+
+### SGLang 选择性四行组同机冷 256K 正式回执
+
+两臂均通过冷 256K/C16 的正式资格，32 条各 1024 输出，冻结输入、两个阶段零编译和实际归属核对通过。独立 SQLite 确认原布局 107.3778 token/s，选择性回退 111.2062 token/s，单次配对提升 3.57%。平均/P99 TTFT 55.266/117.435→58.282/117.778 秒，TPOT 89.5/179.5→81.5/126.8 ms。正式墙时 305.1655→294.6598 秒，主要对应客户端混合区间 249.1544→239.0276 秒。此结果限同机冷 256K 一组配对，尚未达到阶段融合目标。[正式配对与独立时间线](virtual-service/qli-token-merge/score-probe/selected-group-same-host-formal256-pair.json)
+
+同卡对 2048 行的五档合成逻辑键长度测量已完成，逐值均通过。32K/64K 在页表已准备时仍比原路径慢，128K 约需复用 12 次才覆盖一次准备成本。196608 与 253952 键在当前夹具中各需 2 次。保留现有 196608 门槛，这组微基准尚不足以改小上下文配置。[逻辑键长度和复用成本](virtual-service/qli-token-merge/score-probe/selected-group-logical-length-break-even.json)
