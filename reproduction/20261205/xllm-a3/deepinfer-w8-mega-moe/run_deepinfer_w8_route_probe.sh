@@ -7,6 +7,12 @@ root=$(realpath -- "$2")
 pool=$(realpath -- "$3")
 legacy=$(realpath -- "$4")
 preceding=$(realpath -- "$5")
+world=${6:-4}
+case "$world" in
+    4) devices=0,1,2,3; cpu_slots=8; memory=32g ;;
+    16) devices=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15; cpu_slots=24; memory=96g ;;
+    *) exit 64 ;;
+esac
 cd "$stage"
 exec {guard}>probe.lock
 flock -n "$guard"
@@ -51,16 +57,20 @@ export TASK18_LEGACY_NPU_LOCK_DIR="$legacy"
 printf 'acquiring-cards\n' >probe.phase
 deadline=$((SECONDS + 1800))
 until (
-    acquire_910c_node "$pool" npu-before-card0.txt 0 physical-device 0 || exit 73
-    acquire_910c_node "$pool" npu-before-card1.txt 0 physical-device 1 || exit 73
+    if [[ "$world" == 16 ]]; then
+        acquire_910c_node "$pool" npu-before.txt 0 full || exit 73
+    else
+        acquire_910c_node "$pool" npu-before-card0.txt 0 physical-device 0 || exit 73
+        acquire_910c_node "$pool" npu-before-card1.txt 0 physical-device 1 || exit 73
+    fi
     [[ -z $(ss -Htan 'sport = :29539 or ( sport >= :62100 and sport <= :62131 )') ]] || exit 73
     trap cleanup EXIT
     mkdir -p ascend triton || exit 1
     printf 'running-device-probe\n' >probe.phase
     timeout --kill-after=30 420 docker run --rm --name "$name" --runtime ascend --network host \
         --security-opt seccomp=unconfined --ulimit core=0:0 --ulimit memlock=-1 --cap-add IPC_LOCK \
-        --cpus 8 --memory 32g --label task=TASK-18 --label "task18.run=$name" \
-        -e ASCEND_VISIBLE_DEVICES=0,1,2,3 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
+        --cpus "$cpu_slots" --memory "$memory" --label task=TASK-18 --label "task18.run=$name" \
+        -e "ASCEND_VISIBLE_DEVICES=$devices" -e "TASK18_W8_WORLD=$world" -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
         -e HCCL_IF_BASE_PORT=62100 -e HCCL_CONNECT_TIMEOUT=120 -e HCCL_EXEC_TIMEOUT=120 \
         -e HCCL_BUFFSIZE=512 -e HCCL_DETERMINISTIC=true -e VLLM_BATCH_INVARIANT=0 \
         -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e PYTHONDONTWRITEBYTECODE=1 \
@@ -76,8 +86,8 @@ until (
             export ASCEND_CUSTOM_OPP_PATH="$vendor${ASCEND_CUSTOM_OPP_PATH:+:$ASCEND_CUSTOM_OPP_PATH}"
             torch_npu_lib=$(python3 -c "from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec(\"torch_npu\").origin).parent / \"lib\")")
             export LD_LIBRARY_PATH="$vendor/op_api/lib:$torch_npu_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-            python3 -B -c "import torch, torch_npu; assert torch.npu.device_count() == 4"
-            exec python3 -B -m torch.distributed.run --nproc-per-node=4 --master-addr=127.0.0.1 \
+            python3 -B -c "import os, torch, torch_npu; assert torch.npu.device_count() == int(os.environ[\"TASK18_W8_WORLD\"])"
+            exec python3 -B -m torch.distributed.run --nproc-per-node="$TASK18_W8_WORLD" --master-addr=127.0.0.1 \
                 --master-port=29539 /test/probe_deepinfer_w8_route.py
         ' >probe.jsonl 2>probe.log
 ); do

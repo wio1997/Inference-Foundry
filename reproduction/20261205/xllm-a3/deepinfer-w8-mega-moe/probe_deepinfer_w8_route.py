@@ -112,9 +112,14 @@ def compare(reference, native, rank, world, device, rows):
 @torch.inference_mode()
 def main():
     from deepinfer.ascend_910c.extensions.bootstrap import load_runtime
+    from deepinfer.ascend_910c.extensions.custom_ops import load_custom_ops
 
     load_runtime()
+    rank = int(os.environ["LOCAL_RANK"])
+    torch.npu.set_device(rank)
     import vllm_ascend.ops  # noqa: F401
+    load_custom_ops()
+    assert hasattr(torch.ops._C_ascend, "npu_dequant_swiglu_quant")
     from cann_ops_transformer.ops.mc2.mega_moe.mega_moe import get_symm_buffer_for_mega_moe, mega_moe
     from deepinfer.ascend_910c.ops.moe_community import CommunityMoE
     from vllm_ascend.quantization.methods.w8a8.w8a8_dynamic import (
@@ -122,17 +127,22 @@ def main():
     )
     from vllm_ascend.quantization.quant_type import QuantType
 
-    rank = int(os.environ["LOCAL_RANK"])
-    torch.npu.set_device(rank)
     torch.set_num_threads(1)
     device = torch.device("npu", rank)
     dist.init_process_group("hccl", timeout=timedelta(seconds=120))
     world = dist.get_world_size()
-    assert world == 4
+    assert world in (4, 16) and world == int(os.environ["TASK18_W8_WORLD"])
     ranks = list(range(world))
     mc2 = dist.new_group(ranks)
     fused_ep = dist.new_group(ranks)
     local = [dist.new_group([member]) for member in ranks][rank]
+    cp_size = world // 4
+    if cp_size == 1:
+        dp, cp = dist.group.WORLD, local
+    else:
+        cp = [dist.new_group(ranks[offset:offset + cp_size])
+              for offset in range(0, world, cp_size)][rank // cp_size]
+        dp = [dist.new_group(ranks[offset::cp_size]) for offset in range(cp_size)][rank % cp_size]
     for group in (dist.group.WORLD, mc2, fused_ep):
         ready = torch.ones(1, dtype=torch.int32, device=device)
         dist.all_reduce(ready, group=group)
@@ -142,7 +152,7 @@ def main():
         rank, device, AscendW8A8DynamicFusedMoEMethod.prepare_stacked_weights, QuantType.W8A8,
     )
     stock = CommunityMoE(ep_group=dist.group.WORLD, mc2_group=mc2, local_group=local,
-                         dp_group=dist.group.WORLD, cp_group=local, prefill_capacity=20, decode_capacity=20,
+                         dp_group=dp, cp_group=cp, prefill_capacity=20, decode_capacity=20,
                          w13_weight=w13, w2_weight=w2, num_experts=world * LOCAL_EXPERTS,
                          num_logical_experts=world * LOCAL_EXPERTS, top_k=TOP_K, swiglu_limit=10.0,
                          w13_scale=w13_scale, w13_scale_bf16=w13_scale_bf16, w2_scale=w2_scale, quant_type="w8a8")
@@ -167,7 +177,9 @@ def main():
 
     try:
         for rows in (5, 20):
-            print(json.dumps(compare(reference, native, rank, world, device, rows)), flush=True)
+            result = compare(reference, native, rank, world, device, rows)
+            result.update(ep=world, dp=4, cp=cp_size)
+            print(json.dumps(result), flush=True)
         dist.barrier()
     finally:
         context.destroy()
