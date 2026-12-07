@@ -63,7 +63,27 @@ def run(args):
                                  native_candidate_blocks=None)
         return tuple(method(backend, layer, q, weights, dsa, widths, shared) for layer in (0, 2, 3))
 
+    def interleave_prefill():
+        width = 8192
+        # A later cold wave runs eager native QLI and rewrites KV before it
+        # reuses the captured verify graph.
+        prefill = SimpleNamespace(
+            seq_lens=torch.tensor([32768], dtype=torch.int32, device=dev),
+            actual_seq_lengths_query=torch.tensor([0, width], dtype=torch.int32, device=dev),
+        )
+        cache = SimpleNamespace(compress_ratio=ratio, index_cache=keys, index_scale=scales,
+                                index_block_table=table[:1], native_indexer_metadata=None,
+                                native_candidate_blocks=None)
+        keys[:pages_per_table].copy_(keys[pages_per_table:2*pages_per_table])
+        scales[:pages_per_table].copy_(scales[pages_per_table:2*pages_per_table])
+        prefill_query = torch.randn((width, HEADS, DIM), dtype=torch.bfloat16, device=dev)
+        prefill_weights = torch.rand((width, HEADS), dtype=torch.bfloat16, device=dev)
+        for layer in (0, 2, 3):
+            method(backend, layer, prefill_query, prefill_weights, prefill, [width], cache)
+        torch.npu.synchronize()
+
     print(json.dumps({"stage": "inputs", "ratio": ratio, "capacity": capacity, "initial": args.initial,
+                      "prefill_interleave": args.prefill_interleave,
                       "source_sha256": hashlib.sha256(args.source.read_bytes()).hexdigest()}), flush=True)
     update(coverage[0][1], 0)
     stream = torch.npu.Stream()
@@ -76,6 +96,10 @@ def run(args):
         captured = model()
     torch.npu.synchronize()
     for shift, (name, lengths) in enumerate(coverage):
+        if args.prefill_interleave and shift:
+            print(json.dumps({"stage": "interleaved_prefill_begin", "before_phase": name}), flush=True)
+            interleave_prefill()
+            print(json.dumps({"stage": "interleaved_prefill_complete", "before_phase": name}), flush=True)
         update(lengths, shift)
         print(json.dumps({"stage": "replay_begin", "phase": name, "lengths": lengths, "table_roll": shift}), flush=True)
         graph.replay()
@@ -103,6 +127,7 @@ if __name__ == "__main__":
     cli.add_argument("binding", type=Path)
     cli.add_argument("--ratio", type=int, choices=(1, 2), required=True)
     cli.add_argument("--initial", choices=("full", "half"), default="full")
+    cli.add_argument("--prefill-interleave", action="store_true")
     args = cli.parse_args()
     torch.set_num_threads(1)
     with torch.inference_mode():

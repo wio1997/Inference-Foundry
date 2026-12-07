@@ -1120,3 +1120,9 @@ DeepInfer packed Prefill 现有五段分别复制查询并做归一化合并。�
 DeepInfer C1 前缀与滑窗合并候选已在可用逻辑设备运行到 SparseFlashMla tiling 并收到 EZ1008，继续使用现有 packed 路径。[设备回执索引](deepinfer-packed-service/one-query-prefill/one-query-prefill-preflight.json)
 
 新 xLLM 组合已确认 16 个 rank 均使用 auto 索引，目标图重放通过。短请求返回 16 token，共 9 轮四提案。冷 32K 预热开始，现场首次观测一个 DP 组的四个 rank 均调用共享 KV 的 C2/8192-query/4096-key 形状。正式审计已接续，未发布性能结论。[实机入口与形状见证](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-live-witness.json)
+
+### DeepInfer 页输出融合与 xLLM 图复用对照补充
+
+DeepInfer 原 packed Prefill 继续调用已验证的五页 MLA。新的可选归并把页输出掩码、BF16 转换、加权和写回合并到一个 kernel，并沿用原 FP32 归一化。完整 64 行块省去两个各约 40 MiB 的 FP32 中间张量。CPU 索引夹具验证了被屏蔽的 NaN 页与空行结果，实际设备耗时和数值仍待对照。[开发与预检](deepinfer-packed-service/fused-page-merge/packed-fused-page-merge-preflight.json)
+
+xLLM 原生 QLI 初次单卡回放未复现整模故障。扩展对照在同一图重放前插入 8192-token eager Prefill，并改写共享的 INT8 KV 行及其尺度，再复验 C1/C2 的页表更新与空槽。原单卡对照保留，扩展用例已排入设备租约。auto 索引及共享 KV 配方继续原计分队列，两者按各自的运行版本独立留证。[扩展设备入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/probe_native_qli_graph_replay.py)
