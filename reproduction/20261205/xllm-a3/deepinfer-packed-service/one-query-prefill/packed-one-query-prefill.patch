@@ -1,0 +1,83 @@
+--- a/attention_prefill_packed.py
++++ b/attention_prefill_packed.py
+@@ -9,6 +9,7 @@
+ _CHUNK_ROWS = 64
+ _MIN_Q = 512
+ _AUDIT = os.environ.get("DEEPINFER_TASK18_PACKED_PREFILL_AUDIT") == "1"
++_ONE_QUERY = os.environ.get("DEEPINFER_TASK18_PACKED_ONE_QUERY") == "1"
+ _AUDIT_COUNT = 0
+ 
+ 
+@@ -75,6 +76,62 @@
+     return result, lse
+ 
+ 
++def packed_one_query_attention(query, key, indices, scale, sink, lengths, *, ops=None):
++    """Use one native request, with multiple KV pages, for each selected row."""
++    ops = torch.ops._C_ascend if ops is None else ops
++    rows, heads, dim = query.shape
++    width = indices.size(-1)
++    pages_per_row = width // _PAGE
++    result = torch.empty_like(query)
++    lse = torch.empty((rows, heads), dtype=torch.float32, device=query.device)
++    no_sink = torch.full((heads,), -1e30, dtype=torch.float32, device=query.device)
++    slots = torch.arange(width, dtype=torch.int32, device=query.device)
++    # A ratio-1 compressed band covers the packed prefix; SWA covers the last page.
++    options = dict(cmp_ratio=1, ori_mask_mode=4, cmp_mask_mode=3,
++                   ori_win_left=_PAGE - 1, ori_win_right=0,
++                   layout_q="TND", layout_kv="PA_BBND", topk_value_mode=1)
++
++    for start in range(0, rows, _CHUNK_ROWS):
++        end = min(start + _CHUNK_ROWS, rows)
++        active = end - start
++        selected = indices[start:end]
++        valid = (selected >= 0) & (selected < key.size(0))
++        if lengths is not None:
++            valid &= slots < lengths[start:end, None]
++        counts = valid.cumsum(dim=-1, dtype=torch.int32)
++        used = counts[:, -1:]
++        positions = torch.where(valid, counts - 1, used + slots - counts)
++        packed = torch.zeros_like(selected).scatter_(-1, positions.long(), selected.masked_fill(~valid, 0))
++        pages = key.index_select(0, packed.reshape(-1).long()).view(-1, _PAGE, 1, dim)
++        index = torch.arange(active + 1, dtype=torch.int32, device=query.device)
++        table = torch.arange(active * pages_per_row, dtype=torch.int32, device=query.device)
++        table = table.view(active, pages_per_row)
++        native_lengths = used.reshape(-1).clamp_min(1)
++        compressed_lengths = (used - _PAGE).clamp_min(0)
++        compressed_slots = slots[:width - _PAGE]
++        compressed_indices = torch.where(compressed_slots < compressed_lengths, compressed_slots, -1).unsqueeze(1)
++        meta = ops.npu_sparse_flash_mla_metadata(
++            heads, 1, dim, cu_seqlens_q=index, seqused_ori_kv=native_lengths, batch_size=active,
++            seqused_cmp_kv=native_lengths, max_seqlen_q=1, max_seqlen_ori_kv=width,
++            max_seqlen_cmp_kv=width, cmp_topk=width - _PAGE, has_ori_kv=True, has_cmp_kv=True, **options,
++        )
++        output, normalization = ops.npu_sparse_flash_mla(
++            query[start:end], ori_kv=pages, ori_block_table=table, cu_seqlens_q=index, seqused_ori_kv=native_lengths,
++            cmp_kv=pages, cmp_block_table=table, seqused_cmp_kv=native_lengths, cmp_sparse_indices=compressed_indices,
++            cmp_topk_length=compressed_lengths,
++            sinks=no_sink, metadata=meta, softmax_scale=scale, return_softmax_lse=True, **options,
++        )
++        one_lse = normalization.reshape(active, heads).float()
++        empty = used == 0
++        if sink is not None:
++            safe_lse = one_lse.masked_fill(empty, 0)
++            mass = torch.exp(safe_lse - torch.logaddexp(safe_lse, sink))
++            output = output.float() * mass.unsqueeze(-1)
++        result[start:end].copy_(output.masked_fill(empty.unsqueeze(-1), 0))
++        lse[start:end].copy_(one_lse.masked_fill(empty, float("inf")))
++    return result, lse
++
++
+ def prefill_packed_if_supported(query, key, indices, scale, sink, lengths):
+     """Keep the existing sparse entry for unsupported shapes."""
+     if (
+@@ -90,7 +147,8 @@
+         return None
+     if lengths is not None:
+         lengths = lengths.reshape(-1)
+-    result = packed_dense_attention(query, key, indices, scale, sink, lengths)
++    apply = packed_one_query_attention if _ONE_QUERY else packed_dense_attention
++    result = apply(query, key, indices, scale, sink, lengths)
+     _record_packed_use(query.shape[0], query.shape[0])
+     return result
+ 
