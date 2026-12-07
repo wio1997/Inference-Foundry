@@ -1142,3 +1142,11 @@ xLLM 共享 KV 的 cold 32K 预热期间，全部输入计数达到 524299 后�
 原 INT8 第二次预热的 16 个 rank 均命中 `0x43030202`，即 INT8 查询和键、INT32 输出、TND 查询、PA_BBND 键的分页变体。SGLang 的异构参考实现也执行过这一变体，两个设备对象摘要不同。新桥接通过四个 C 接口签名核对，并在固定 CANN 9.3.0 镜像中通过编译和嵌入式 Python 3.12 符号加载。保留原 MLA 路径。设备回放和故障原因待核对。[变体证据](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/failed-qli-variant-and-reference.json) [参考桥接 CPU 回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/qli-reference-provider-cpu.json)
 
 原固定物理卡的 eager 插入探针等卡超时。同机选到一张通过双锁和空闲快照的物理卡后，两个 QLI 实现进入同容器配对入口。TorchNPU 在分配设备张量前报告 HAL 枚举失败，未执行图回放。设备端差分仍待可验证的设备入口。[同卡配对预检](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/qli-provider-pair-device-preflight.json)
+
+### 共享 KV 冷 32K 第二次预热与目标验证计时
+
+第二次预热通过冻结输入、16 条满长、零前缀命中、零新增编译审计。SQLite 窗口 1496.01 秒，正式冷 32K 已开始。该回执的 10.9518 token/s 属于预热。[第二轮预热审计](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-second-warmup32-verified.json)
+
+此前的 `speculative_num_drafts_total` 分母按源码是各次验证中参与的请求数之和。320.54 ms 是目标计时计数按该请求行分摊的值，实际图回放次数未知。第二次预热有 24.02 秒无新增输入的四次 rank 0 快照，目标计时增加 20.70 秒，草稿增加 2.007 秒，验证请求增加 10 行。通用 model 计时始终为零，源码在 `NO_SYNC` 时提前返回。已核对与当前构建对应的源码及调度与 KV 缓存变更，尚待真实设备时间线分辨 QLI、MLA、MoE 和通信。[原始计数与源码口径](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-rank0-model-counter-boundary.json)
+
+独立 profile 入口复用已测共享 KV 运行包、四提案和冷 32K 固定输入。实际发出 16 个诊断请求，全部开始流式返回且运行计数证明全量 Prefill 和零前缀时开启 Ascend 采集。CPU 预检验证了入口摘要和请求边界，设备诊断排在正在运行的四档计分之后，未采到设备 trace。该入口没有 AISBench 计分步骤。[诊断入口预检](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-short-ascend-decode-profile-preflight.json)
