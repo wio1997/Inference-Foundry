@@ -1102,3 +1102,5 @@ xLLM 同机候选在 16 rank 的实际 KV 容量均达到 1501440 token，首次
 DeepInfer packed Prefill 现有五段分别复制查询并做归一化合并。尝试用单个 native 请求直接覆盖 640 个有效键时，固定 provider 分别拒绝超过 127 的窗口参数与 dense 无掩码模式。新候选保留原 128-token 滑窗，将前段通过 ratio-1 压缩显式索引送入同一次 MLA。保留原索引顺序、重复项、可见性和空行语义。四个 CPU 几何夹具通过，真实设备与端到端待测。[实机限制与候选入口](deepinfer-packed-service/one-query-prefill/one-query-prefill-preflight.json)
 
 同机修复版已在 910C 返回 16-token 短请求。16 个 rank 均发生目标 ACLGraph 重放及原生 INT8 QLI 调用，实际覆盖 C1 与 C2。服务端记录 9 轮、每轮 4 个提案。KV 容量 1501440 token/rank。冷 32K 已进入预热，当前短用例未覆盖新增分页桶，整模吞吐待收。[实机生成和 QLI 回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-witness/bridge-without-glog/repaired-bridge-live-smoke.json)
+
+候选冷 32K C16 正常进入分页验证。实跑 16 个 rank 均观察到每槽五行、四请求槽的 C1/34816 和 C2/17408 两种分页桶。当前仍在预热，待完整的客户端稳态和正式回执。[实际分页调用](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-witness/bridge-without-glog/repaired-bridge-warmup-paged.json)
