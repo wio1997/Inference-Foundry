@@ -1150,3 +1150,9 @@ xLLM 共享 KV 的 cold 32K 预热期间，全部输入计数达到 524299 后�
 此前的 `speculative_num_drafts_total` 分母按源码是各次验证中参与的请求数之和。320.54 ms 是目标计时计数按该请求行分摊的值，实际图回放次数未知。第二次预热有 24.02 秒无新增输入的四次 rank 0 快照，目标计时增加 20.70 秒，草稿增加 2.007 秒，验证请求增加 10 行。通用 model 计时始终为零，源码在 `NO_SYNC` 时提前返回。已核对与当前构建对应的源码及调度与 KV 缓存变更，尚待真实设备时间线分辨 QLI、MLA、MoE 和通信。[原始计数与源码口径](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-rank0-model-counter-boundary.json)
 
 独立 profile 入口复用已测共享 KV 运行包、四提案和冷 32K 固定输入。实际发出 16 个诊断请求，全部开始流式返回且运行计数证明全量 Prefill 和零前缀时开启 Ascend 采集。CPU 预检验证了入口摘要和请求边界，设备诊断排在正在运行的四档计分之后，未采到设备 trace。该入口没有 AISBench 计分步骤。[诊断入口预检](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-short-ascend-decode-profile-preflight.json)
+
+### C1 虚拟页差异的 QLI token 归并对照
+
+大档服务诊断的首处差异发生在原始候选域内。按当前真机 QLI 的构建配方重建，设备对象和元数据与实测原包逐字节一致。同一设备源码的候选块归并已用纯 V 管线整数回写规避跨流水线依赖，token 归并仍用通用回写。新候选仅在 mode 2 的 token 归并沿用现有位精确整数回写。固定 CANN 9.2.0 编译已通过，元数据仅变化对象摘要。原节点未通过 TorchNPU 枚举，独立备用节点的同卡两臂和 DeepInfer 页归并各在标准双锁下排队。[构建及设备预检](virtual-service/qli-token-merge/qli-token-merge-build-and-device-preflight.json)
+
+原 910C 设备路径不返回 QLI 分数。对已定位的不同 token，新增小范围诊断采用源代码的 FP16 中间量和宽精度累加，报告候选切分附近的参考分数以及半精度次正规数条件。CPU 夹具覆盖确切平分、分数差异和负点积。原逐值保护仍有效，端到端影响待真实 trace。[分数诊断补丁](virtual-service/qli-token-merge/qli-virtual-score-margin.patch)

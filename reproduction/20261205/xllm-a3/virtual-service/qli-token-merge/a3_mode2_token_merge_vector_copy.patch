@@ -1,0 +1,16 @@
+--- quant_lightning_indexer_v2_service_vector_arch22.h
++++ quant_lightning_indexer_v2_service_vector_arch22.h
+@@ -885,6 +885,11 @@
+             QLIV2ServiceVec::SortAll(sortBuff, tmpSortBuf, cuS2LenVecAlign);
+             PipeBarrier<PIPE_V>();
+-            QLIV2ServiceVec::MergeSort(globalTopkUb_[innerS1Idx * BASE_TOPK_VALUE_IDX_SIZE], BASE_TOPK, sortBuff,
+-                                       cuS2LenVecAlign, tmpSortBuf);
++            auto tokenTopk = globalTopkUb_[innerS1Idx * BASE_TOPK_VALUE_IDX_SIZE];
++            if (constInfo_.candidateMode == CANDIDATE_MODE_CONSUMER) {
++                // Keep the score/index copy on the vector pipe before the next tile reads it.
++                QLIV2ServiceVec::MergeSortVecCopy(tokenTopk, BASE_TOPK, sortBuff, cuS2LenVecAlign, tmpSortBuf);
++            } else {
++                QLIV2ServiceVec::MergeSort(tokenTopk, BASE_TOPK, sortBuff, cuS2LenVecAlign, tmpSortBuf);
++            }
+             PipeBarrier<PIPE_V>();
+             bool isS2End = cuBaseS2Idx + s2BaseSize_ >= cuRealAcSeq;

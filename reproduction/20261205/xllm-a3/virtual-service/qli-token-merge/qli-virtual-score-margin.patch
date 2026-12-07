@@ -1,0 +1,30 @@
+--- a/qli_local_preparation.py
++++ b/qli_local_preparation.py
+@@ -40,4 +40,5 @@
+         virtual_pages.record_check(
+             partition, equal, positions, candidates, block_table, finalized, reference,
++            score_inputs=(q, scale, local_weights, key, key_scale) if not equal else None,
+         )
+         if not equal:
+--- a/qli_virtual_pages.py
++++ b/qli_virtual_pages.py
+@@ -127,5 +127,5 @@
+         self.cached = None
+ 
+-    def record_check(self, partition, equal, positions, candidates, table, finalized, reference):
++    def record_check(self, partition, equal, positions, candidates, table, finalized, reference, score_inputs=None):
+         plan = partition.plan
+         if not _RECEIPTS or (equal and (plan.global_end != 262144 or plan.rank != 0)):
+@@ -157,4 +157,12 @@
+                         finalized[row].cpu().tolist(), reference[row].cpu().tolist(),
+                     )
++                    if score_inputs is not None and plan.ratio == 1:
++                        from qli_score_margin import audit_changed_row
++                        q, q_scale, weights, key, key_scale = score_inputs
++                        audit["reference_score_margin"] = audit_changed_row(
++                            q[row], q_scale[row], weights[row], key, key_scale, table,
++                            reference[row].cpu().tolist(), finalized[row].cpu().tolist(),
++                            candidates[global_row, 0].cpu().tolist(), position_end,
++                        )
+                     event["mismatch_rows"].append({
+                         "partition_row": row, "position_end": position_end,
