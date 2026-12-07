@@ -1212,3 +1212,7 @@ DeepInfer 候选用同宿主同候选缓存重跑后，两臂均通过预热与�
 xLLM 共享 KV 冷 64K 首轮预热通过冻结 16 个输入、C16、全长、零前缀命中和零编译检查，SQLite 2721.13 秒。正式阶段已经开始，独立审计在原引擎身份和进程下等回执。SGLang 冷 256K 原组的重启门禁也通过了实际 QLI worker 证据校验，进入原组正式阶段。[xLLM 预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-warmup64-qualified.json)
 
 SGLang 两臂的原组正式完成冷 256K/C16，32 条均为 1024 输出，输入与稳态资格通过。独立 SQLite 305.1655 秒、107.3778 token/s，客户端平均/P99 TTFT 55.266/117.435 秒、TPOT 89.5/179.5 ms/token。正式前核对本次 16 个 QLI worker，正式 12 次设备归属抽查无外部进程。选择性回退候选已启动，实际三项开关和源码指纹核验通过，正式成绩待收。[原组正式及候选身份](virtual-service/qli-token-merge/score-probe/original-formal256-qualified.json)
+
+### xLLM 验证 Decode 的第二节点隔离采集
+
+同一个冷 32K 引擎和运行包已在另一台 910C 校验。核对模型控制文件、142 分片、16 条冷 32K 输入、引擎和原生模块摘要，仍采用四提案及 DP4/EP16。固定 Quay 摘要的 ARM64/CANN 9.3.0 镜像已开始下载，采集控制器等待镜像与整机租约。线上四档计分继续独立执行。诊断请求保留每条 1024 token，原生 Ascend 采集在确认 16 个同批请求进入流式输出后打开；完成后分别导出 rank 0 和 rank 8，按各自的设备时钟统计活动并集，等待真实时间线。[便携采集预检](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/xllm-decode-profile-peer/xllm-decode-profile-peer-preflight.json)
