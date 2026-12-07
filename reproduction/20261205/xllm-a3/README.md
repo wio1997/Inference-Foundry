@@ -1210,3 +1210,5 @@ SGLang 首轮原组通过预热后，正式入口发现 52 份 worker 校验文�
 DeepInfer 候选用同宿主同候选缓存重跑后，两臂均通过预热与正式的冻结输入、C16、每请求 1024 输出、零编译和设备归属审计。独立客户端吞吐 175.3398→164.5279 token/s（−6.17%），平均 TTFT 23.001→20.498 s、平均 TPOT 65.7→72.5 ms。混跑区间 139.36→148.45 s，首 token 后均值 67.18→74.14 s；纯活跃 Decode 的驱动 rank 设备前向均值 58.09→56.86 ms。混跑前向记录均值 311.10→350.36 ms，尚不能把整轮差异归于单个算子。当前保留原 packed 归并。[同机正式与区间审计](deepinfer-packed-service/fused-page-merge/head-tiles-same-host-32k-qualified-comparison.json)
 
 xLLM 共享 KV 冷 64K 首轮预热通过冻结 16 个输入、C16、全长、零前缀命中和零编译检查，SQLite 2721.13 秒。正式阶段已经开始，独立审计在原引擎身份和进程下等回执。SGLang 冷 256K 原组的重启门禁也通过了实际 QLI worker 证据校验，进入原组正式阶段。[xLLM 预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-warmup64-qualified.json)
+
+SGLang 两臂的原组正式完成冷 256K/C16，32 条均为 1024 输出，输入与稳态资格通过。独立 SQLite 305.1655 秒、107.3778 token/s，客户端平均/P99 TTFT 55.266/117.435 秒、TPOT 89.5/179.5 ms/token。正式前核对本次 16 个 QLI worker，正式 12 次设备归属抽查无外部进程。选择性回退候选已启动，实际三项开关和源码指纹核验通过，正式成绩待收。[原组正式及候选身份](virtual-service/qli-token-merge/score-probe/original-formal256-qualified.json)
