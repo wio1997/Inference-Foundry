@@ -299,12 +299,21 @@ def main() -> None:
                     boundary_offset = boundaries.stat().st_size if boundaries.exists() else 0
                     boundary('before_CLI', phase, length)
                     try:
-                        phase_deadline = min(deadline, time.monotonic() + args.phase_seconds + 40)
-                        run_phase(cmd, out / f'{tag}_cli.log', phase_deadline, container_id, tag)
+                        phase_deadline = time.monotonic() + args.phase_seconds + 40
+                        run_deadline = min(deadline, phase_deadline)
+                        run_phase(cmd, out / f'{tag}_cli.log', run_deadline, container_id, tag)
                     except subprocess.CalledProcessError as error:
                         (out / f'{tag}_failure.json').write_text(json.dumps({
                             'phase': phase, 'input_tokens': length, 'exit_code': error.returncode,
                             'phase_limit_seconds': args.phase_seconds,
+                        }, indent=2) + '\n')
+                        raise
+                    except TimeoutError:
+                        (out / f'{tag}_failure.json').write_text(json.dumps({
+                            'phase': phase, 'input_tokens': length,
+                            'deadline': 'campaign' if deadline <= phase_deadline else 'host_phase',
+                            'phase_limit_seconds': args.phase_seconds,
+                            'campaign_limit_seconds': args.campaign_seconds,
                         }, indent=2) + '\n')
                         raise
                     finally:

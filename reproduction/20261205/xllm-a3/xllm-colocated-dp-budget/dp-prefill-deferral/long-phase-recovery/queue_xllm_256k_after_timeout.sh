@@ -44,16 +44,37 @@ if [[ -s "$previous/aisbench/formal_262144_validated.json" ]]; then
     exit 0
 fi
 failure="$previous/aisbench/formal_262144_failure.json"
-if [[ ! -s "$failure" ]]; then
-    printf '%s\n' 'No matching formal 256K timeout; inspect the retained terminal status.' >trigger.txt
-    exit 0
-fi
-python3 - "$failure" <<'PY'
+if [[ -s "$failure" ]]; then
+    python3 - "$failure" <<'PY'
 import json,sys
 from pathlib import Path
 result=json.loads(Path(sys.argv[1]).read_bytes())
-assert result == {"phase":"formal","input_tokens":262144,"exit_code":124,"phase_limit_seconds":10800}
+assert (result['phase'], result['input_tokens'], result['phase_limit_seconds']) == ('formal', 262144, 10800)
+assert result.get('exit_code') == 124 or result.get('deadline') == 'campaign'
 PY
+elif [[ -s original-campaign.path ]]; then
+    campaign=$(realpath -- "$(cat original-campaign.path)")
+    [[ "$campaign" == "$root"/log/xllm-formal-long-phase-recovery.* ]]
+    test "$(cat "$campaign/recovery.exit")" = 1
+    grep -Fxq 'TimeoutError: Benchmark phase formal_262144 exceeded its deadline' "$campaign/recovery.log"
+    python3 - "$campaign/final-recovery-plan.json" "$previous/aisbench/phase_boundaries.jsonl" <<'PY'
+import json, sys
+from pathlib import Path
+
+plan = json.loads(Path(sys.argv[1]).read_bytes())
+assert (plan['phase_limit_seconds'], plan['campaign_limit_seconds']) == (10800, 43200)
+boundaries = [json.loads(row) for row in Path(sys.argv[2]).read_text().splitlines()]
+started, stopped = (event for event in boundaries if event['phase'] == 'formal'
+                    and event['input_tokens'] == 262144)
+assert (started['stage'], stopped['stage']) == ('before_CLI', 'after_CLI')
+elapsed = stopped['wall_epoch_seconds'] - started['wall_epoch_seconds']
+assert 0 < elapsed < plan['phase_limit_seconds']
+print(f'Campaign deadline interrupted formal 256K after {elapsed:.3f} seconds.')
+PY
+else
+    printf '%s\n' 'No matching formal 256K timeout; inspect the retained terminal status.' >trigger.txt
+    exit 0
+fi
 if grep -qE 'OutOfMemoryError|Segmentation fault|^F[0-9]{4} .*Check failed' "$previous"/rank-*.log; then
     printf '%s\n' 'Engine error requires diagnosis before retry.' >trigger.txt
     exit 76
