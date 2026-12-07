@@ -1,0 +1,50 @@
+--- a/csa2_attention.py
++++ b/csa2_attention.py
+@@ -61,6 +61,9 @@
+ _SELECTED_INDEXER_QUERY_TILE = 4
+ _ENABLE_SELECTED_INDEXER = os.environ.get("XLLM_V41_SELECTED_INDEXER") == "1"
+ _ENABLE_PAGED_DECODE = os.environ.get("XLLM_V41_CSA2_PAGED_DECODE") == "1"
++_ENABLE_PAGED_VERIFY_BUCKETS = os.environ.get("XLLM_V41_CSA2_PAGED_VERIFY_BUCKETS") == "1"
++_PAGED_VERIFY_BUCKETS = ((1, 34816), (1, 67584), (2, 17408), (2, 33792), (2, 66560))
++_PAGED_VERIFY_BUCKETS_LOGGED = set()
+ _ENABLE_PAGED_GRAPH_INDEXER = os.environ.get("XLLM_V41_CSA2_PAGED_GRAPH_INDEXER") == "1"
+ _ENABLE_LOCAL_SWA_PREFILL = os.environ.get("XLLM_V41_CSA2_LOCAL_SWA_PREFILL") == "1"
+ _ENABLE_TRITON_SELECTED_PREFILL = os.environ.get("XLLM_V41_TRITON_SELECTED_PREFILL") == "1"
+@@ -1039,15 +1042,24 @@
+         capacity = 0
+         if q_lens and ratio > 0 and topk is not None and shared.key_cache is not None:
+             capacity = self._committed_capacity(dsa, ratio, ctx_lens)
++        paged_verify_bucket = (
++            _ENABLE_PAGED_VERIFY_BUCKETS
++            and (ratio, capacity) in _PAGED_VERIFY_BUCKETS
++            and len(q_lens) == 4
++            and all(rows == 5 for rows in q_lens)
++        )
+         paged_decode = (
+             _ENABLE_PAGED_DECODE
+             and dsa.is_acl_graph
+-            and capacity >= 131072
++            and (capacity >= 131072 or paged_verify_bucket)
+             and shared.key_cache is not None
+             and shared.key_block_table is not None
+             and shared.key_block_table.numel() > 0
+             and all(0 < rows <= 8 for rows in q_lens)
+         )
++        if paged_decode and paged_verify_bucket and (ratio, capacity) not in _PAGED_VERIFY_BUCKETS_LOGGED:
++            _PAGED_VERIFY_BUCKETS_LOGGED.add((ratio, capacity))
++            logger.info("TASK18_PAGED_VERIFY_BUCKET ratio=%d capacity=%d slots=4 query_width=5", ratio, capacity)
+         compressed_rows = torch.arange(capacity, device=q.device) if capacity > 0 and not paged_decode else None
+ 
+         out = torch.empty_like(q)
+--- a/run-xllm-grouped-recovery.sh
++++ b/run-xllm-grouped-recovery.sh
+@@ -188,6 +188,9 @@
+         -e "XLLM_V41_NATIVE_ATTENTION_BINDING=$grouped_runtime/native-build/task18_xllm_v41_attention.so"
+         -e XLLM_V41_NATIVE_QLI_WITNESS=1
+       )
++      if [[ "${TASK18_XLLM_PAGED_VERIFY_BUCKETS:-0}" == 1 ]]; then
++        python_overlays+=(-e XLLM_V41_CSA2_PAGED_VERIFY_BUCKETS=1)
++      fi
+       ;;
+     *) exit 64 ;;
+   esac

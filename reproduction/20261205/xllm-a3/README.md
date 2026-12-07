@@ -1084,3 +1084,11 @@ xLLM 已核对当前实跑 DSA 图的容量来自全局 KV 长度和 2048-token 
 CANN 9.3 xLLM 当前引擎完成冷 128K、1024 输出、C16。16 条预热和 32 条正式均匹配冻结数据，前缀命中为零，未检测到编译活动，337 个正式归属样本均为 16 个任务进程。独立 SQLite 复算 3.0634 token/s，平均/P99 TTFT 为 1040.65/2538.24 秒，平均/P99 TPOT 为 4163.0/8732.8 ms/token。按相同边界排序后的服务端与客户端结束时刻最大差约 6.45 ms。真实投机接受率 61.66%，客户端同时等待首 token 和流式输出的区间约 9059.84 秒，后者是客户端活动划分。256K 预热已启动。[正式证据与原始摘要](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-128k-formal-qualified.json)
 
 SGLang split 22 的 32/64/128/256K 固定答案检索各为 16/16 正确，四档共八个短正控均正确，模型和 16 个实际映射 provider 的进程已核对。split 5 在相同环境单独启动，成对准确性仍待完整对照。[split 22 检索回执](sglang-decode-replica-reuse/sglang-split22-retrieval-quality-first-arm.json)
+
+### SGLang 固定检索对照与 xLLM 两条设备注意力路径
+
+SGLang split 22/5 在同一模型、镜像、C16 和匹配的启动参数下完成 32/64/128/256K 固定答案检索。每档两臂各 16/16 条正确、短正控各 2/2，64 对响应摘要均一致，计分用 1024-token 自由生成的完整文本波动仍是独立结果。当前证据覆盖这一固定检索集。[双臂实机回执](sglang-decode-replica-reuse/sglang-fuseep-retrieval-4tier-audited.json)
+
+xLLM 逐值对照在 910C 物理/逻辑 0 完成。C1/34816 的四槽中位图回放约 6.04→3.74 ms，C1/67584 为 13.19→3.72 ms。C2/17408、33792、66560 分别约 3.85→3.74、5.86→3.77、12.69→3.73 ms。十组包括一条活跃与四条活跃，换页重放最大 BF16 绝对差 0.000244141。按这五个容量桶启用可选入口，限定图内四请求槽与每槽五行，保持原大容量路径。18 组门限夹具、现有 engine 和 provider 组包校验通过。已排队在同机原分组 INT8 四档后对照 32/64/128K，整模收益待测。[单卡实测](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/paged-verify-buckets/xllm-v41-csa2-verify-bucket-grid-audited.json) [候选组包](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/paged-verify-buckets/paged-verify-rollout-preflight.json)
+
+独立的原生 Sparse MLA 长 Prefill 候选在零 query 的标记检查中出现异常，对原页表和原形状把 SWA 与压缩缓存一并清零后，C1 [3,5] 仍有 32 个非零元素，C2 [1,1] 和 [3,5] 分别有 16、176 个。在同一设备恢复缓存后每组标记完全复现。零缓存条件下无可贡献的 value，记录当前 operator 的反例并保持关闭。具体设备环节待定位。[零缓存诊断原件](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/native-prefill-mla/native-prefill-mla-zero-support-audited.json)
