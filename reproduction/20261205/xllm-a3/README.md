@@ -1232,3 +1232,9 @@ SGLang 两臂的原组正式完成冷 256K/C16，32 条均为 1024 输出，输�
 两臂均关闭 FuseEP 路由工作区，候选启用选择性四行组回退。冷 256K 诊断通过 C16 下 32 条输入、每条 1024 输出和 4224 次保护调用检查。正式对照已启动，待收两臂独立客户端结果。该对照用来检验四行组回退能否与现有 Engram 配方叠加。[严格验证与计分预检](virtual-service/qli-token-merge/score-probe/workspace-off-qli-strict-and-formal-preflight.json) [运行入口](virtual-service/qli-token-merge/score-probe/run_sglang_qli_workspace_off_pair.sh)
 
 xLLM 冷 256K 已预置条件续跑。原任务继续执行，只有正式阶段记录退出码 124 且命中原 10800 秒客户端时限时才触发。续跑等待已排队的同机参考组并沿用相同引擎和冻结负载，延长客户端时限至 28800 秒。[续跑条件](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/xllm-formal256-timeout-followup-preflight.json) [队列入口](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/queue_xllm_256k_after_timeout.sh)
+
+### xLLM 上游昇腾算子包的兼容范围
+
+核对上游 `169c53edda45`。QLI V3 Python 入口在 CPU 接口检查中完整转发原生 schema 的 18 个参数，覆盖产出和消费候选块两种模式。这个提交在算子包里注册了入口，框架源码中尚未找到 QLI V3 调用点。V4.1 选项校验仍禁用四提案，现有 ACL 前置补丁在该提交的三个文件上无法直接应用。[源码与接口回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/xllm-a3-package-composition.json) [CPU 接口检查](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/check_qli_v3_candidate_lengths.py)
+
+在原 `2437a395e284` 上只合入新算子包、必要的构建前置、供应商注册，再叠加已有 ACL 前置和分组索引复用补丁。独立 Git 索引成功生成候选源树 `e43ca786988a`。后续需要用固定 A3/CANN 9.3.0 构建并验证 C1/C2 图重放，当前未测设备算子和端到端性能。[源树合成入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/compose_ascend_package_for_acl.sh)
