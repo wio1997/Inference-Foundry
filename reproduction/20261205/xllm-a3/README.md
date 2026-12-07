@@ -1298,3 +1298,9 @@ DeepInfer 将每条查询展开到五个选中页。备用镜像的 910C 单卡�
 冷 64K 共享 KV 的混跑区间为 5475.68 秒，只有 508 个 SSE 时间戳；仅流式区间为 1077.63 秒，记录 8964 个。最长无任何新帧的间隔为 249.05 秒，开始时有 4 条已流式和 12 条待首 token。冷 32K 掩码原组的正式段独立复算为 9.4346 token/s，32 条满长、零前缀和零编译。该段最长无新帧 162.27 秒，当时 14 条已流式和 2 条待首 token。首轮预热有编译，32K 整对排除。[64K 时间线](xllm-colocated-dp-budget/decode-after-prefill/xllm-cold64-streaming-and-scheduler-qualification.json) [32K 正式段诊断](xllm-colocated-dp-budget/decode-after-prefill/xllm-cold32-compile-affected-pair-diagnostic.json)
 
 4 提案的独占路径默认 Prefill 优先。候选在上一轮是 Prefill 且两种队列均有活跃请求的场合，提供一次独立的 Decode 步，之后沿用原 Prefill 优先级。保留恢复等待器和无可调度 Decode 时的已有路径。CPU 夹具验证了开关、轮转、无资源和恢复；ARM64 重链先复现原计分二进制，再只替换调度策略对象。冷 64K 两臂使用同一个新二进制，仅切换调度开关，待原 256K 结束后开始。独立审计核对原始 SSE 时间、TPS 及选项中的吞吐权衡。[源码补丁](xllm-colocated-dp-budget/decode-after-prefill/prefill-first-decode-opportunity.patch) [CPU 夹具入口](xllm-colocated-dp-budget/decode-after-prefill/run_xllm_decode_after_prefill_cpu_check.py) [同机配对入口](xllm-colocated-dp-budget/decode-after-prefill/run_xllm_decode_after_prefill_pair.sh)
+
+### xLLM 原生 QLI V3 整模设备验证
+
+冷 32K/C16 的四提案诊断采集成功。16 个服务 rank 均提交 C1 的模式 1 和 2、C2 的模式 3，并观测到 5 行和 20 行 ACLGraph 重放。采集期间 16 条请求持续 Decode，新增前缀命中为零。rank 0 和 rank 4 的 CANN DB 分别记录 64 次 `XllmKernelQuantLightningIndexerV3Va` 设备任务和 64 次对应 ACLNN 下发，原广播掩码诊断的两个 DB 均无 V3 任务。[16 rank 见证](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/xllm-qli-v3-cold32-live-capture.json) [设备复算](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/xllm-qli-v3-model-device-task-witness.json)
+
+固定这两张设备的四卡 AllGather，基线和 V3 窗口各配对 215 和 344 次。启动差中位为 20.46 和 8.51 ms，P95 为 44.18 和 20.17 ms。两个窗口的工作量有别，差异用于决定正式复验。冷 32K 的 V2/V3 两臂复用同一执行文件、注意力源码、INT8 数据布局、图与四提案设置，并关闭 profiling。两臂切换原生供应包和 V3 分支，正式回执另从客户端 SQLite 核对。[正式配对入口](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/upstream-ascend-package/run_xllm_qli_formal_pair.sh)

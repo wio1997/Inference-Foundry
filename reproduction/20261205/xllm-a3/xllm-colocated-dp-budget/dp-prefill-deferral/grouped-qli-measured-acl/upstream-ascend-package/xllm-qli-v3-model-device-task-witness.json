@@ -1,0 +1,387 @@
+{
+  "scope": "Two separate cold 32K/C16 pure-decode diagnostics on the same Ascend 910C, four DSpark proposals. CANN profiling enabled. Comparison is descriptive, with different work counts per capture.",
+  "image_config_sha256": "344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "launcher_engine_sha256": "a401cad22a868e2cb74a254b771487644f8ba435f54760beef63b40d14cd55ec",
+  "capture_binding": {
+    "sha256": "6454edde5ba58bcf7d60856cb4d30ae2da0a2a3a1af5f7aeadb0e547637016df",
+    "data": {
+      "capture_sha256": "5fa3f9fafcec0a9010aa558c11562545e0653000aa43a488f22afb518e42ee60",
+      "native_witness_sha256": "07e7254f858ae97e9a65ea01c1894681c47385d29a8993a17b19a5d246c762a9",
+      "engine_sha256": "a401cad22a868e2cb74a254b771487644f8ba435f54760beef63b40d14cd55ec",
+      "dataset_sha256": "996f6296016c9736c87d4cd76c659a973fde0ac469fc3142ad4df9a291d63c2e"
+    }
+  },
+  "baseline_capture_sha256": "c620ab44fc4c46d0ef83ea87ce288b3ac02ae054f13e7339041ec05564d1895a",
+  "baseline_device_operator": {
+    "sha256": "4d0117ff16be17d69dc5aacc67765f81657b715205de7a77458046f1533ccf81",
+    "data": [
+      {
+        "db_rank_id": -1,
+        "device": 0,
+        "capture_ms": 12463.146,
+        "device_tasks": 0,
+        "device_task_names": {},
+        "device_op_types": {},
+        "device_task_median_us": null,
+        "device_busy_union_ms": 0,
+        "host_api_records": {}
+      },
+      {
+        "db_rank_id": -1,
+        "device": 4,
+        "capture_ms": 12411.631,
+        "device_tasks": 0,
+        "device_task_names": {},
+        "device_op_types": {},
+        "device_task_median_us": null,
+        "device_busy_union_ms": 0,
+        "host_api_records": {}
+      }
+    ]
+  },
+  "candidate_device_operator": {
+    "sha256": "12396feb7dbbf3c4ba9c015757031bf72838005b77b79e8c99364b41f4783a87",
+    "data": [
+      {
+        "db_rank_id": -1,
+        "device": 0,
+        "capture_ms": 10677.286,
+        "device_tasks": 64,
+        "device_task_names": {
+          "XllmKernelQuantLightningIndexerV3Va": 64
+        },
+        "device_op_types": {
+          "XllmKernelQuantLightningIndexerV3Va": 64
+        },
+        "device_task_median_us": 204.77,
+        "device_busy_union_ms": 11.55288,
+        "host_api_records": {
+          "aclnnXllmKernelQuantLightningIndexerV3Va": 64,
+          "aclnnXllmKernelQuantLightningIndexerV3VaGetWorkspaceSize": 64
+        }
+      },
+      {
+        "db_rank_id": -1,
+        "device": 4,
+        "capture_ms": 10660.576,
+        "device_tasks": 64,
+        "device_task_names": {
+          "XllmKernelQuantLightningIndexerV3Va": 64
+        },
+        "device_op_types": {
+          "XllmKernelQuantLightningIndexerV3Va": 64
+        },
+        "device_task_median_us": 72.26,
+        "device_busy_union_ms": 4.24674,
+        "host_api_records": {
+          "aclnnXllmKernelQuantLightningIndexerV3Va": 64,
+          "aclnnXllmKernelQuantLightningIndexerV3VaGetWorkspaceSize": 64
+        }
+      }
+    ]
+  },
+  "baseline_rank_zero_four_collectives": {
+    "sha256": "ff134bb078097746b52708075da8b4dbe44e148de635032faedd98d4c0617ac8",
+    "data": {
+      "devices": [
+        0,
+        4
+      ],
+      "events_per_device": [
+        675,
+        675
+      ],
+      "shared_groups": [
+        {
+          "group": "group_name_1",
+          "operation": "hcom_allGather_",
+          "rank_size": 4,
+          "paired_operations": 215,
+          "start_gap": {
+            "median_ms": 20.45607,
+            "p95_ms": 44.179372
+          },
+          "finish_gap": {
+            "median_ms": 0.01847,
+            "p95_ms": 0.032082
+          },
+          "observed_overlap": {
+            "median_ms": 8.07723,
+            "p95_ms": 41.891834
+          },
+          "sum_earlier_device_before_peer_start_ms": 5236.34399,
+          "earlier_start_by_device": {
+            "0": 0,
+            "4": 215
+          }
+        },
+        {
+          "group": "group_name_9",
+          "operation": "hcom_allReduce_",
+          "rank_size": 16,
+          "paired_operations": 215,
+          "start_gap": {
+            "median_ms": 0.09607,
+            "p95_ms": 3.80391
+          },
+          "finish_gap": {
+            "median_ms": 0.01833,
+            "p95_ms": 0.032536
+          },
+          "observed_overlap": {
+            "median_ms": 9.67799,
+            "p95_ms": 13.556046
+          },
+          "sum_earlier_device_before_peer_start_ms": 192.27211,
+          "earlier_start_by_device": {
+            "0": 47,
+            "4": 168
+          }
+        }
+      ]
+    }
+  },
+  "candidate_rank_zero_four_collectives": {
+    "sha256": "8466087234ef712dddf65121a08bd930c5ba6f3c086b31155da5a59f710d0039",
+    "data": [
+      {
+        "devices": [
+          0,
+          4
+        ],
+        "events_per_device": [
+          1080,
+          1080
+        ],
+        "shared_groups": [
+          {
+            "group": "group_name_1",
+            "operation": "hcom_allGather_",
+            "rank_size": 4,
+            "paired_operations": 344,
+            "start_gap": {
+              "median_ms": 8.50848,
+              "p95_ms": 20.169667
+            },
+            "finish_gap": {
+              "median_ms": 0.01138,
+              "p95_ms": 0.021381
+            },
+            "observed_overlap": {
+              "median_ms": 6.20338,
+              "p95_ms": 15.185433
+            },
+            "sum_earlier_device_before_peer_start_ms": 3422.80584,
+            "earlier_start_by_device": {
+              "0": 2,
+              "4": 342
+            }
+          },
+          {
+            "group": "group_name_9",
+            "operation": "hcom_allReduce_",
+            "rank_size": 16,
+            "paired_operations": 344,
+            "start_gap": {
+              "median_ms": 0.09146,
+              "p95_ms": 1.97581
+            },
+            "finish_gap": {
+              "median_ms": 0.01143,
+              "p95_ms": 0.021644
+            },
+            "observed_overlap": {
+              "median_ms": 4.01135,
+              "p95_ms": 6.1915815
+            },
+            "sum_earlier_device_before_peer_start_ms": 119.8901,
+            "earlier_start_by_device": {
+              "0": 99,
+              "4": 245
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "baseline_allgather_enqueue": {
+    "sha256": "5466f8945736ef43f677c0bf95617f5d2caf03fc1cc3b8354042996a078e8282",
+    "data": {
+      "group": "group_name_1",
+      "operation": "hcom_allGather_",
+      "paired_collectives": 215,
+      "linked_api_names": {
+        "launch": 215
+      },
+      "later_devices": {
+        "0": 215
+      },
+      "api_returned_before_peer_device_started": 0,
+      "earlier_windows_before_later_api_return_ms": 4932.33063,
+      "earlier_windows_before_later_api_entry_ms": 4918.83978,
+      "earlier_windows_inside_later_api_call_ms": 13.49085,
+      "earlier_windows_after_later_api_return_ms": 304.01336,
+      "later_device_start_minus_linked_api_return": {
+        "median_ms": 0.09541,
+        "p95_ms": 9.900744
+      },
+      "acl_activity_before_linked_api_entry": {
+        "0": {
+          "any_acl_api_ms": 3615.72699,
+          "uncovered_by_acl_api_ms": 1303.11279,
+          "acl_api_leaders": [
+            {
+              "name": "aclrtLaunchKernelWithHostArgs",
+              "active_ms": 649.65761
+            },
+            {
+              "name": "aclnnReduceSumGetWorkspaceSize",
+              "active_ms": 307.60427
+            },
+            {
+              "name": "aclnnReduceSum",
+              "active_ms": 305.59449
+            },
+            {
+              "name": "aclnnAdds",
+              "active_ms": 283.45799
+            },
+            {
+              "name": "aclnnDiv",
+              "active_ms": 243.40932
+            },
+            {
+              "name": "aclnnInplaceCopy",
+              "active_ms": 194.61139
+            },
+            {
+              "name": "aclnnAddsGetWorkspaceSize",
+              "active_ms": 188.61872
+            },
+            {
+              "name": "aclnnDivGetWorkspaceSize",
+              "active_ms": 150.5669
+            },
+            {
+              "name": "aclnnMul",
+              "active_ms": 131.05741
+            },
+            {
+              "name": "aclnnRemainderTensorScalar",
+              "active_ms": 112.58118
+            }
+          ]
+        }
+      }
+    }
+  },
+  "candidate_allgather_enqueue": {
+    "sha256": "b68276dd945e70dc97bccf8704bfcebb896016a8c06cad58305e073dbf1fbb69",
+    "data": {
+      "group": "group_name_1",
+      "operation": "hcom_allGather_",
+      "paired_collectives": 344,
+      "linked_api_names": {
+        "launch": 344
+      },
+      "later_devices": {
+        "0": 342,
+        "4": 2
+      },
+      "api_returned_before_peer_device_started": 2,
+      "earlier_windows_before_later_api_return_ms": 3306.74779,
+      "earlier_windows_before_later_api_entry_ms": 3285.45488,
+      "earlier_windows_inside_later_api_call_ms": 21.29291,
+      "earlier_windows_after_later_api_return_ms": 116.05805,
+      "later_device_start_minus_linked_api_return": {
+        "median_ms": 0.08117,
+        "p95_ms": 1.385424
+      },
+      "acl_activity_before_linked_api_entry": {
+        "0": {
+          "any_acl_api_ms": 1868.42011,
+          "uncovered_by_acl_api_ms": 1417.03477,
+          "acl_api_leaders": [
+            {
+              "name": "aclrtLaunchKernelWithHostArgs",
+              "active_ms": 890.8804
+            },
+            {
+              "name": "aclnnNonzeroV2",
+              "active_ms": 175.84714
+            },
+            {
+              "name": "aclnnReduceSum",
+              "active_ms": 155.14428
+            },
+            {
+              "name": "aclrtSynchronizeStream",
+              "active_ms": 149.90163
+            },
+            {
+              "name": "aclnnInplaceCopy",
+              "active_ms": 130.68888
+            },
+            {
+              "name": "aclnnAdds",
+              "active_ms": 128.92216
+            },
+            {
+              "name": "aclnnDiv",
+              "active_ms": 118.51056
+            },
+            {
+              "name": "aclnnAdd",
+              "active_ms": 75.72213
+            },
+            {
+              "name": "aclrtGetStreamAttribute",
+              "active_ms": 74.77351
+            },
+            {
+              "name": "aclnnRemainderTensorScalar",
+              "active_ms": 65.1451
+            }
+          ]
+        }
+      }
+    }
+  },
+  "candidate_compute_before_allgather": {
+    "sha256": "08f30b1f5d265ea49a81853d2d4df715569a640cadd5ec1ff523535a804b2c19",
+    "data": [
+      {
+        "later_device": 0,
+        "paired_collectives": 342,
+        "earlier_collective_before_later_start_ms": 3417.59036,
+        "later_device_compute_inside_window_ms": 1769.43669,
+        "later_device_compute_fraction": 0.5177439375736067,
+        "later_device_communication_inside_window_ms": 310.28408,
+        "later_device_compute_and_communication_overlap_ms": 0,
+        "without_observed_compute_or_collective_ms": 1337.86959
+      },
+      {
+        "later_device": 4,
+        "paired_collectives": 2,
+        "earlier_collective_before_later_start_ms": 5.21548,
+        "later_device_compute_inside_window_ms": 0.79766,
+        "later_device_compute_fraction": 0.15294086066862494,
+        "later_device_communication_inside_window_ms": 4.24162,
+        "later_device_compute_and_communication_overlap_ms": 0,
+        "without_observed_compute_or_collective_ms": 0.1762
+      }
+    ]
+  },
+  "qualification_preflight": {
+    "input_tokens": 32768,
+    "concurrency": 16,
+    "output_tokens": 1024,
+    "provider_order": [
+      "v2",
+      "v3"
+    ],
+    "profile_enabled": false,
+    "launcher_validation": "Generated from the exact recovered qualification launcher and checked with bash. Both arms share the V3-ready runtime and serving executable. The final V3 witness was reapplied to the live diagnostic rank files and actual provider manifest.",
+    "state": "Queued behind the same-host DeepInfer geometry pair controller. No formal requests have been submitted."
+  }
+}
