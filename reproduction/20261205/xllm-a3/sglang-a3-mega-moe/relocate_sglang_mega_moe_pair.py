@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import shlex
+import shutil
 
 
 def checksum(path):
@@ -13,6 +14,39 @@ def checksum(path):
         for data in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(data)
     return digest.hexdigest()
+
+
+def copy_pair_runtime(source, target):
+    shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns(
+        "__pycache__", "client-tmp", "server.log", "results", "mixed-trace.*",
+        "sglang_penalty133", "combined_qli_validation", "refill_route_audit.jsonl",
+        "refill_completion_publication.jsonl",
+    ))
+    for directory in ("combined_qli_validation", "sglang_penalty133/tmp",
+                      "sglang_penalty133/logs/ascend", "sglang_penalty133/ascend"):
+        (target / directory).mkdir(parents=True)
+
+
+def copy_pair_for_retry(source, target):
+    if (source / "pair.exit").read_text().strip() != "76":
+        raise ValueError("Retry requires a terminal service startup failure")
+    active = (source / "active-arm").read_text().strip()
+    if active != "original" or (source / active / "health.txt").exists():
+        raise ValueError("Retry requires the first arm to have stopped before health readiness")
+    server_log = source / active / "runtime/baseline/sglang/server.log"
+    with server_log.open() as log:
+        if not any("RuntimeError: G95 mapping audit: receipt already exists" in line for line in log):
+            raise ValueError("The stopped run did not encounter the stale mapping receipt")
+
+    target.mkdir()
+    names = [line.split("  ", maxsplit=1)[1] for line in (source / "preparation.sha256").read_text().splitlines()]
+    for name in names + ["preparation.sha256", "ep16-probe.jsonl", "ep16-probe.sha256"]:
+        destination = target / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / name, destination)
+    for variant in ("original", "mega-moe"):
+        copy_pair_runtime(source / variant / "runtime", target / variant / "runtime")
+    return relocate(target, Path((source / "model.path").read_text().strip()).resolve(strict=True))
 
 
 def relocate(stage, model):
@@ -76,6 +110,13 @@ def relocate(stage, model):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("stage", type=Path)
-    cli.add_argument("model", type=Path)
+    cli.add_argument("model", nargs="?", type=Path)
+    cli.add_argument("--retry-from", type=Path)
     args = cli.parse_args()
-    print(json.dumps(relocate(args.stage.resolve(strict=True), args.model.resolve(strict=True)), indent=2))
+    if (args.model is None) == (args.retry_from is None):
+        cli.error("pass a model path or --retry-from")
+    if args.retry_from:
+        receipt = copy_pair_for_retry(args.retry_from.resolve(strict=True), args.stage.resolve())
+    else:
+        receipt = relocate(args.stage.resolve(strict=True), args.model.resolve(strict=True))
+    print(json.dumps(receipt, indent=2))

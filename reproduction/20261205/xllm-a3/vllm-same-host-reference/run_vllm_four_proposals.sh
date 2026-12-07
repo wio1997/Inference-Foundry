@@ -7,6 +7,15 @@ cd -- "$root"
 model=$(realpath -- "${1:?Pinned checkpoint directory is required}")
 device_locks=$(realpath -- "${2:?The shared device lock directory is required}")
 benchmark_lock=${3:?The existing reference benchmark lock is required}
+profiles=()
+if [[ -n "${TASK18_VLLM_SPEC4_PROFILES:-}" ]]; then
+  read -r -a lengths <<<"$TASK18_VLLM_SPEC4_PROFILES"
+  ((${#lengths[@]} > 0))
+  for length in "${lengths[@]}"; do
+    [[ "$length" =~ ^(32768|65536|131072|262144)$ ]]
+  done
+  profiles=(--profiles "${lengths[@]}")
+fi
 recipe="$root/foundry-reference-verified/reproduction/20261128/width4-steady"
 image=sha256:a2693e133114a44d6483513004b8e6edc4a54ae3e53a56783111ce2a310e034c
 
@@ -99,4 +108,4 @@ mv -- "$out/health.txt.next" "$out/health.txt"
 python3 "$driver/check_ready.py" --engine vllm --container "$name" > "$out/generation.json"
 [[ "$observation_log" -ef "$out/server.log" && -s "$observation_log" ]]
 python3 "$runtime/run_benchmark.py" --engine vllm --runtime-root "$runtime" --model-path "$model" \
-  --server-container "$name" --benchmark-lock "$benchmark_lock" --execute > "$out/aisbench.log" 2>&1
+  --server-container "$name" --benchmark-lock "$benchmark_lock" "${profiles[@]}" --execute > "$out/aisbench.log" 2>&1

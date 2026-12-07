@@ -8,6 +8,7 @@ import shlex
 import shutil
 
 from prepare_sglang_mega_moe_overlay import OPTION, prepare as prepare_overlay, replace_anchor
+from relocate_sglang_mega_moe_pair import copy_pair_runtime
 
 
 IMAGE = "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517"
@@ -41,12 +42,7 @@ def stage_pair(prior, output):
     for enabled, variant in enumerate(VARIANTS):
         arm = output / variant
         runtime = arm / "runtime"
-        shutil.copytree(
-            source_runtime, runtime, symlinks=True,
-            ignore=shutil.ignore_patterns("__pycache__", "client-tmp", "server.log", "results",
-                                         "mixed-trace.*", "combined_qli_validation"),
-        )
-        (runtime / "combined_qli_validation").mkdir()
+        copy_pair_runtime(source_runtime, runtime)
         name = f"task18-sglang-mega-moe-{output.name.rsplit('.', 1)[-1]}-{variant}"
         argv = [token.replace(str(source_runtime), str(runtime)).replace(source_name, name)
                 for token in source_launch]
