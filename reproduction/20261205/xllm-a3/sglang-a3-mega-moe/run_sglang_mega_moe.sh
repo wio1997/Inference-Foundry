@@ -47,6 +47,12 @@ else
     devices+=(-e "ASCEND_VISIBLE_DEVICES=$visible")
 fi
 name="task18-sglang-megamoe-${stage##*.}"
+port_env=()
+if [[ -n "${TASK18_MEGA_MOE_HCCL_BASE_PORT:-}" ]]; then
+    base_port=$TASK18_MEGA_MOE_HCCL_BASE_PORT
+    [[ "$base_port" =~ ^[1-9][0-9]{0,4}$ && "$base_port" -le 65503 ]]
+    port_env=(-e "HCCL_IF_BASE_PORT=$base_port")
+fi
 mkdir -p ascend extension-cache cache
 measure() (
     if ((ranks == 16)); then
@@ -54,6 +60,10 @@ measure() (
     else
         acquire_910c_node "$pool" "$stage/npu-first.txt" 0 physical-device "$first" || return 73
         acquire_910c_node "$pool" "$stage/npu-second.txt" 0 physical-device "$second" || return 73
+    fi
+    if ((${#port_env[@]})); then
+        high_port=$((base_port + 31))
+        [[ -z $(ss -Htan "sport >= :$base_port and sport <= :$high_port") ]] || return 73
     fi
     printf 'physical %s,%s / logical %s\n' "$first" "$second" "$visible" >selection.txt
     cleanup() {
@@ -67,7 +77,7 @@ measure() (
         --label task=TASK-18 --label "task18.run=$name" "${devices[@]}" \
         -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /usr/local/dcmi:/usr/local/dcmi:ro \
         -v /etc/ascend_install.info:/etc/ascend_install.info:ro -v "$stage:/work" \
-        -e HCCL_BUFFSIZE=256 -e HCCL_CONNECT_TIMEOUT=120 \
+        -e HCCL_BUFFSIZE=256 -e HCCL_CONNECT_TIMEOUT=120 "${port_env[@]}" \
         -e HCCL_EXEC_TIMEOUT=120 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MAX_JOBS=4 \
         -e ASCEND_PROCESS_LOG_PATH=/work/ascend -e TORCH_EXTENSIONS_DIR=/work/extension-cache \
         -e XDG_CACHE_HOME=/work/cache -e PYTHONDONTWRITEBYTECODE=1 \

@@ -14,7 +14,7 @@ stage=$(mktemp -d "$root/log/vllm-spec4-reference-host.XXXXXX")
 runtime="$stage/foundry-runs/spec4/runtime"
 mkdir -p "$runtime"
 ln -s "$root/foundry-reference-verified" "$stage/foundry-reference-verified"
-cp -- "$tools"/{run_vllm_four_proposals.sh,prepare_four_proposal_reference.py,verify_vllm_reference_runtime.py,acquire_910c_node.sh,check_recent_ascend_containers.py} "$stage/"
+cp -- "$tools"/{run_spec4_on_reference_host.sh,run_vllm_four_proposals.sh,prepare_four_proposal_reference.py,verify_vllm_reference_runtime.py,acquire_910c_node.sh,check_recent_ascend_containers.py} "$stage/"
 
 # Isolate writes from the accepted five-proposal run.
 tar -C "$original" --exclude=./results --exclude=./baseline --exclude=./client-tmp -cf - . |

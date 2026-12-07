@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 import json
 import os
+from types import SimpleNamespace
 
 import torch
 import torch.distributed as dist
@@ -29,12 +30,16 @@ def shared_weights(device):
     }
 
 
-def check_geometry(mega_moe, context, rank, world, device, rows, banks, shared, *, capture_graph):
+def check_geometry(mega_moe, context, rank, world, device, rows, banks, shared, *, capture_graph,
+                   zero_senders=False):
     local_experts = len(banks[0])
-    ids, active = route(rank, rows, world, local_experts)
+    def sender_rows(sender):
+        return 0 if zero_senders and sender % 4 == 0 else rows
+
+    ids, active = route(rank, sender_rows(rank), world, local_experts)
     histogram = Counter()
     for sender in range(world):
-        sender_ids, sender_active = route(sender, rows, world, local_experts)
+        sender_ids, sender_active = route(sender, sender_rows(sender), world, local_experts)
         histogram.update(sender_ids[sender_active].flatten().tolist())
     owned = range(rank * local_experts, (rank + 1) * local_experts)
     expected_counts = [histogram[expert] for expert in owned]
@@ -42,12 +47,12 @@ def check_geometry(mega_moe, context, rank, world, device, rows, banks, shared, 
     routed_probabilities = (probabilities[None] * active[:, None]).to(device)
     live = active.to(device=device, dtype=torch.int8)
     indices = ids.to(device)
-    tokens = torch.zeros((rows, HIDDEN), dtype=torch.bfloat16, device=device)
+    tokens = torch.zeros((len(active), HIDDEN), dtype=torch.bfloat16, device=device)
     w1, w2, s1, s2 = banks
 
     def set_input(offset):
         values = torch.tensor((0.25, 1, 2, 8, 16), dtype=torch.float32)
-        selected = values[(torch.arange(rows) + rank + offset) % len(values)]
+        selected = values[(torch.arange(len(active)) + rank + offset) % len(values)]
         tokens[:, 0].copy_(selected.to(device=device, dtype=torch.bfloat16))
         gate = (selected[:, None] * (ids % 4 + 2) * 0.25).clamp(max=CLAMP)
         up = selected.clamp(max=CLAMP)
@@ -79,6 +84,23 @@ def check_geometry(mega_moe, context, rank, world, device, rows, banks, shared, 
             raise AssertionError(error or "Another EP rank failed the reference check")
         return float((output[active, 0] - expected[active]).abs().max()) if active.any() else 0.0
 
+    if zero_senders:
+        from sglang_mega_moe_routed import RoutedExperts
+
+        routed_counts = []
+
+        def record_route(*args, **kwargs):
+            result, counts = mega_moe(*args, **kwargs)
+            routed_counts[:] = [counts]
+            return result, counts
+
+        adapter = RoutedExperts(record_route, context, banks)
+        topk = SimpleNamespace(topk_ids=indices, topk_weights=routed_probabilities)
+
+        def forward():
+            result = adapter(tokens, topk)
+            return result, routed_counts[0]
+
     expected = set_input(0)
     dist.barrier()
     eager_error = check(*forward(), expected)
@@ -103,6 +125,8 @@ def check_geometry(mega_moe, context, rank, world, device, rows, banks, shared, 
         "rank": rank, "world": world, "rows": rows, "local_experts": local_experts,
         "active_rows": int(active.sum()), "shared_expert": bool(shared),
         "expert_counts_match": True, "eager_max_abs": eager_error, "replay_max_abs": errors,
+        "local_input_rows": len(active), "received_routes": sum(expected_counts),
+        "zero_senders": zero_senders,
     }
 
 
@@ -112,7 +136,10 @@ def main():
     parser.add_argument("--local-experts", type=int, choices=(24, 25), default=LOCAL_EXPERTS)
     parser.add_argument("--routed-only", action="store_true")
     parser.add_argument("--prefill", action="store_true", help="also check 2048 rows without graph capture")
+    parser.add_argument("--zero-senders", action="store_true", help="also exercise empty local graph inputs")
     args = parser.parse_args()
+    if args.zero_senders and not args.routed_only:
+        parser.error("--zero-senders requires --routed-only")
     rank = int(os.environ["LOCAL_RANK"])
     torch.npu.set_device(rank)
     torch.set_num_threads(1)
@@ -149,6 +176,11 @@ def main():
                 for rows in row_counts:
                     result = check_geometry(mega_moe, context, rank, world, device, rows, banks, extra,
                                             capture_graph=rows != 2048)
+                    print(json.dumps(result), flush=True)
+            if args.zero_senders:
+                for rows in (5, 20):
+                    result = check_geometry(mega_moe, context, rank, world, device, rows, banks, {},
+                                            capture_graph=True, zero_senders=True)
                     print(json.dumps(result), flush=True)
         dist.barrier()
     finally:

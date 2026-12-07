@@ -49,9 +49,11 @@ def measure(shared, backend, ids, expected, rows, width, rank):
         factors = shared.SharedEngramUvaBuffer((rows, width // 32), torch.float32, ids.device, dist.group.WORLD)
         end = rows * (rank + 1) // dist.get_world_size()
         start = rows * rank // dist.get_world_size()
-        row = torch.arange(start, end)
-        codes.tensor[start:end].copy_(weights(row, width))
-        factors.tensor[start:end].copy_(scales(row, width // 32))
+        for first in range(start, end, 8192):
+            last = min(first + 8192, end)
+            row = torch.arange(first, last)
+            codes.tensor[first:last].copy_(weights(row, width))
+            factors.tensor[first:last].copy_(scales(row, width // 32))
         dist.barrier()
         actual = backend.gather_dequantize_host_uva(codes, factors, ids).cpu()
         if not torch.equal(actual, expected):

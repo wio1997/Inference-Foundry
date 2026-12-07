@@ -49,11 +49,25 @@ class RoutedExperts:
         self.context = context
         self.banks = banks
 
+    @staticmethod
+    def supported_batch():
+        from sglang.srt.layers.dp_attention import get_dp_global_num_tokens
+
+        global_tokens = get_dp_global_num_tokens()
+        # Every EP rank must choose the same collective, including an idle DP group.
+        return global_tokens is not None and max(global_tokens) <= MAX_ROWS
+
     def __call__(self, hidden, topk):
         if hidden.ndim != 2 or hidden.shape[1] != HIDDEN or hidden.dtype != torch.bfloat16:
             raise ValueError("Unexpected MegaMoE input activation geometry")
         ids = topk.topk_ids.to(torch.int32)
         probs = topk.topk_weights.to(torch.float32)
+        rows = hidden.shape[0]
+        if rows == 0:
+            # The native operator still receives peers' routed tokens on this rank.
+            hidden = hidden.new_zeros((1, HIDDEN))
+            ids = ids.new_zeros((1, TOP_K))
+            probs = probs.new_zeros((1, TOP_K))
         active = probs.ne(0).any(dim=-1)
         ids = torch.where(active[:, None], ids, 0)
         up, down, scale_up, scale_down = self.banks
@@ -62,6 +76,8 @@ class RoutedExperts:
             l1_weights_sf=scale_up, l2_weights_sf=scale_down,
             x_active_mask=active.to(torch.int8), activation_clamp=CLAMP,
         )
+        if rows == 0:
+            return output[:0]
         return output.masked_fill(~active[:, None], 0)
 
 

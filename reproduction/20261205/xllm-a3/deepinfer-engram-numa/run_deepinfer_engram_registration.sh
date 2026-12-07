@@ -41,12 +41,16 @@ sha256sum "$host_runtime/source/deepinfer/ascend_910c/runtime/engram_shared.py" 
     "$provider/vllm_ascend/models/deepseek_v41/engram/npu.py" >runtime-sources.sha256
 visible=$((2 * physical))
 overlay=()
+cpu_slots=2
+memory=4g
 if [[ "$mode" == int8-two-rank ]]; then
     python3 -B prepare_engram_numa_overlay.py \
         "$host_runtime/source/deepinfer/ascend_910c/runtime/engram_shared.py" "$stage/engram_shared.py"
     sha256sum "$stage/engram_shared.py" >overlay.sha256
     overlay=(-v "$stage/engram_shared.py:/deepinfer-source/deepinfer/ascend_910c/runtime/engram_shared.py:ro")
     visible+=",$((2 * physical + 1))"
+    cpu_slots=4
+    memory=8g
 fi
 
 source "$root/acquire_910c_node.sh"
@@ -55,7 +59,7 @@ acquire_910c_node "$pool" npu-before.txt 90 physical-device "$physical"
 mkdir -m 700 -p ascend triton
 timeout --kill-after=15 240 docker run --rm --name "$name" --runtime ascend --network none \
     --security-opt seccomp=unconfined --cap-add IPC_LOCK --ulimit memlock=-1 \
-    --cpus 2 --memory 4g --shm-size 512m --label task=TASK-18 --label "task18.run=$name" \
+    --cpus "$cpu_slots" --memory "$memory" --shm-size 512m --label task=TASK-18 --label "task18.run=$name" \
     -e "ASCEND_VISIBLE_DEVICES=$visible" -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
     -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e PYTHONDONTWRITEBYTECODE=1 -e GLOO_SOCKET_IFNAME=lo \
     -e ASCEND_PROCESS_LOG_PATH=/test/ascend -e TRITON_CACHE_DIR=/test/triton \
