@@ -1186,3 +1186,9 @@ DeepInfer 用相邻八个 head 为一组后，四组 packed Prefill 设备测试
 真实冷 256K/C16 的独立诊断在 rank 8 重现一行换入换出。加宽探针分别复现原始布局和压缩布局的标准前 512 项。两个布局的第 512 和 513 名原生分数全部为 `0x3a03d341`，因此这次真实差异可以定位为截断处平分时的选取行为。原严格逐值保护触发并结束诊断，保留原透出给模型的索引路径。[原生真机分数](virtual-service/qli-token-merge/score-probe/real-256k-native-cutoff-tie.json)
 
 新的压缩页回退候选仍启用整模逐值比对。遇到平分、很小的边界分差、无效分数或候选不足哨兵时，整块回到原布局。CPU 七例通过，固定冷 256K/C16 的独立验证已启动，回退比例和是否还存在不同索引待测。[验证回退补丁](virtual-service/qli-token-merge/score-probe/qli-virtual-verified-cutoff-guard.patch)
+
+### 256K 截断回退验证与 DeepInfer 同机 32K 基线
+
+整分区回退在严格逐值验证的冻结冷 256K/C16 波次上完成 32 条各 1024 token。4224 次调用中 3073 次回到原布局，占 72.75%。有风险的查询行只占 0.16%。即使每个风险行都落在不同的四行组，选择性重算也只涉及至多约 0.64% 的查询行。新候选在两个真实设备夹具里保留原逻辑页位置，仅处理受影响的组。253952 键、2048 行的夹具重算 28 行，索引集匹配从 2043/2048 恢复到 2048/2048。已经启动新的整模严格逐值诊断，端到端性能仍待独立压测。[真实验证与选择性回退回执](virtual-service/qli-token-merge/score-probe/verified-cutoff-and-selected-fallback.json)
+
+DeepInfer 两臂的原 packed 归并正式通过同一节点冷 32K/C16。32 条均为 1024 输出，零前缀且无编译活动。独立 SQLite 186.8828 秒、175.3398 token/s，客户端平均/P99 TTFT 23.001/48.429 秒，TPOT 65.7/136.5 ms/token。候选容器已核对只读挂载的 head 分块实现及实际开启的融合开关，正式成绩待收。[原组独立核对及候选容器指纹](deepinfer-packed-service/fused-page-merge/deepinfer-head-tiles-original-formal32.json)

@@ -1,0 +1,50 @@
+--- a/qli_virtual_pages.py
++++ b/qli_virtual_pages.py
+@@ -227,19 +227,40 @@
+             layout_q="TND", layout_k="PA_BBND", mask_mode=3, cmp_ratio=1,
+         )
++        groups = []
+         if _CUTOFF_GUARD:
+-            from qli_cutoff_guard import count_unsafe_score_rows
+-
+-            unsafe = count_unsafe_score_rows(selected)
++            from qli_cutoff_guard import count_unsafe_score_rows, unsafe_score_rows
++
++            per_group = os.environ.get("SGLANG_QLI_VIRTUAL_GROUP_FALLBACK") == "1"
++            if per_group:
++                from qli_selected_group_fallback import selected_groups
++
++                risky = unsafe_score_rows(selected).cpu()
++                unsafe = int(risky.sum().item())
++                groups = selected_groups(risky)
++                full_fallback = len(groups) == plan.rows // GROUP_ROWS
++                dense_rows = len(groups) * GROUP_ROWS
++            else:
++                unsafe = count_unsafe_score_rows(selected)
++                full_fallback = unsafe != 0
++                dense_rows = plan.rows if full_fallback else 0
+             if _RECEIPTS:
+                 event = {
+                     "global_end": plan.global_end, "causal_end": plan.causal_end,
+-                    "rows": plan.rows, "unsafe_rows": unsafe,
+-                    "reused": self.last_reused, "used_original_layout": unsafe != 0,
++                    "rows": plan.rows, "unsafe_rows": unsafe, "dense_rows": dense_rows,
++                    "reused": self.last_reused, "used_original_layout": full_fallback,
+                 }
+                 with (Path(_RECEIPTS) / f"guard-rank-{partition.tp_rank}.jsonl").open("a") as out:
+                     out.write(json.dumps(event) + "\n")
+-            if unsafe:
++            if full_fallback:
+                 return None
+             selected = selected[..., :topk].contiguous()
+         from sglang_qli_restore_virtual_indices import restore_virtual_indices
+-        return restore_virtual_indices(selected, state.logical)
++        local = restore_virtual_indices(selected, state.logical)
++        if groups:
++            from qli_selected_group_fallback import restore_original_groups
++
++            local = restore_original_groups(
++                partition.bindings, groups, plan.causal_end, q, q_scale, weights, key, key_scale,
++                table, candidates[plan.start:plan.end], local,
++            )
++        return local
