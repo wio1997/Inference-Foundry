@@ -964,3 +964,5 @@ xLLM 的第二次冷 64K 预热通过 16 条满长、冻结输入、零前缀命
 在原 C4 Decode 样本的较大图中，已定位的 40 次 DispatchFFNCombine 共独占 16.603 ms，占 38.181 ms 设备活动并集的 43.5%。单独命名的通信算子共 1.009 ms，均与其他活动重叠。固定运行包中的 40 个 FuseEP 设备源文件与 DeepInfer 固定版本逐字节一致，旧 xLLM 供体有两份通信兼容头文件不同。新 xLLM 代码也使用相同的 128 行 GEMM tile 上限。实际 GEMM 调用使用尾块形状，不能把该上限当作每个专家实际计算的行数。 [设备覆盖与源码回执](sglang-short-decode-device/decode-graph-kernel-coverage-and-source.json)
 
 原小批 EP16 目标图的六个回放中，11008/14533 个活动物理专家组只有 1–2 行，最大组为 25 行。当前按每个接收端 25 个本地专家在第 22 个之后通知 SwiGLU。用活动专家数作为负载代理，将候选分界提前到 5，可让更重分段的累计活动专家由 13967 降至 9843。有两段实际工作的接收端与层窗口由 540 增至 2698。源码候选只匹配已测的 W8A8、EP16、小批形状，已在原部署源校验并应用。算子重新构建、正确性和真机耗时仍待验证。 [分析与预检](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-split-preflight.json) · [候选补丁](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-split.patch)
+
+原版与候选已在同一 ARM64 CANN 9.2.1 镜像内接续构建。首次离线配置缺失 makeself，在下载阶段退出。恢复原成功构建中的两份缓存文件并核对摘要后，原版越过配置和 tiling sink，开始算子编译。两份算子包、设备数值及速度对照待收。 [构建阶段回执](sglang-decode-replica-reuse/fuseep-small-batch-epilogue-build-stage.json) · [构建入口](sglang-decode-replica-reuse/build_fuseep_epilogue_pair.sh)
