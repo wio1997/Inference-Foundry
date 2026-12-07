@@ -1,0 +1,65 @@
+{
+  "scope": "Native W8A8 MegaMoE screening on Ascend 910C in the fixed SGLang serving image using synthetic expert weights and activations.",
+  "image_id": "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+  "architecture": "linux/arm64",
+  "cann": "9.2.0",
+  "torch_npu": "2.13.0",
+  "provider": "cann_ops_transformer 1.0.0",
+  "provider_cpp_sha256": "c660da77a66c10e0c2fbafaa0ad2f6509aaea41bb7b15fc0c2edf67127a8c944",
+  "provider_python_sha256": "c5d01f53e6084680a804d672415aa88680617a8a89b90bc716dc0069cc44318a",
+  "serving_contract": {
+    "fuseep_source_sha256": "b1ef33f54ccc5a10b69b31ece52c366a7efc26b658f6cffba129dd93240b9b1d",
+    "ep_ranks": 16,
+    "physical_experts": 400,
+    "local_experts": 25,
+    "hidden": 5120,
+    "intermediate": 2304,
+    "routed_topk": 6,
+    "raw_swiglu_clamp": 10,
+    "shared_experts_and_routed_scaling": "The current model handles these after the unscaled routed-provider boundary."
+  },
+  "preflight_recoveries": [
+    {
+      "observed": "Explicit runc device mapping returned ACL 107001 on local ranks 2 and 3.",
+      "log_sha256": "8271682cbe722095b29e1b3b8997bfa6067a116a48ca43b6fd91b42f1c8a70e1",
+      "recovery": "Ascend Docker Runtime initialized all four leased logical devices."
+    },
+    {
+      "observed": "MegaMoE context creation failed with HcclGetCommHandle ret:1 before any collective.",
+      "log_sha256": "6bac781469ee0a8fc8cb5bb5658556f3b9c382b8fc56bc0a52ec15d1ec537c70",
+      "recovery": "A four-rank HCCL all-reduce ran before creating the context. Each rank observed the expected total 4."
+    }
+  ],
+  "4rank_24expert_screen": {
+    "routed_cases_passed": 8,
+    "eager_and_replay_rows": [5, 20],
+    "routed_max_absolute_error": 0.225189208984375,
+    "shared_expert_case_passed": false,
+    "shared_case_greatest_observed_absolute_error": 99.770263671875,
+    "shared_case_log_sha256": "179f43c83caedd7a538274bf1f0cde6860499a4960eeaa2ed3b8a6bc15fc7506",
+    "routed_output_sha256": "606af002ed80b5a8ab58180b51db860e0c3f838a9d930edabc2b7ee8f50e0a7d"
+  },
+  "4rank_25expert_screen": {
+    "exit": 0,
+    "local_experts": 25,
+    "global_experts": 100,
+    "routed_cases_passed": 12,
+    "eager_rows": [5, 20, 2048],
+    "graph_rows": [5, 20],
+    "changing_input_graph_replays_per_rank_per_graph_shape": 4,
+    "empty_source_rank": 3,
+    "expert_counts_match": true,
+    "maximum_absolute_error": 0.225189208984375,
+    "live_output_tolerance": {"rtol": 0.045, "atol": 0.04},
+    "input_manifest_sha256": "dc1831e427b1cedda54e9091ab8f8ae490ae503359d104ac6e4bcab0778f9d34",
+    "results_sha256": "e8b9ec82ae83be13f33465e7ea84cfd0c92646628a24b14304e413d4526d377b",
+    "log_sha256": "4eee30df7101a5ded7a81baa6c858ed2c7136e2f03d5d3b66d32890899bba359"
+  },
+  "ep16_probe": {
+    "routed_only": true,
+    "geometry": "16 ranks by 25 local experts, matching the target physical expert count",
+    "input_manifest_sha256": "d453beebb650c7f0ae31d7c168729782bc5749278c26e56bd73e4c0422a05238",
+    "state": "Queued under the full-node device lease"
+  },
+  "scope_limit": "The routed-only path passed these reference tensors. The fused shared branch remains excluded. EP16, full-model outputs and same-host cold performance need their own validation."
+}

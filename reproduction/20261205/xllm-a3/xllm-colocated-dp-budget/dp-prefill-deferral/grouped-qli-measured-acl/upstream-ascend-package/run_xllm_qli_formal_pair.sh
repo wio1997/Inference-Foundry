@@ -18,6 +18,12 @@ finish() {
 trap finish EXIT
 trap 'exit 143' TERM
 sha256sum --check --quiet preparation.sha256
+for helper in prepare_xllm_context.py run_xllm_aisbench.py; do
+    if [[ ! -s "$helper" || ! -f "$helper" ]]; then
+        printf 'The qualified launcher requires a regular file in its staging directory: %s\n' "$helper" >&2
+        exit 66
+    fi
+done
 
 preceding=$(realpath -- "$(cat preceding-pair.path)")
 diag=$(realpath -- "$(cat verified-profile.path)")

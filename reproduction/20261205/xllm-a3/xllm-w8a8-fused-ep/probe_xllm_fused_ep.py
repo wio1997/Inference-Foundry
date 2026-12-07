@@ -19,23 +19,23 @@ LOCAL_EXPERTS = 24
 TOP_K = 6
 
 
-def weights(rank, device, nz):
-    expert = torch.arange(LOCAL_EXPERTS, device=device) + rank * LOCAL_EXPERTS
-    up = torch.zeros((LOCAL_EXPERTS, HIDDEN, 2 * INTERMEDIATE), dtype=torch.int8, device=device)
-    down = torch.zeros((LOCAL_EXPERTS, INTERMEDIATE, HIDDEN), dtype=torch.int8, device=device)
+def weights(rank, device, nz, local_experts=LOCAL_EXPERTS):
+    expert = torch.arange(local_experts, device=device) + rank * local_experts
+    up = torch.zeros((local_experts, HIDDEN, 2 * INTERMEDIATE), dtype=torch.int8, device=device)
+    down = torch.zeros((local_experts, INTERMEDIATE, HIDDEN), dtype=torch.int8, device=device)
     up[:, 0, 0] = (expert % 4 + 2).to(torch.int8)
     up[:, 0, INTERMEDIATE] = 4
     down[:, 0, 0] = 4
-    scale1 = torch.full((LOCAL_EXPERTS, 2 * INTERMEDIATE), 0.25, dtype=torch.float32, device=device)
-    scale2 = torch.full((LOCAL_EXPERTS, HIDDEN), 0.25, dtype=torch.bfloat16, device=device)
+    scale1 = torch.full((local_experts, 2 * INTERMEDIATE), 0.25, dtype=torch.float32, device=device)
+    scale2 = torch.full((local_experts, HIDDEN), 0.25, dtype=torch.bfloat16, device=device)
     if nz:
         up, down = torch_npu.npu_format_cast(up, 29), torch_npu.npu_format_cast(down, 29)
     return up, down, fused_scale_bits(scale1), fused_scale_bits(scale2)
 
 
-def route(rank, rows, world):
+def route(rank, rows, world, local_experts=LOCAL_EXPERTS):
     ids = ((rank * 23 + torch.arange(rows).unsqueeze(1) * 7 + 17 * torch.arange(TOP_K))
-           % (world * LOCAL_EXPERTS)).to(torch.int32)
+           % (world * local_experts)).to(torch.int32)
     active = (torch.arange(rows) + rank) % 3 != 0
     return ids, active if rank != world - 1 else torch.zeros_like(active)
 
