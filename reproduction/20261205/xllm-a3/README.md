@@ -1178,3 +1178,7 @@ DeepInfer 用相邻八个 head 为一组后，四组 packed Prefill 设备测试
 ### A3 原生 QLI 截断分数探针
 
 独立诊断对象在 mode 2、显式宽度 576 的请求中保留前 512 个原索引，尾部 64 个整数槽记录分数名次 480–543 的 FP32 位型。标准 512 模式沿用原逻辑。三组同卡实验中，诊断宽度的前 512 项与同布局标准请求完全一致。短档和长档精确平分夹具分别有 32/2048 行原生等分，原始和压缩布局的分数区间逐位相同。普通 253952 键的 2048 行分数区间也逐位相同，原始布局的 512 项摘要与实测原对象回执一致。此次提供原生分数采集通道，真实 256K 复验在独立整机运行，原计分配置继续使用原设备包。[原生分数探针回执](virtual-service/qli-token-merge/score-probe/native-score-band-device.json)
+
+### xLLM 共享 KV 冷 32K 正式回执
+
+共享 KV、auto 索引及分页组合在冷 32K/C16 下正式完成 32/32，每条 1024 token。输入、零前缀、零新增编译和 116 个设备归属快照通过核对。独立 SQLite 窗口 3646.12 秒，输出 8.9871 token/s。客户端平均/P99 TTFT 318.660/787.229 秒，平均/P99 TPOT 1430.8/2771.5 ms/token。原候选在另一台 910C 的 8.9799 token/s 属跨机参考，两者尚不能分辨共享 KV 对整模的影响。该服务接续冷 64K 预热。[正式计分独立核对](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/shared-kv-auto-formal32-qualified.json)
