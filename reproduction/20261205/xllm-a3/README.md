@@ -1078,3 +1078,9 @@ xLLM CANN 9.3 同一原生 Sparse MLA 设备包在 C1、C2 的 [1,1] 均通过�
 SGLang 的 FuseEP split 22/5 使用计分时的两套启动参数和 provider，对相同的四档 token ID 输入做固定答案检索。每档 16 个 C16 实际请求，生成上限 64 token，另有 2 个短正控。每个长度均核对两臂输入摘要、模型、镜像和 16 个 worker 实际映射的 provider。运行目录由原测量清单重建，保留原模型挂载。快照、历史映射回执和结果不复制。该回放用于检查任务准确性，吞吐仍沿原 AISBench 口径。[检索运行入口](sglang-decode-replica-reuse/run_sglang_retrieval_quality_pair.sh) [双臂审计](sglang-decode-replica-reuse/audit_sglang_retrieval_quality.py)
 
 xLLM 已核对当前实跑 DSA 图的容量来自全局 KV 长度和 2048-token 的容量桶，旧日志中的 0 来自另一条元数据路径。已有 C1/34816 单卡回执，其他短中档部分 C1/C2 容量仍走完整 KV 展开。新增隔离探针同时比较 5 行、4 请求槽中单条及四条活跃，覆盖 C1/67584、C2/17408、33792、66560。首台备用设备在可见设备检查退出，已在此前通过单卡验证的物理卡上排队。现有计分路径保持原门限。[容量依据及待测矩阵](xllm-v41-csa2-verify-bucket-grid-preflight.json) [设备入口](probe_xllm_csa2_short_verify.py)
+
+### xLLM 冷 128K 与 SGLang 首臂检索回执
+
+CANN 9.3 xLLM 当前引擎完成冷 128K、1024 输出、C16。16 条预热和 32 条正式均匹配冻结数据，前缀命中为零，未检测到编译活动，337 个正式归属样本均为 16 个任务进程。独立 SQLite 复算 3.0634 token/s，平均/P99 TTFT 为 1040.65/2538.24 秒，平均/P99 TPOT 为 4163.0/8732.8 ms/token。按相同边界排序后的服务端与客户端结束时刻最大差约 6.45 ms。真实投机接受率 61.66%，客户端同时等待首 token 和流式输出的区间约 9059.84 秒，后者是客户端活动划分。256K 预热已启动。[正式证据与原始摘要](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-128k-formal-qualified.json)
+
+SGLang split 22 的 32/64/128/256K 固定答案检索各为 16/16 正确，四档共八个短正控均正确，模型和 16 个实际映射 provider 的进程已核对。split 5 在相同环境单独启动，成对准确性仍待完整对照。[split 22 检索回执](sglang-decode-replica-reuse/sglang-split22-retrieval-quality-first-arm.json)
