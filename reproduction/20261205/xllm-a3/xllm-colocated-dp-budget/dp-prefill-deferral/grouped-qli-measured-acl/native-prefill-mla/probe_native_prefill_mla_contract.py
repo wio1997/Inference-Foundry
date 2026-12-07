@@ -39,7 +39,7 @@ def select_rows(committed, width, rng):
     return selection
 
 
-def case(ratio, widths, ops, device):
+def case(ratio, widths, ops, device, diagnose=False):
     rng = torch.Generator().manual_seed(51031 + ratio)
     context = [1537, 2059]
     compact_swa_lengths = [min(WINDOW - 1, end - width) + width for end, width in zip(context, widths, strict=True)]
@@ -79,15 +79,24 @@ def case(ratio, widths, ops, device):
                 "oracle_abs_max": float(oracle.abs().max())}
     swa_pool, swa_table = host_swa.to(device), host_swa_table.to(device)
     cmp_pool, cmp_table = host_cmp.to(device), host_cmp_table.to(device)
-    offsets = torch.tensor([0, widths[0], sum(widths)], dtype=torch.int32, device=device)
-    swa_lengths = torch.tensor(compact_swa_lengths, dtype=torch.int32, device=device)
-    cmp_lengths = torch.tensor(committed, dtype=torch.int32, device=device)
-    cmp_residual = torch.tensor(residual, dtype=torch.int32, device=device) if ratio == 2 else None
-    meta = ops.sparse_flash_mla_metadata(offsets, swa_lengths, cmp_lengths, cmp_residual, HEADS, DIM,
-                                         max(widths), max(compact_swa_lengths), max(committed), TOPK, ratio, WINDOW)
-    result = ops.sparse_flash_mla(query.to(device), swa_pool, swa_table, offsets, swa_lengths, cmp_pool,
-                                 cmp_table, torch.cat(selections).to(device), cmp_lengths, cmp_residual,
-                                 sinks.to(device), meta, scale, ratio, WINDOW).cpu().float()
+    device_query, device_sinks = query.to(device), sinks.to(device)
+    selected = torch.cat(selections)
+
+    def forward(query_slice, swa_pages, cmp_pages, sparse_ids, batches, window_lengths, compressed_lengths,
+                remainders):
+        offsets = torch.tensor([0, *batches], dtype=torch.int32, device=device).cumsum(0, dtype=torch.int32)
+        swa_lengths = torch.tensor(window_lengths, dtype=torch.int32, device=device)
+        cmp_lengths = torch.tensor(compressed_lengths, dtype=torch.int32, device=device)
+        cmp_residual = torch.tensor(remainders, dtype=torch.int32, device=device) if ratio == 2 else None
+        meta = ops.sparse_flash_mla_metadata(offsets, swa_lengths, cmp_lengths, cmp_residual, HEADS, DIM,
+                                             max(batches), max(window_lengths), max(compressed_lengths),
+                                             TOPK, ratio, WINDOW)
+        return ops.sparse_flash_mla(query_slice, swa_pool, swa_pages, offsets, swa_lengths, cmp_pool,
+                                    cmp_pages, sparse_ids.to(device), cmp_lengths, cmp_residual,
+                                    device_sinks, meta, scale, ratio, WINDOW).cpu().float()
+
+    result = forward(device_query, swa_table, cmp_table, selected, widths, compact_swa_lengths, committed,
+                     residual)
     distance = result - oracle
     if not torch.isfinite(result).all():
         raise ValueError("Native MLA returned non-finite values")
@@ -95,6 +104,32 @@ def case(ratio, widths, ops, device):
               "max_abs_error": float(distance.abs().max()), "mean_abs_error": float(distance.abs().mean()),
               "oracle_abs_max": float(oracle.abs().max())}
     print(json.dumps(errors), flush=True)
+    if diagnose:
+        absolute_ends = torch.tensor([end - width + row + 1 for end, width in zip(context, widths, strict=True)
+                                      for row in range(width)], dtype=torch.int32)
+        explicitly_masked = selected.masked_fill(selected >= absolute_ends[:, None, None] // ratio, -1)
+        masked_result = forward(device_query, swa_table, cmp_table, explicitly_masked, widths,
+                                compact_swa_lengths, committed, residual)
+        single = []
+        for seq, width in enumerate(widths):
+            start = sum(widths[:seq])
+            for row in range(width):
+                offset = start + row
+                end = int(absolute_ends[offset])
+                single.append(forward(device_query[offset:offset+1], swa_table[seq:seq+1], cmp_table[seq:seq+1],
+                                      explicitly_masked[offset:offset+1], [1],
+                                      [compact_swa_lengths[seq] - width + row + 1], [end // ratio], [end % ratio]))
+        variants = {"batched": result, "batched_explicit_indices": masked_result, "one_query_per_call": torch.cat(single)}
+        detail = {}
+        for name, observed in variants.items():
+            delta = (observed - oracle).abs()
+            excess = ~torch.isclose(observed, oracle, atol=0.002, rtol=0.006)
+            detail[name] = {
+                "max_abs_error_by_row": delta.flatten(1).amax(dim=1).tolist(),
+                "out_of_tolerance_by_row": excess.flatten(1).sum(dim=1).tolist(),
+                "out_of_tolerance_elements": int(excess.sum()),
+            }
+        return {**errors, "diagnostics": detail, "passed": detail["batched"]["out_of_tolerance_elements"] == 0}
     torch.testing.assert_close(result, oracle, atol=0.002, rtol=0.006)
     return {**errors, "tolerance": {"absolute": 0.002, "relative": 0.006}, "passed": True}
 
@@ -103,6 +138,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("binding", type=Path, nargs="?")
     cli.add_argument("--validate-geometry", action="store_true")
+    cli.add_argument("--diagnose", action="store_true")
     args = cli.parse_args()
     torch.set_num_threads(1)
     if args.validate_geometry:
@@ -120,6 +156,7 @@ if __name__ == "__main__":
     ops = torch.ops.xllm_kernel
     ops.prepare_ascendc_v41_mla()
     device = torch.device("npu:0")
-    records = [case(ratio, widths, ops, device) for ratio in (1, 2) for widths in ([1, 1], [3, 5])]
+    records = [case(ratio, widths, ops, device, args.diagnose) for ratio in (1, 2) for widths in ([1, 1], [3, 5])]
     print(json.dumps({"scope": "Nonconstant paged attention with mixed prefixes and independent causal reference",
                       "binding_sha256": hashlib.sha256(args.binding.read_bytes()).hexdigest(), "cases": records}))
+    raise SystemExit(0 if all(row["passed"] for row in records) else 1)

@@ -37,7 +37,9 @@ def prepare_local_qli(
     if baseline is not None:
         reference = finalize_indices(baseline.squeeze(1), positions[rows], plan.ratio)
         equal = torch.equal(finalized, reference)
-        virtual_pages.record_check(partition, equal)
+        virtual_pages.record_check(
+            partition, equal, positions, candidates, block_table, finalized, reference,
+        )
         if not equal:
             raise RuntimeError("Compact QLI changed finalized logical token positions")
     assert finalized.dtype==torch.int32 and finalized.is_contiguous()

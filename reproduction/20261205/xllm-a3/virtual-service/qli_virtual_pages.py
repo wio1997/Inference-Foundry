@@ -2,6 +2,7 @@
 
 import json
 import os
+from collections import Counter
 from pathlib import Path
 from dataclasses import dataclass
 import torch
@@ -71,6 +72,42 @@ _RECEIPTS = os.environ.get("SGLANG_QLI_VIRTUAL_PAGES_RECEIPTS_DIR")
 _RANK_RECEIPTS = {}
 
 
+def describe_mismatch_row(original_end, candidates, remapped, logical, physical,
+                          block_table, used_keys, virtual, baseline):
+    """Audit one failing row's page map and the finalized index differences."""
+    blocks_per_page = PAGE_ROWS // CANDIDATE_ROWS
+    pages_per_source = SOURCE_PAGE_ROWS // PAGE_ROWS
+    visible = {block for block in candidates if 0 <= block * CANDIDATE_ROWS < original_end}
+    checked_pages = (used_keys + PAGE_ROWS - 1) // PAGE_ROWS
+    page_mismatches = 0
+    for origin, actual in zip(logical[:checked_pages], physical[:checked_pages]):
+        page, offset = divmod(origin, pages_per_source)
+        page_mismatches += block_table[page] * pages_per_source + offset != actual
+    candidate_mismatches = 0
+    for original, mapped in zip(candidates, remapped):
+        restored = -1
+        if mapped >= 0:
+            page, offset = divmod(mapped, blocks_per_page)
+            restored = logical[page] * blocks_per_page + offset if page < checked_pages else None
+        candidate_mismatches += restored != (original if original in visible else -1)
+
+    old = Counter(index for index in baseline if index >= 0)
+    new = Counter(index for index in virtual if index >= 0)
+    return {
+        "used_keys": used_keys,
+        "physical_page_mismatches": page_mismatches,
+        "candidate_remap_mismatches": candidate_mismatches,
+        "baseline_valid_count": sum(old.values()),
+        "virtual_valid_count": sum(new.values()),
+        "missing_from_virtual": sum((old - new).values()),
+        "extra_in_virtual": sum((new - old).values()),
+        "baseline_outside_original_candidates": sum(count for index, count in old.items()
+                                                     if index >= original_end or index // CANDIDATE_ROWS not in visible),
+        "virtual_outside_original_candidates": sum(count for index, count in new.items()
+                                                    if index >= original_end or index // CANDIDATE_ROWS not in visible),
+    }
+
+
 class VirtualPageReuse:
     """The QLI wrappers share one instance for the current forward."""
 
@@ -89,18 +126,42 @@ class VirtualPageReuse:
         self.producer_ratio = ratio
         self.cached = None
 
-    def record_check(self, partition, equal):
-        if not _RECEIPTS or partition.plan.global_end != 262144 or partition.plan.rank != 0:
+    def record_check(self, partition, equal, positions, candidates, table, finalized, reference):
+        plan = partition.plan
+        if not _RECEIPTS or (equal and (plan.global_end != 262144 or plan.rank != 0)):
             return
         rank = partition.tp_rank
         count = _RANK_RECEIPTS.get(rank, 0)
         if count >= 32 and equal:
             return
         event = {
-            "rank": rank, "ratio": partition.plan.ratio, "rows": partition.plan.rows,
-            "causal_end": partition.plan.causal_end, "reused": self.last_reused,
+            "rank": rank, "ratio": plan.ratio, "rows": plan.rows,
+            "causal_end": plan.causal_end, "global_end": plan.global_end, "reused": self.last_reused,
             "finalized_equal": equal,
         }
+        if not equal:
+            try:
+                _, _, state, _ = self.cached
+                changed = (finalized != reference).any(dim=1).nonzero().flatten().cpu().tolist()
+                block_table = table.reshape(-1).cpu().tolist()
+                event["changed_rows"] = len(changed)
+                event["mismatch_rows"] = []
+                for row in changed[:4]:
+                    group = row // GROUP_ROWS
+                    global_row = plan.start + row
+                    position_end = int(positions[global_row].item()) + 1
+                    audit = describe_mismatch_row(
+                        position_end, candidates[global_row, 0].cpu().tolist(),
+                        state.virtual_candidates[row, 0].cpu().tolist(), state.logical[group].cpu().tolist(),
+                        state.physical[group].cpu().tolist(), block_table, int(state.used_keys[group].item()),
+                        finalized[row].cpu().tolist(), reference[row].cpu().tolist(),
+                    )
+                    event["mismatch_rows"].append({
+                        "partition_row": row, "position_end": position_end,
+                        "planned_end": plan.causal_end - plan.rows + row + 1, **audit,
+                    })
+            except (RuntimeError, TypeError, IndexError, ValueError) as exc:
+                event["detail_error"] = type(exc).__name__
         with (Path(_RECEIPTS) / f"rank-{rank}.jsonl").open("a") as out:
             out.write(json.dumps(event) + "\n")
         _RANK_RECEIPTS[rank] = count + 1
