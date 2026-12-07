@@ -1,0 +1,51 @@
+{
+  "scope": "Preparation and validation of a fused W8A8 EP path for the actual DeepSeek-V4.1 xLLM runtime. No associated model throughput change is verified.",
+  "runtime": {
+    "image_config_sha256": "344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+    "cann": "9.3.0",
+    "modeling_sha256": "7bcefdb751657f1cf57d5aaaaca14ae18a149c811378b90eb14a12fc3568e2f7",
+    "layout_source_sha256": "942467021bd80da93293bf23c76cc33980d32d4609c2da027157fde31cd1b3a7",
+    "geometry": {
+      "target_layers": 40,
+      "model_experts": 384,
+      "topk": 6,
+      "hidden": 5120,
+      "intermediate": 2304,
+      "swiglu_clamp": 10
+    }
+  },
+  "observation": {
+    "prior_revision": "217832057ee9875124bdb4f09bb7837378b20ef5",
+    "prior_model_path": "V4.1 passes fused_mc2_group to DeepseekV4MoE; local TP token sharding before fused dispatch, then TP gather.",
+    "current_model_path": "W8A8 candidate gathers DP activations and computes local experts in separately reduced windows; target decode uses the same gathered route when the windowed prefill guard does not apply.",
+    "source_potential": "Restoring only-over-EP expert exchange can remove redundant routing/shared-expert work and per-layer DP activation gather. The change requires numerical qualification and uniform participating rank decisions."
+  },
+  "vendor": {
+    "source_package_commit": "169c53edda45f77821d510711ec5b5ece581b70d",
+    "ascendc_tree": "72f59fb5cc2325d6140e6d6cc70e3e67773c5d43",
+    "operator": "XllmKernelDispatchFFNCombineOp",
+    "op_api": "aclnnXllmKernelDispatchFFNCombine",
+    "package_manifest_sha256": "f42def2cf9de967c21b7ff87e954cc86913b05cf0d576d62b9ec46d5a6d65fc5",
+    "native_device_object_sha256": [
+      "b55fd35bc9c877d60970aa95f80323cb4f868c5d67108b7bef8a976942f785e9",
+      "e8d72dbf5b003d3d68e9f4417f16f954ada600b2409db7aaf839cda8fa41dfa8",
+      "8e15cb0d9ca6166dcca50ea88cf4e9ab3946c693d97ceb3f502dfca0357898d8"
+    ],
+    "vendor_build_exit": 0,
+    "bridge_load_exit": 0,
+    "bridge_sha256": "ac43d0d7bb0ba34bfd148ba762ddf4947775ee1109df63a4a2ad0b00c3dd5551"
+  },
+  "cpu_fixture": {
+    "exit": 0,
+    "log_sha256": "bc0f3c68c4ed40c7df436b2f7aae28650f73daf53def314e5bc410c4742fb045",
+    "tested": "Actual TokenParallelLayout, three 16-rank ownership scenarios, unequal rows, inactive/dummy rows, empty padded wave, restored order and scale bit encoding."
+  },
+  "npu_attempt": {
+    "nd_exit": 1,
+    "nz_exit": 1,
+    "nd_log_sha256": "a83267aa15207c046a823cad7870c9f2953ae7034784f11baddc776b6b4b5023",
+    "nz_log_sha256": "d1dcfef0549ffccc44db614de126546f6ed069570f9dbd308ea57f012f635e8a",
+    "acl_init_507899_records": 8,
+    "stage": "Device initialization failed before first fused operator submission on the spare. Rebound the exact checked vendor and bridge to the previously working node and queued behind its existing model diagnostics with explicit physical 0/1 device leases."
+  }
+}
