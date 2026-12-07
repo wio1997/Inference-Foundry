@@ -15,6 +15,30 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def restage_provider_pin(args, runtime, original_hash, provider_hash):
+    target = "/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/moe/fuseep_dsv41.py:ro"
+    mount, = (
+        arg.partition(":")[0] for i, arg in enumerate(args) if i and args[i - 1] == "-v" and arg.endswith(":" + target)
+    )
+    guard = Path(mount).resolve(strict=True)
+    if not guard.is_relative_to(runtime):
+        raise ValueError("Provider hash guard is outside the private model runtime")
+    before = f"_PROVIDER_SHA256 = '{original_hash}'"
+    body = guard.read_text()
+    if body.count(before) != 1:
+        raise ValueError("The original provider fingerprint no longer matches the guard")
+    replacement = body.replace(before, f"_PROVIDER_SHA256 = '{provider_hash}'", 1)
+    compile(replacement, str(guard), "exec")
+    guard.write_text(replacement)
+    relative = str(guard.relative_to(runtime))
+    path = runtime / "asset-plan.json"
+    plan = json.loads(path.read_bytes())
+    if relative in plan["files"]:
+        plan["files"][relative] = digest(guard)
+        path.write_text(json.dumps(plan, indent=2) + "\n")
+    return {"file": relative, "sha256": digest(guard), "old_provider_sha256": original_hash}
+
+
 def prepare(source, accepted, probe_stage, task_stage):
     container_library = "SGLANG_DSV41_FUSED_MOE_OPAPI="
     baseline = json.loads((source / "fusion-launch-argv.json").read_bytes())
@@ -25,6 +49,7 @@ def prepare(source, accepted, probe_stage, task_stage):
     )
     if not provider_file.is_relative_to("/task") or provider_file.name != "libcust_opapi.so":
         raise ValueError("Unexpected provider location in the measured launch")
+    original_provider_hash = digest(source / provider_file.relative_to("/task"))
     provider_mount = provider_file.parents[2]
     normalized = []
     outputs = {}
@@ -46,15 +71,18 @@ def prepare(source, accepted, probe_stage, task_stage):
         if not library.is_file() or not (runtime / provider_mount.relative_to("/task")).is_dir():
             raise FileNotFoundError("Provider bind mount inputs")
         names = tested[str(split)]["image_kernel_digests"]
+        device_objects = {}
         for name, expected in names.items():
             obj, = provider.rglob(name)
             if digest(obj) != expected:
                 raise ValueError(f"Unexpected provider kernel bytes for {name}")
+            device_objects[str(provider_mount / obj.relative_to(provider))] = expected
         args = json.loads((runtime / "fusion-launch-argv.json").read_bytes())
         if "SGLANG_NPU_ENGRAM_LOOKUP_PREFETCH=1" not in args or "SGLANG_NPU_FUSEEP_ROUTE_WORKSPACE=1" not in args:
             raise ValueError("The two-donor settings were lost")
         if any(arg.endswith(f":{provider_mount}:ro") for arg in args):
             raise ValueError("The measured command already overrides the provider directory")
+        provider_pin = restage_provider_pin(args, runtime, original_provider_hash, digest(library))
         name = f"task18-sglang-fuseep-{task_stage.name.rsplit('.', 1)[-1]}-split-{split}"
         args[args.index("--name") + 1] = name
         mounted = f"{provider}:{provider_mount}:ro"
@@ -72,6 +100,7 @@ def prepare(source, accepted, probe_stage, task_stage):
         outputs[str(split)] = {
             "launch_sha256": digest(launch), "provider_library_sha256": digest(library),
             "provider_container_library": str(provider_file), "provider_package_sha256": tested[str(split)]["package_sha256"],
+            "provider_device_objects": device_objects, "provider_pin": provider_pin,
         }
     if normalized[0] != normalized[1]:
         raise ValueError("The arms differ beyond the provider, name and runtime path")

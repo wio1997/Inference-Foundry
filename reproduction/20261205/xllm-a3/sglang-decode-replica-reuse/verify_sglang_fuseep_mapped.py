@@ -12,6 +12,7 @@ from pathlib import Path
 import json, os, sys
 library = Path(sys.argv[1])
 expected = sys.argv[2]
+objects = json.loads(sys.argv[3])
 actual = sha256(library.read_bytes()).hexdigest()
 if actual != expected:
     raise SystemExit("Provider library hash differs inside the serving container")
@@ -33,7 +34,10 @@ for entry in Path("/proc").iterdir():
                 break
 if len(pids) < 16:
     raise SystemExit(f"Expected the selected provider on all 16 workers, found {len(pids)}")
-print(json.dumps({"provider_sha256": actual, "mapped_processes": len(pids)}))
+for name, digest in objects.items():
+    if sha256(Path(name).read_bytes()).hexdigest() != digest:
+        raise SystemExit(f"Provider device object differs inside the serving container: {name}")
+print(json.dumps({"provider_sha256": actual, "mapped_processes": len(pids), "device_objects": objects}))
 """
 
 
@@ -45,4 +49,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     entry = json.loads(args.preflight.read_bytes())["variants"][args.split]
     subprocess.run(["docker", "exec", args.container, "python3", "-B", "-c", DEVICE_CHECK,
-                    entry["provider_container_library"], entry["provider_library_sha256"]], check=True, timeout=25)
+                    entry["provider_container_library"], entry["provider_library_sha256"],
+                    json.dumps(entry["provider_device_objects"])], check=True, timeout=25)

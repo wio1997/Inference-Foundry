@@ -974,3 +974,7 @@ xLLM 的第二次冷 64K 预热通过 16 条满长、冻结输入、零前缀命
 已从原合格的双供体 SGLang 运行包重建冷 32K 整模两臂，启动配方归一化后仅算子包不同。两个阶段的冻结输入、权重控制和八条计分干命令均通过。整模入口在健康、冒烟和实际 provider 映射核对通过后才启动计分。控制器当前等待整机租约。 [整模预检回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-preflight.json) · [整模入口](sglang-decode-replica-reuse/run_sglang_fuseep_model_pair.sh)
 
 同负载的 xLLM 冷 32K 历史 9.1 包与当前 9.3 包分别测得 115.5281 和 8.9799 token/s。两者实际都回放目标 ACL 图，索引缓存、SWA、图预热、SDK 和源码有差异。当前冷 64K 正式的一个 20 秒只读窗口中，已处理的 Prefill 计数增加约 8192，生成与草稿轮计数未增加。该窗口支持优先核对当前 Prefill 期间的执行和等待，尚不能归因到单一参数。 [启动差异与计数](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-32k-profile-regression-current-window.json)
+
+xLLM 当前 V4.1 分组缓存为 C1/C2 源层分配模型 dtype 的索引张量。历史快路径同时分配 INT8 索引与 FP16 scale，按该格式计费，使用候选块式 QLI V2 与 Sparse MLA。旧版专用 OpAPI 在当前 ARM64 CANN 9.3 镜像能解析相应入口，旧完整 Torch 扩展因缺少 SetExecConfig 无法加载。已提取原 QLI/MLA 两份绑定源码重编译为独立扩展，在同一 Python 进程和当前扩展共同载入并核对 schema。真机单卡探针等待资源，尚未修改现行整模。 [ABI 与构建回执](xllm-colocated-dp-budget/dp-prefill-deferral/xllm-v41-cann93-attention-bridge-abi.json)
+
+SGLang 整模首轮因新包 API 库不在原固定指纹中停在模型就绪前。用两份 EP16 已通过包的共同 API 库指纹重新固定，并在容器核对三个设备对象。控制臂映射覆盖 16 个进程，冷 32K 正式独立复算为 386.998 token/s。候选臂已通过就绪和 provider 核对，正式数据待收。 [重试与控制臂回执](sglang-decode-replica-reuse/fuseep-epilogue-model-pair-provider-pin-retry.json)
