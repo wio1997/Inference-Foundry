@@ -52,6 +52,11 @@ if [[ -n "$engram_lock_overlay" ]]; then
   engram_lock_overlay=$(realpath -- "$engram_lock_overlay")
   [[ -n "$local_smoke_stage" && "$engram_lock_overlay" == "$root/"* && -s "$engram_lock_overlay" ]]
 fi
+pr3011_engram_overlay=${TASK18_XLLM_PR3011_ENGRAM_GATE_OVERLAY:-}
+if [[ -n "$pr3011_engram_overlay" ]]; then
+  pr3011_engram_overlay=$(realpath -- "$pr3011_engram_overlay")
+  [[ "$runtime_profile" == pr3011 && "$pr3011_engram_overlay" == "$root/"* && -s "$pr3011_engram_overlay" ]]
+fi
 csa2_query_tile_overlay=${TASK18_XLLM_CSA2_QUERY_TILE_OVERLAY:-}
 if [[ -n "$csa2_query_tile_overlay" ]]; then
   csa2_query_tile_overlay=$(realpath -- "$csa2_query_tile_overlay")
@@ -192,6 +197,11 @@ if [[ -n "$engram_lock_overlay" ]]; then
   [[ $(sha256sum "$engram_lock_overlay" | cut -d ' ' -f 1) == 182edbbf979c58d66b1549664ede67b0073ed5d4ccc36e778a043d293df63fbb ]]
   python_overlays+=(-v "$engram_lock_overlay:$engram_loader:ro")
 fi
+if [[ -n "$pr3011_engram_overlay" ]]; then
+  engram_gate="$package/xllm/python/models/deepseek_v41_engram.py"
+  [[ $(sha256sum "$engram_gate" | cut -d ' ' -f 1) == de9f867706ac47b6912bf6ccaff88247124095d44afd050b6d2d6c58f10c8c58 ]]
+  python_overlays+=(-v "$pr3011_engram_overlay:$engram_gate:ro")
+fi
 if [[ -n "$csa2_query_tile_overlay" ]]; then
   csa2_attention="$package/xllm/python/attention/csa2_attention.py"
   [[ $(sha256sum "$csa2_attention" | cut -d ' ' -f 1) == 185385106bf9d97fd0d441d2c395a160b3415fbd2c51a9850b00d15f67784131 ]]
@@ -304,6 +314,12 @@ until curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:18518/v1/models >"$r
   sleep 15
 done
 mv -- "$run/models.json.next" "$run/models.json"
+if [[ -n "$pr3011_engram_overlay" ]]; then
+  expected=$(sha256sum "$pr3011_engram_overlay" | cut -d ' ' -f 1)
+  measured=$(docker exec "$name" sha256sum "$engram_gate" | cut -d ' ' -f 1)
+  [[ "$expected" == "$measured" ]]
+  printf '%s\n' "$measured" >"$run/engram-eager-gate-overlay.sha256"
+fi
 trial_request_id=
 request_headers=()
 if [[ -n "$trial_stage" ]]; then
