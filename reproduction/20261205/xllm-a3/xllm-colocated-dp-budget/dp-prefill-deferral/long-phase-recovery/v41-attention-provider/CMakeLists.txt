@@ -33,6 +33,7 @@ npu_op_library(cust_opapi ACLNN
     ${qli_metadata_api} ${sparse_attention_api})
 target_include_directories(cust_opapi PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}" "${ASCEND_CANN_PACKAGE_PATH}/include/aclnn"
+    "${ASCEND_CANN_PACKAGE_PATH}/include/op_common"
     "${ASCEND_CANN_PACKAGE_PATH}/pkg_inc/aicpu" "${ASCEND_AUTOGEN_PATH}")
 target_link_libraries(cust_opapi PRIVATE
     "${ASCEND_CANN_PACKAGE_PATH}/lib64/libopapi.so"

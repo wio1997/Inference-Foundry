@@ -3,8 +3,14 @@ set -euo pipefail
 umask 077
 
 stage=$(realpath -- "$1")
+mode=${2:-full}
+[[ "$mode" = full || "$mode" = host-only ]]
 cd -- "$stage"
 sha256sum --check --quiet source.sha256
+if [[ "$mode" = host-only ]]; then
+    test -s completed-device.sha256
+    sha256sum --check --quiet completed-device.sha256
+fi
 exec {guard}>provider-build.lock
 flock -n "$guard"
 finish() {
@@ -25,9 +31,15 @@ timeout --kill-after=35 3600 docker run --rm --runtime runc --network none --sec
         source /usr/local/Ascend/cann-9.3.0/set_env.sh
         cmake -S /work/source -B /work/build -DCMAKE_BUILD_TYPE=Release \
             -DASCEND_CANN_PACKAGE_PATH=/usr/local/Ascend/cann-9.3.0 -DASCEND_COMPUTE_UNIT=ascend910_93
-        cmake --build /work/build --target binary all --parallel 4
+        if [[ "$1" = full ]]; then
+            cmake --build /work/build --target binary --parallel 4
+        fi
+        cmake --build /work/build --target all --parallel 4
         cmake --install /work/build --prefix /work/install
-    ' >provider-build.log 2>&1
+    ' provider-build "$mode" >provider-build.log 2>&1
+if [[ "$mode" = host-only ]]; then
+    sha256sum --check --quiet completed-device.sha256
+fi
 vendors=install/packages/vendors
 api="$vendors/xllm_kernel/op_api/lib/libcust_opapi.so"
 nm -D --defined-only "$api" | awk '{print $3}' >provider-api-symbols.txt

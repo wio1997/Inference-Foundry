@@ -989,6 +989,6 @@ SGLang 整模首轮因新包 API 库不在原固定指纹中停在模型就绪�
 
 当前 xLLM 的 C1/C2 分组 INT8 索引候选包含源层索引与 FP16 scale 分配、容量估算、QLI V2 请求元数据和候选块传递。固定 A3 镜像中的四组 CPU 对照通过。已用原编译命令生成三个 C++ 对象，并逐字节重现计分引擎后接入这些对象，保留原 ACL scheduler。两种宿主映射均在设备初始化阶段退出，设备上的整合路径仍待验证。[补丁与编译回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli/qualification.json)
 
-CANN 9.3 算子构建仅覆盖 QLI V2、Sparse MLA 及对应 AiCPU 元数据。在该 SDK 中 QLI V2 设备对象已生成。Sparse MLA 两个变体仍有编译活动，整包和真机效果待核对。[构建入口](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/run_xllm_v41_attention_provider_build.sh)
+CANN 9.3 已生成 QLI V2 和两个 Sparse MLA 设备对象。首次安装流程因 QLI 元数据宿主编译缺少 SDK 头文件退出。补入实际存在的 SDK 头文件目录后，仅重编宿主目标并安装，三个设备对象的摘要保持一致。已核对两个 vendor 和八个 ACLNN 导出。新版包已排队做实机复测。[打包回执](xllm-colocated-dp-budget/dp-prefill-deferral/long-phase-recovery/v41-attention-provider/host-pack-receipt.json)
 
-计分中的 xLLM 已完成冷 128K 的 16 条预热，输入、前缀与编译检查通过，32 条正式已开始。SGLang 的 split 22/5 对照已通过 64/128/256K 预检并进入第一组运行。[xLLM 预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli/xllm-v41-128k-warmup-qualified.json) [SGLang 对照入口](sglang-decode-replica-reuse/run_sglang_fuseep_model_pair.sh)
+计分中的 xLLM 已完成冷 128K 的 16 条预热，输入、前缀与编译检查通过，32 条正式已开始。SGLang split 22 对照臂的冷 64K/128K 正式已通过，输出分别为 247.46/158.7379 token/s。256K 与 split 5 仍待计分。[首臂回执](sglang-decode-replica-reuse/fuseep-long-split22-accepted-prefix.json)[xLLM 预热回执](xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli/xllm-v41-128k-warmup-qualified.json) [SGLang 对照入口](sglang-decode-replica-reuse/run_sglang_fuseep_model_pair.sh)
