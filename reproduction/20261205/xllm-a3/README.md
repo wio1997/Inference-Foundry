@@ -900,3 +900,11 @@ packed 配置的 C16、32K 输入及 1024 输出正式窗口完成 32/32，设�
 ### SGLang 32K 真实 C4 Decode 两次图回放
 
 rank 12 的目标步 8、native 257 满足纯 Decode 与本地 C4。沿同一请求 marker 内的两个 Ascend launch connection，唯一关联 Model ID 48 和 49。图设备活动分别为 247 和 2993 条，时间并集为 3.23032 和 38.18112 ms。较大图的 DispatchFFNCombine 40 次、覆盖 16.603 ms，单次中位 425.96 微秒，输入首维固定为 5。另有直接 launch flow 归属的 195 条动态活动，时间并集 3.0725 ms。上述测量覆盖一个诊断轮的指定 rank，图角色待源码或标注核对，不能按该轮推导端到端增益。 [设备归属回执](sglang-short-decode-device/sglang-short-decode-real-device-replay.json) · [图归属入口](sglang-short-decode-device/summarize_sglang_decode_graph_replay.py)
+
+### DeepInfer packed 冷 32K 稳态正式
+
+使用同机已核验 Triton 缓存，正式 C16 的 32 条请求均返回 1024 token，正式编译活动为零，设备八次归属采样均为任务独占。SQLite 独立核对得到 171.8183 token/s；同机 head32 为 116.7942，提升约 47.1%，同机 vLLM 参考为 369.0704。平均/P99 TTFT 为 22.288/44.760 秒、TPOT 为 67.8/141.1 ms/token。相同 packed 配方已接续其余三档。 [正式回执](deepinfer-packed-service/packed-32k-steady-qualified.json)
+
+### SGLang 五行 FuseEP 的四设备对照
+
+固定真实图采样中的 BF16/W8A8、H5120、I2304、25 本地专家、top-6 与 clamp10。四逻辑设备的真实 ACL Graph 中，本地和对端路由以及容量 120/1920 的输出、路由计数一致，耗时差异没有稳定方向。固定五行张量与远程路由，设置 0、1、5 个有效行，四 rank 中位数的中位数约为 0.187、0.274、0.681 ms，说明载荷变化仍能明显改变算子延迟。生产 EP16 仍需实测。 [设备与复算回执](sglang-decode-fused-ep-probe/fuseep-small-rows-route-capacity-and-active-device.json)
