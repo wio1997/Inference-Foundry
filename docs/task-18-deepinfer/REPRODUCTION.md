@@ -34,3 +34,5 @@ bash "$PACKED_DIR/run_deepinfer_pr285_single.sh" "$MODEL" "$POOL" formal
 | W8A8 路由 | EP16 真实设备、合成专家权重，统一 padding 后逐值一致，局部设备图耗时低 2.71% | [混合行数](../../reproduction/20261208/deepinfer-a3/deepinfer-w8-mega-moe/route-probe-ep16-mixed-qualified.json) |
 
 保持原候选数据和服务护栏。发生 OOM、取卡失败或测量窗口编译时保留原件，再从项目已有锁入口恢复。已接受的配置和设备探针不互相外推。
+
+需要分辨 Prefill、Decode 的真实设备时间时，使用[定点诊断入口](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/run_deepinfer_phase_window.sh)。它从冻结冷 128K 输入发送 16 条诊断请求，每条输出 128 token，在一个 driver 采一个实际 Prefill 和一个 Decode step。探针显式同步 NPU，窗口仅用于归因。启用条件和当前状态见[预检](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/trace-preflight.json)。
