@@ -27,6 +27,10 @@ until [[ -s "$current/queue.exit" ]]; do
     sleep 20
 done
 cp -- "$current/queue.exit" cold256-observed.exit
+if [[ $(cat cold256-observed.exit) != 0 ]]; then
+    printf 'classify-predecessor-container-exit-before-device-reuse\n' >queue.phase
+    exit 76
+fi
 seed=
 if [[ -s "$current/formal.exit" && -s "$current/launch-review.json" ]]; then
     seed="$current"

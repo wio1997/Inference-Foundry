@@ -29,6 +29,10 @@ until [[ -s "$short/queue.exit" ]]; do
     sleep 20
 done
 cp -- "$short/queue.exit" short-observed.exit
+if [[ $(cat short-observed.exit) != 0 ]]; then
+    printf 'classify-predecessor-container-exit-before-device-reuse\n' >queue.phase
+    exit 76
+fi
 printf 'starting-bounded-sglang-256k-interval-2\n' >queue.phase
 bash run_sglang_a3_tail_formal.sh "$stage" "$stage/smoke-reference" "$pool" "$legacy" "$recipe" "$control" \
     262144 >formal-controller.log 2>&1
