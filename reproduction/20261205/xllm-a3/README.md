@@ -1375,3 +1375,5 @@ SGLang 冷 256K Engram 对照在原节点整机等待退出 73，两臂均未启
 跨轮补位的同机对照完成。32K 正式实际跨轮一次，吞吐从 442.4977 提至 468.7332 token/s（+5.93%），P99 TTFT 从 12.6641 增至 16.7361 秒。64K 正式没有跨轮，吞吐从 361.2693 降至 355.2510 token/s（−1.67%），控制配方继续作为 64K 的结果。两档均通过独立计时复核和固定答案。32K 的吞吐提高伴随首字时延变化，保留为单次独立候选。 [短档同机回执](sglang-a3-bounded-replay/a3-short-refill-spare-qualified.json)
 
 冻结 32K 补位候选后，单独替换为此前核验过的 FuseEP split 5 包。实际当前算子对象与该包的三份对象摘要均有差异。候选已接续，计分前核对实际容器的库映射和三份设备对象。 [组合预检](sglang-a3-bounded-replay/a3-short-split5-preflight.json) · [同机接续入口](sglang-a3-bounded-replay/run_split5_after_xllm.sh)
+
+split 5 对照实际在 16 个进程读回库映射及 3 个设备对象。冷 32K 为 415.7698 token/s，对补位候选 468.7332 下降 11.30%。平均/P99 TTFT 为 4.8327/9.9550 秒，TPOT 为 30.1/53.1 ms/token。32 条正式满长、固定答案 16/16。该组合保留作首字延迟取舍证据，当前最高吞吐沿用上一个补位候选。 [正式回执](sglang-a3-bounded-replay/a3-short-split5-qualified.json)
