@@ -12,6 +12,8 @@ legacy=$(realpath -e -- "$7")
 reference_tools=$(realpath -e -- "$8")
 packed_manifest=$(realpath -e -- "$9")
 source_bundle=${10}
+handoff=${11:-normal}
+[[ "$handoff" == normal || "$handoff" == profile-stop-timeout ]]
 cd -- "$job"
 exec {guard}>pair.lock
 flock -n "$guard"
@@ -37,6 +39,7 @@ printf '%s\n' \
     "3048ef61a9bb6bb5f4b5e15edd8d582afbce138e995e085e97e2630834075273  $launch" \
     "6b95784631f03f8b355d83430fd98edb85886c2d05089960688b8d0272839f35  $source_arm/model-overlay.json" \
     "bb0bc267da8d264553a718b94668f5f0373a93c2e58018b6aa78adefe9489541  $source_arm/seed_physical_ca.py" \
+    "f9884f0ad5f717fc803426adbdd1f168f98e34c6a88b84741202526ca2a90efb  $source_arm/moe_candidate.py" \
     "073fb15f8b98846ea290d7afcb93818f986ef9302c5d71442c75aef55edb7285  $source_arm/packed-overlay.sha256" \
     "834e386899cfa77cfbc54c0175281c09adea577b66f89677972e60f0d92e0e08  $packed_manifest" |
     tee reference.sha256 | sha256sum --check --strict
@@ -44,14 +47,22 @@ printf '%s\n' \
 (cd -- "$source_arm/packed-source" && sha256sum --check --strict --quiet "$packed_manifest")
 (cd -- "$model" && sha256sum --check --strict --quiet "$root/model-controls.sha256")
 
+model_files=(packed-overlay.sha256 model-overlay.json seed_physical_ca.py probe_deepinfer_head32_quality.py run_xllm_aisbench.py moe_candidate.py)
+for rel in "${model_files[@]}"; do test -f "$source_arm/$rel"; done
 for minimum in 3 0; do
     arm="$job/arm-$minimum"
     mkdir -- "$arm"
     while read -r _ rel; do cp -p -- "$source_arm/$rel" "$arm/$rel"; done <"$source_arm/packed-overlay.sha256"
-    cp -p -- "$source_arm/"{packed-overlay.sha256,model-overlay.json,seed_physical_ca.py,probe_deepinfer_head32_quality.py,run_xllm_aisbench.py} "$arm/"
+    for rel in "${model_files[@]}"; do
+        cp -p -- "$source_arm/$rel" "$arm/$rel"
+        cmp -- "$source_arm/$rel" "$arm/$rel"
+    done
     cp -a --reflink=auto -- "$source_arm/packed-source" "$arm/"
     (cd -- "$arm/packed-source" && sha256sum --check --strict --quiet "$packed_manifest")
     (cd -- "$arm" && sha256sum --check --strict --quiet packed-overlay.sha256)
+    for rel in config.py environ.py _so/ascend-910c-cann9.2-aarch64/_C.cpython-312-aarch64-linux-gnu.so model_executor/models/v4_modules/mlp.py; do
+        test -f "$arm/packed-source/deepinfer/$rel"
+    done
     python3 -B - "$launch" "$arm/launch.sh" <<'PY'
 from pathlib import Path
 import sys
@@ -90,7 +101,27 @@ until [[ -s "$predecessor/profile.exit" ]]; do
     ((SECONDS < deadline)) || exit 75
     sleep 30
 done
-[[ $(cat "$predecessor/profile.exit") == 0 ]] || exit 77
+previous_exit=$(cat "$predecessor/profile.exit")
+if [[ "$handoff" == profile-stop-timeout ]]; then
+    [[ "$previous_exit" == 1 ]] || exit 77
+    ! kill -0 "$pid" 2>/dev/null || exit 77
+    grep -Fq 'socket.timeout: timed out' "$predecessor/profile-runner.log" || exit 77
+    profile_stage=$(realpath -e -- "$(cat "$predecessor/cold32-profile-stage.path")")
+    profile_run=$(realpath -e -- "$(cat "$profile_stage/run.path")")
+    profile_container="task18-xllm-${profile_run##*/}"
+    [[ $(docker inspect --format '{{.State.Running}}' "$profile_container" 2>/dev/null || true) != true ]] || exit 77
+    python3 -B - "$profile_run/cold32-prefill-profile-capture.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+capture = json.loads(Path(sys.argv[1]).read_bytes())
+assert capture['start_http_status'] == 200 and len(capture['samples']) == 16
+assert 'stop_http_status' not in capture and not capture.get('capture_succeeded', False)
+PY
+else
+    [[ "$previous_exit" == 0 ]] || exit 77
+fi
 
 printf 'receiving-verified-deepinfer-native-overlay\n' >pair.phase
 bundle="$job/bundle"
