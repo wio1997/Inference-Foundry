@@ -11,6 +11,7 @@ from pathlib import Path
 PROFILES = (32768, 65536, 131072, 262144)
 DRAFT_COMPARATORS = ("vllm", "deepinfer", "xllm")
 STANDALONE = ("stock_sglang", *DRAFT_COMPARATORS)
+REPLACEMENT_ROLES = ("xllm", "deepinfer", "fused_sglang")
 LATENCIES = ("ttft_mean_ms", "ttft_p99_ms", "tpot_mean_ms", "tpot_p99_ms")
 
 
@@ -115,9 +116,10 @@ def summarize(inputs, replacements=None):
     for role, paths in (replacements or {}).items():
         if not paths:
             continue
-        if role not in ("xllm", "deepinfer"):
-            raise ValueError(f"Unexpected standalone replacement role: {role}")
-        candidates, candidate_sources, candidate_spans = read_profiles(paths, role)
+        if role not in REPLACEMENT_ROLES:
+            raise ValueError(f"Unexpected replacement role: {role}")
+        engine = "sglang" if role == "fused_sglang" else role
+        candidates, candidate_sources, candidate_spans = read_profiles(paths, engine)
         for length, measurement in candidates.items():
             previous = records[role][length]
             if measurement["fixed_answer_quality"] is None:
@@ -189,8 +191,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for role in (*STANDALONE, "fused_sglang"):
         parser.add_argument("--" + role.replace("_", "-"), type=Path, nargs="+", required=True)
-    for role in ("xllm", "deepinfer"):
-        parser.add_argument(f"--{role}-replacement", type=Path, nargs="+", default=[])
+    for role in REPLACEMENT_ROLES:
+        parser.add_argument(f"--{role.replace('_', '-')}-replacement", type=Path, nargs="+", default=[])
     args = vars(parser.parse_args())
-    replacements = {role: args.pop(role + "_replacement") for role in ("xllm", "deepinfer")}
+    replacements = {role: args.pop(role + "_replacement") for role in REPLACEMENT_ROLES}
     print(json.dumps(summarize(args, replacements), indent=2))
