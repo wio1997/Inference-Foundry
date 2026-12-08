@@ -8,6 +8,7 @@ pool=$(realpath -- "$3")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -- "$4")
 recipe=$(realpath -- "$5")
+previous=${6:-}
 cd "$stage"
 exec {guard}>formal.lock
 flock -n "$guard"
@@ -47,6 +48,63 @@ assert smoke['base_launch_sha256'] == formal['baseline_launch_sha256']
 for name, expected in smoke['overlay_sha256'].items():
     assert hashlib.sha256((Path('overlay') / name).read_bytes()).hexdigest() == expected
 PY
+
+if [[ -n "$previous" ]]; then
+    previous=$(realpath -- "$previous")
+    printf 'waiting-previous-formal\n' >formal.phase
+    deadline=$((SECONDS + 14400))
+    pid=$(cat "$previous/formal.pid")
+    until [[ -s "$previous/formal.exit" ]]; do
+        kill -0 "$pid"
+        ((SECONDS < deadline)) || exit 75
+        sleep 20
+    done
+    python3 -B - "$previous" <<'PY' >compile-seed.json
+import hashlib
+import json
+from pathlib import Path
+import shlex
+import shutil
+import sys
+
+old = Path(sys.argv[1]).resolve(strict=True)
+new = Path.cwd()
+before, after = (json.loads((root / 'launch-review.json').read_text()) for root in (old, new))
+for key in ('baseline_launch_sha256', 'input_manifest_sha256', 'measured_source_manifest_sha256'):
+    if before[key] != after[key]:
+        raise ValueError('The previous benchmark used different serving input assets')
+for file in (new / 'overlay').iterdir():
+    if file.read_bytes() != (old / 'overlay' / file.name).read_bytes():
+        raise ValueError(f'The replay overlay changed: {file.name}')
+
+def cache(root):
+    value, = [arg.split('=', 1)[1] for arg in shlex.split((root / 'launch.sh').read_text())
+              if arg.startswith('TRITON_CACHE_DIR=')]
+    return Path(value).relative_to('/task')
+
+relative = cache(old)
+if relative != cache(new):
+    raise ValueError('The Triton cache path changed inside the two containers')
+source = (old / 'runtime' / relative).resolve(strict=True)
+target = (new / 'runtime' / relative).resolve(strict=True)
+source.relative_to(old / 'runtime')
+target.relative_to(new / 'runtime')
+copied = {}
+for file in sorted(source.rglob('*')):
+    if file.is_symlink():
+        raise ValueError('The previous Triton cache contained a symlink')
+    if not file.is_file() or file.suffix in ('.lock', '.tmp'):
+        continue
+    name = file.relative_to(source)
+    destination = target / name
+    destination.parent.mkdir(exist_ok=True, parents=True)
+    if destination.exists() and destination.read_bytes() != file.read_bytes():
+        raise ValueError(f'Different compiled input already staged: {name}')
+    shutil.copy2(file, destination)
+    copied[str(name)] = hashlib.sha256(destination.read_bytes()).hexdigest()
+print(json.dumps({'files_sha256': copied, 'device_binaries': sum(p.endswith('.npubin') for p in copied)}, indent=2))
+PY
+fi
 
 printf 'acquiring-full-node\n' >formal.phase
 source ./acquire_910c_node.sh

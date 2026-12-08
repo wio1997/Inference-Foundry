@@ -14,6 +14,8 @@ DP 修正后，整模四条生成冒烟通过，16 个 rank 均见证 972→128 
 
 冷 256K 首次计分在预热触发长上下文 QLI 分支时发现运行目录缺少 Python 模块。现按实际部署的 `PYTHONPATH` 复制模块和扩展，已在新服务确认关键导入可解析。冻结输入和有界回放代码沿用，计分待完成。[计分运行目录修复](reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/a3-tail-formal-import-recovery.json)
 
+修复后的冷 256K 已在真实输入上触发 8192→128 行回放，并复用对齐的 SWA 页。计分门禁按检查点的 20 个全跨度层核查 40 组大行数投影，并核对真正执行 8192 行的 C2 QLI。短行数值门禁和冻结评分口径保持。[有界回放计分预检](reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/a3-tail-formal-bounded-readiness.json)
+
 | 分支 | 内容 |
 | --- | --- |
 | [xLLM 单框架](https://github.com/wio1997/Inference-Foundry/tree/xllm-dsv4.1flash1017-910c-261208) | A3 和 #3011 构建、有效参数、冷态回执及调优过程 |
