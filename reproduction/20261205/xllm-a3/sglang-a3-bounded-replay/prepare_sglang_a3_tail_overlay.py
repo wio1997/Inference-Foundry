@@ -7,6 +7,7 @@ from pathlib import Path
 
 BACKEND_SHA256 = "234aeac7eeb5546e53635e694fe98aee82be6892a2f577dff99319a72cd934b2"
 HOOK_SHA256 = "3d1970e11d8061e8cdcb04720f7091d85243f484b54f99a1bb33d6b54fea3f9c"
+FORWARD_BATCH_SHA256 = "e399f70ba5d500cc76c488782596ae0db9c6b053c901fcaba66696ff596f03ef"
 
 
 def source(path, expected):
@@ -121,14 +122,47 @@ def argument_overlay(path):
 """)
 
 
+def forward_batch_overlay(path):
+    code = source(path, FORWARD_BATCH_SHA256)
+    original = """            if local_late_rows is not None:
+                late_rows = torch.empty(sync_group_size, dtype=torch.int64)
+                all_gather_single(
+                    late_rows,
+                    torch.tensor([local_late_rows], dtype=torch.int64),
+                    group=get_parallel().tp_group.cpu_group,
+                )
+                self.global_late_layer_num_tokens_cpu = late_rows.tolist()
+"""
+    candidate = """            if local_late_rows is not None:
+                parallel = get_parallel()
+                if getattr(model_runner.attn_backend, "_a3_tail_enabled", False):
+                    from a3_tail_dp_exchange import gather_a3_tail_rows
+
+                    self.global_late_layer_num_tokens_cpu = gather_a3_tail_rows(
+                        local_late_rows, sync_group_size, parallel, all_gather_single
+                    )
+                else:
+                    late_rows = torch.empty(sync_group_size, dtype=torch.int64)
+                    all_gather_single(
+                        late_rows,
+                        torch.tensor([local_late_rows], dtype=torch.int64),
+                        group=parallel.tp_group.cpu_group,
+                    )
+                    self.global_late_layer_num_tokens_cpu = late_rows.tolist()
+"""
+    return replace(code, original, candidate)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backend", type=Path)
     parser.add_argument("argument_hook", type=Path)
+    parser.add_argument("forward_batch", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     outputs = {"a3_backend_candidate.py": backend_overlay(args.backend),
-               "deepseek_v4_hook.py": argument_overlay(args.argument_hook)}
+               "deepseek_v4_hook.py": argument_overlay(args.argument_hook),
+               "forward_batch_info.py": forward_batch_overlay(args.forward_batch)}
     for name, code in outputs.items():
         compile(code, name, "exec")
     args.output.mkdir(exist_ok=False)
