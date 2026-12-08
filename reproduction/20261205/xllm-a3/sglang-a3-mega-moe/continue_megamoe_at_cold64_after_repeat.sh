@@ -29,7 +29,10 @@ until [[ -s "$repeat/pair.exit" ]]; do
     ((SECONDS < deadline)) || exit 75
     sleep 30
 done
-[[ $(cat "$first/pair.exit") == 0 && $(cat "$repeat/pair.exit") == 0 ]]
+[[ $(cat "$repeat/pair.exit") == 0 ]]
+if [[ -d "$first" ]]; then
+    [[ $(cat "$first/pair.exit") == 0 ]]
+fi
 python3 -B - "$first" "$repeat" <<'PY' >direction-check.json
 import json
 from pathlib import Path
@@ -37,6 +40,17 @@ import sys
 
 results = []
 for path in map(Path, sys.argv[1:]):
+    if path.is_file():
+        prior = json.loads(path.read_bytes())
+        w = prior["workload"]
+        assert (w["input_tokens"], w["output_tokens"], w["formal_requests"], w["concurrency"]) == (32768, 1024, 32, 16)
+        q = prior["formal_fixed_answer_quality_per_arm"]
+        assert (q["exact_outputs"], q["exact_positive_controls"]) == (16, 2)
+        results.append({
+            "control": prior["native"]["output_tps"],
+            "candidate": prior["scoped_mega_moe"]["output_tps"],
+        })
+        continue
     scores = {}
     for role in ("control", "candidate"):
         arm = Path((path / f"{role}.path").read_text().strip())

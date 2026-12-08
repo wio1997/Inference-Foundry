@@ -42,9 +42,9 @@ EOF
     (cd -- "$mhc_seed" && test ! -e lock && sha256sum --check --strict --quiet "$job/mhc-host-seed.sha256")
 fi
 printf 'waiting-for-prior-pair\n' >queue.phase
-predecessor=$(cat "$prior/pair.pid")
 deadline=$((SECONDS+7200))
 until [[ -s "$prior/pair.exit" ]]; do
+    predecessor=$(cat "$prior/pair.pid")
     kill -0 "$predecessor" 2>/dev/null || [[ -s "$prior/pair.exit" ]] || exit 76
     ((SECONDS < deadline)) || exit 75
     sleep 30
