@@ -14,6 +14,8 @@ source_bundle=$9
 engine_sha=${10}
 manifest_sha=${11}
 [[ "$engine_sha" =~ ^[0-9a-f]{64}$ && "$manifest_sha" =~ ^[0-9a-f]{64}$ ]]
+recovery_seed=${12:-}
+recovery_seed_sha=${13:-}
 cd -- "$job"
 exec {guard}>pair.lock
 flock -n "$guard"
@@ -31,12 +33,19 @@ read -r runner_sha runner <"$trace/trace-launcher.sha256"
 [[ "$runner_sha" == 879cc2ecb81e1deba25f03d236ae5d519932027b798a76aea05e2a8d60aeab90 ]]
 root=$(dirname -- "$runner")
 seed="$root/pr3011-triton-seed.MbGYxJ"
+seed_sha=7c470e10bd0d3aa02bde3c70fb941eb4221d679c562789014d93c48227879917
+if [[ -n "$recovery_seed" ]]; then
+    seed=$(realpath -e -- "$recovery_seed")
+    [[ "$recovery_seed_sha" =~ ^[0-9a-f]{64}$ ]]
+    seed_sha=$recovery_seed_sha
+    [[ $(awk '$2 == "xllm" {print $1}' "$seed/runtime/runtime.sha256") == "$engine_sha" ]]
+fi
 engram="$root/engram-eager-recovery.KM1lzZ/deepseek_v41_engram.py"
 previous_run=$(realpath -e -- "$(cat "$trace/cold32-run.path")")
 printf '%s\n' \
     "78a26aa522baf72fa3a8d616fd3b745937f085eedcea2bb5f3c8ebb68ef38f98  $job/known_hosts" \
     "$runner_sha  $runner" \
-    "7c470e10bd0d3aa02bde3c70fb941eb4221d679c562789014d93c48227879917  $seed/triton-seed/seed-manifest.json" \
+    "$seed_sha  $seed/triton-seed/seed-manifest.json" \
     "8b6a7d18e52cacff9e79c01a86e99e0ff992b04e5deb8fd2458171f00807d603  $engram" \
     "82dc83f8e082a29b0cb705cfadaa899ee0a83ff2e6e5d668b780f2057f7b86fe  $previous_run/fixed-answer-32768.json" |
     sha256sum --check --strict
