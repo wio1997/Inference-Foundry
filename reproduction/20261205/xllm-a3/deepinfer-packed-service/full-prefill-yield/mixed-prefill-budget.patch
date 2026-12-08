@@ -1,0 +1,132 @@
+--- a/csrc/engine/scheduler.hpp
++++ b/csrc/engine/scheduler.hpp
+@@ -106,6 +106,11 @@
+         TORCH_CHECK_GE(prefill_attempt_interval, 1);
+         prefill_any_attempt_interval = scheduler_config.attr("prefill_any_attempt_interval").cast<int>();
+         TORCH_CHECK_GE(prefill_any_attempt_interval, 1);
++        mixed_prefill_max_tokens = py::getattr(scheduler_config, "mixed_prefill_max_tokens", py::int_(0)).cast<int>();
++        TORCH_CHECK(mixed_prefill_max_tokens == 0 ||
++            (chunked_prefill && mixed_prefill_max_tokens >= std::max({block_size, cp_align, lookahead_tokens}) &&
++             mixed_prefill_max_tokens <= max_num_batched_tokens),
++            "mixed prefill budget must be zero or a valid chunked-prefill budget");
+         use_cpu_dp_group = dp_group->getBackendName() == "gloo";
+         dp_size = dp_group->getSize();
+         dp_rank = dp_group->getRank();
+@@ -288,7 +293,7 @@
+         switch (engine_type) {
+         case EngineType::PROMPT:
+             // PROMPT 引擎只做 prefill，即使没调度到请求也返回（空的）prefill 结果
+-            return _schedule_prefill(acquire);
++            return _schedule_prefill(acquire, max_num_batched_tokens);
+         case EngineType::COMPLETION:
+             // COMPLETION 引擎只做 decode
+             return _schedule_decode(acquire);
+@@ -305,6 +310,10 @@
+             // prompt step 会把 decode_step 清零（见 schedule()），所以刚做完 prefill 的下一步
+             // decode_step==0，又落在 ALL 点上：想连着 prefill 同样要全员有活。
+             // decode_step 各 rank 一致，投票的次数和语义全组对得上，不会卡在 allreduce。
++            if (yield_after_mixed_prefill) {
++                yield_after_mixed_prefill = false;
++                return _schedule_decode(acquire);
++            }
+             bool is_any_point = (decode_step != 0) && (decode_step % prefill_any_attempt_interval == 0);
+             bool is_all_point = (decode_step % prefill_attempt_interval == 0);
+             if (!is_any_point && !is_all_point) {
+@@ -312,7 +321,17 @@
+             }
+             bool want = (get_gpu_cache_usage() <= GPU_CACHE_PREFILL_WATERMARK) && _has_prefill_waiting();
+             bool do_prefill;
+-            if (is_any_point) {
++            bool mixed = false;
++            if (mixed_prefill_max_tokens > 0) {
++                const int radix = dp_size + 1;
++                const bool has_decode = std::any_of(running.begin(), running.end(),
++                    [](const SequencePtr &seq) { return !seq->is_finished(); });
++                // A single all-reduce produces both counts without a carry from want.
++                const int votes = _dp_allreduce(static_cast<int>(want) + radix * has_decode, c10d::ReduceOp::SUM);
++                const int prefill_ranks = votes % radix;
++                do_prefill = is_any_point ? prefill_ranks != 0 : prefill_ranks == dp_size;
++                mixed = votes >= radix;
++            } else if (is_any_point) {
+                 do_prefill = (_dp_allreduce(want ? 0 : 1, c10d::ReduceOp::MIN) == 0); // ANY：任一 rank 想做即触发
+             } else {
+                 do_prefill = (_dp_allreduce(want ? 1 : 0, c10d::ReduceOp::MIN) == 1); // ALL：全员想做才触发
+@@ -322,7 +341,8 @@
+             }
+             std::unique_ptr<SchedulerOutputs> outputs;
+             if (want) {
+-                outputs = _schedule_prefill(acquire);
++                const int batch_tokens = mixed ? mixed_prefill_max_tokens : max_num_batched_tokens;
++                outputs = _schedule_prefill(acquire, batch_tokens);
+             }
+ 
+             // 第二轮投票：确认这轮真有 rank 排出了 prefill。want 只看了 waiting 非空，
+@@ -333,6 +353,8 @@
+             if (!any_scheduled) {
+                 return _schedule_decode(acquire);
+             }
++            // Even a DP rank with an empty local prefill must select the same next mode.
++            yield_after_mixed_prefill = mixed;
+             if (outputs) {
+                 return outputs;
+             }
+@@ -348,7 +370,7 @@
+     /// 对于 NORMAL 引擎，若本轮没有调度到任何 prompt（scheduled 与 ignored 均为空）则返回 nullptr，
+     /// 由 _schedule 决定是否转为 decode；其它引擎类型总是返回 SchedulerOutputs。
+     /// @note 需要在持有 BlockManagerMutexAcquire 的情况下调用。
+-    std::unique_ptr<SchedulerOutputs> _schedule_prefill(BlockManagerMutexAcquire &acquire) {
++    std::unique_ptr<SchedulerOutputs> _schedule_prefill(BlockManagerMutexAcquire &acquire, int batch_tokens) {
+         std::vector<SequencePtr> ignored_seqs;
+         std::vector<SequencePtr> scheduled;
+         std::vector<int> seqlens_q;
+@@ -441,6 +463,9 @@
+                 break;
+             }
+ 
++            if (batch_tokens != max_num_batched_tokens && num_batched_tokens >= batch_tokens) {
++                break;
++            }
+             if (prefill_sum_seqlen_k_remain < seq->get_len()) {
+                 LOG_WARN("prefill_sum_seqlen_k will exceed limit ({})", prefill_max_sum_seqlen_k);
+                 break;
+@@ -467,8 +492,8 @@
+             // 满足下面的条件才会对 prompt 做截断 (截断到基础长度)：
+             // 加上当前这个 prompt 后会超过基础长度
+             /// @note 算剩余token时要考虑到cp的pad
+-            if (seq_workload > (max_num_batched_tokens - num_batched_tokens) / cp_align * cp_align) {
+-                new_workload = std::min(seq_workload, (max_num_batched_tokens - num_batched_tokens) / cp_align * cp_align);
++            if (seq_workload > (batch_tokens - num_batched_tokens) / cp_align * cp_align) {
++                new_workload = std::min(seq_workload, (batch_tokens - num_batched_tokens) / cp_align * cp_align);
+                 seqlen_q = new_workload;
+                 TORCH_CHECK(
+                     seqlen_q < seq_workload, "_schedule: is_chunked must be true:, seqlen_q:", seqlen_q, " seq_workload: ", seq_workload);
+@@ -1191,6 +1216,8 @@
+     // 防止孤立 rank 的 prefill 被 ALL 投票无限饿死
+     // （scheduler_config.prefill_any_attempt_interval，默认取自 DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL=100）
+     int prefill_any_attempt_interval;
++    int mixed_prefill_max_tokens;
++    bool yield_after_mixed_prefill = false;
+ };
+ 
+ inline void process_MTPInfo(
+--- a/deepinfer/config.py
++++ b/deepinfer/config.py
+@@ -203,6 +203,7 @@
+         self.prefill_attempt_interval = prefill_attempt_interval
+         # NORMAL 引擎 ANY 保底投票点间隔：任一 rank 有活即集体 prefill，防饿死
+         self.prefill_any_attempt_interval = prefill_any_attempt_interval
++        self.mixed_prefill_max_tokens = envs.DEEPINFER_MIXED_PREFILL_MAX_TOKENS
+         self._verify_args()
+ 
+     def _verify_args(self) -> None:
+--- a/deepinfer/environ.py
++++ b/deepinfer/environ.py
+@@ -187,6 +187,8 @@
+     各 rank 在集体 prefill 前累积待处理的 prompt。"""
+     DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL = EnvVar.int(default=100)
+     "ANY 保底间隔：任一 rank 有活就集体 prefill，孤立 rank 最多等这么多个 decode step"
++    DEEPINFER_MIXED_PREFILL_MAX_TOKENS = EnvVar.int(default=0)
++    "Chunk budget while a colocated DP rank decodes. The full budget enables yielding only. Zero disables it."
+     DEEPINFER_ZERO_OVERHEAD_SCHEDULING = EnvVar.bool()
+ 
+     # -- Logging --
