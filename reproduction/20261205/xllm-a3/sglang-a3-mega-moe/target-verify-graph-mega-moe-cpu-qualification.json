@@ -1,0 +1,74 @@
+{
+  "required_environment": {
+    "SGLANG_DSV41_ROUTED_MEGA_MOE_GRAPH_ONLY": "1",
+    "SGLANG_DSV41_ROUTED_MEGA_MOE": "1"
+  },
+  "scope": {
+    "runner": "target verify",
+    "synchronized_dp_graph": true,
+    "tokens_per_request": 5,
+    "max_common_dispatch_rows": 20
+  },
+  "baseline_sha256": {
+    "fuseep_dsv41.py": "006ef9979dcd9a8c3c971ee1f339ff68abed5312fe397303a2b960c213af0769",
+    "decode_cuda_graph_runner.py": "7a2665a6976511651cb6dae997398b8954ca47f54cdd74b6b402fa2ff5d944f5"
+  },
+  "overlays": {
+    "fuseep_dsv41.py": {
+      "sha256": "c9878561432789c6d0bfc5e21b8720a0a7c3d27715cfe5f1424d42ec5661951e",
+      "container_path": "/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/moe/fuseep_dsv41.py"
+    },
+    "decode_cuda_graph_runner.py": {
+      "sha256": "cfc19d2f0e5b14263c4b1c78e3e092372fa61b34166b7de446a3a963cd45b501",
+      "container_path": "/sgl-workspace/sglang/python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py"
+    }
+  },
+  "cpu_verification": {
+    "source": "AST-extracted actual provider and runner selectors with a CPU adapter stand-in",
+    "passed": true,
+    "cases": [
+      "legacy all-mode switch",
+      "synchronized target verification width five",
+      "empty and nonempty local ranks sharing a 20-row dispatch",
+      "zero and oversized common dispatch fallback",
+      "eager, prefill, draft, unsynchronized and other-width fallback",
+      "exception and scope exit restoration",
+      "disabled provider"
+    ],
+    "limitations": "Runtime source hashes and provider selection are verified. Graph capture, graph replay, numerical output and throughput for this composition on A3 are pending."
+  },
+  "generator_sha256": "5d24c4f94d378a496b060e755a1dc3a219640a1eff6c60ccd0e04ac626f2b86c",
+  "reference_evidence": {
+    "sglang-short-decode-device/decode-graph-kernel-coverage-and-source.json": "e94490a01e0985f5056c3e3500433c8e0b211abd2a3a2ad9b16c4eff3567643a",
+    "sglang-a3-mega-moe/common-rows-device-qualified.json": "a98353ec08840e367cabad171717032d447a1b871f417d48ae74879823d330f2",
+    "sglang-a3-mega-moe/cold256-common-pair-qualified.json": "d1ea4a7cfaaa87d40fe67854cff2254babb65d33a08e4340c2af6bf651e672c5"
+  },
+  "paired_launch": {
+    "mount_the_same_generated_files_in_both_arms": true,
+    "control_environment": {
+      "SGLANG_DSV41_ROUTED_MEGA_MOE_GRAPH_ONLY": "1",
+      "SGLANG_DSV41_ROUTED_MEGA_MOE": "0"
+    },
+    "candidate_environment": {
+      "SGLANG_DSV41_ROUTED_MEGA_MOE_GRAPH_ONLY": "1",
+      "SGLANG_DSV41_ROUTED_MEGA_MOE": "1"
+    },
+    "retain_existing_mounts": [
+      "a3_fuseep_startup.py",
+      "sglang_mega_moe_routed.py"
+    ],
+    "first_trial": {
+      "profile_input_tokens": 32768,
+      "profile_output_tokens": 1024,
+      "concurrency": 16,
+      "proposals": 4,
+      "prefill_decode_interval": 1
+    },
+    "graph_verification_required": [
+      "capture and native function invocation",
+      "actual replay and layer kernel coverage",
+      "fixed answers plus short controls",
+      "cold-client formal throughput and tail latency"
+    ]
+  }
+}
