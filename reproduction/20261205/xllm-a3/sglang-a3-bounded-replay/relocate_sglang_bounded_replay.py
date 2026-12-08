@@ -73,6 +73,10 @@ def rebind(stage, model_root=None, model_controls=None):
     used_external = set()
     serving_flags = args[-1]
     recorded_model = Path((stage / "model.path").read_text().strip())
+    assets_state_path = stage / "runtime/assets-state.json"
+    assets_state = json.loads(assets_state_path.read_bytes())
+    if assets_state["phase"] != "assets_prepared" or Path(assets_state["model"]) != recorded_model:
+        raise ValueError("The frozen benchmark model state does not match the launch input")
     if model_root is not None:
         verify_model_controls(model_root, model_controls)
     for i in range(1, len(args)):
@@ -117,6 +121,8 @@ def rebind(stage, model_root=None, model_controls=None):
     (stage / "name").write_text(name + "\n")
     if model_root is not None:
         (stage / "model.path").write_text(str(model_root) + "\n")
+        assets_state["model"] = str(model_root)
+        assets_state_path.write_text(json.dumps(assets_state, indent=2) + "\n")
     review["formal_launch_sha256"] = digest(launch)
     (stage / "launch-review.json").write_text(json.dumps(review, indent=2) + "\n")
     print(json.dumps({
@@ -124,6 +130,7 @@ def rebind(stage, model_root=None, model_controls=None):
         "serving_flags_sha256": sha256(serving_flags.encode()).hexdigest(),
         "final_launch_sha256": review["formal_launch_sha256"],
         "input_manifest_sha256": review["input_manifest_sha256"],
+        "benchmark_assets_state_sha256": digest(assets_state_path),
     }, indent=2))
 
 

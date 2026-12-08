@@ -43,6 +43,13 @@ record = json.loads((candidate / "interval-contrast.json").read_bytes())
 assert (record["option"], record["control"], record["candidate"]) == ("--prefill-decode-interval", 1, 2)
 for stage, key in ((control, "control_measured_launch_sha256"), (candidate, "candidate_launch_sha256")):
     assert hashlib.sha256((stage / "launch.sh").read_bytes()).hexdigest() == record[key]
+    launch = shlex.split((stage / "launch.sh").read_text())
+    model = Path((stage / "model.path").read_text().strip()).resolve(strict=True)
+    asset_state = json.loads((stage / "runtime/assets-state.json").read_bytes())
+    assert asset_state["phase"] == "assets_prepared" and Path(asset_state["model"]) == model
+    model_mount, = (launch[i + 1] for i, flag in enumerate(launch[:-1])
+                    if flag == "-v" and launch[i + 1].endswith(":/model:ro"))
+    assert Path(model_mount.removesuffix(":/model:ro")).resolve(strict=True) == model
 first, second = (shlex.split(shlex.split((stage / "launch.sh").read_text())[-1]) for stage in (control, candidate))
 index = first.index(record["option"])
 assert first[index + 1] == "1" and second[index + 1] == "2"
