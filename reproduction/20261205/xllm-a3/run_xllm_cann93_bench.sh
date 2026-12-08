@@ -70,6 +70,14 @@ if [[ -n "$pr3011_triton_seed" ]]; then
   pr3011_triton_seed=$(realpath -- "$pr3011_triton_seed")
   [[ "$runtime_profile" == pr3011 && "$pr3011_triton_seed" == "$root/"* && -n "$pr3011_engram_overlay" ]]
 fi
+pr3011_mc2_launcher=${TASK18_XLLM_PR3011_MC2_LAUNCHER:-}
+if [[ -n "$pr3011_mc2_launcher" ]]; then
+  pr3011_mc2_launcher=$(realpath -- "$pr3011_mc2_launcher")
+  [[ "$runtime_profile" == pr3011 && "$pr3011_mc2_launcher" == "$root/pr3011-cold-tier."* && -s "$pr3011_mc2_launcher" ]]
+  [[ -z "$pr3011_mega_moe_overlay" ]]
+  pr3011_mc2_client="$(dirname -- "$pr3011_mc2_launcher")/run_xllm_aisbench.py"
+  [[ -s "$pr3011_mc2_client" ]]
+fi
 csa2_query_tile_overlay=${TASK18_XLLM_CSA2_QUERY_TILE_OVERLAY:-}
 if [[ -n "$csa2_query_tile_overlay" ]]; then
   csa2_query_tile_overlay=$(realpath -- "$csa2_query_tile_overlay")
@@ -208,6 +216,9 @@ fi
 [[ -x "$package/xllm/xllm" && -s "$package/xllm/python/models/deepseek_v41.py" ]]
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
 python_overlays=()
+if [[ -n "$pr3011_mc2_launcher" ]]; then
+  python_overlays+=(-v "$pr3011_mc2_launcher:$root/launch_xllm_pr2844_ranks.sh:ro" -e XLLM_PR3011_MOE_BACKEND=mc2)
+fi
 if [[ -n "$projection_overlay" ]]; then
   projection_model="$package/xllm/python/models/deepseek_v41.py"
   baseline=$(sha256sum "$projection_model" | cut -d ' ' -f 1)
@@ -369,6 +380,12 @@ if [[ -n "$pr3011_mega_moe_overlay" ]]; then
   [[ "$expected" == "$measured" ]]
   printf '%s\n' "$measured" >"$run/mega-moe-eager-overlay.sha256"
 fi
+if [[ -n "$pr3011_mc2_launcher" ]]; then
+  expected=$(sha256sum "$pr3011_mc2_launcher" | cut -d ' ' -f 1)
+  measured=$(docker exec "$name" sha256sum "$root/launch_xllm_pr2844_ranks.sh" | cut -d ' ' -f 1)
+  [[ "$expected" == "$measured" ]]
+  printf '%s\n' "$measured" >"$run/mc2-rank-launcher.sha256"
+fi
 trial_request_id=
 request_headers=()
 if [[ -n "$trial_stage" ]]; then
@@ -452,6 +469,9 @@ date -Iseconds >"$run/smoke-passed"
 [[ -z "$local_smoke_stage" || "$local_acl_bench" == 1 ]] || exit 0
 campaign_args=(--campaign-seconds 10800)
 benchmark_client="$root/run_xllm_aisbench.py"
+if [[ -n "$pr3011_mc2_launcher" ]]; then
+  benchmark_client="$pr3011_mc2_client"
+fi
 if [[ -n "$pr3011_mega_moe_overlay" ]]; then
   benchmark_client="$pr3011_mega_moe_client"
 fi

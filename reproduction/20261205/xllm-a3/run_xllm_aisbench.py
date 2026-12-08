@@ -206,6 +206,8 @@ def main() -> None:
         scope['runtime_profile'] = server_env.get('XLLM_RUNTIME_PROFILE', 'pr2844')
         if 'XLLM_MAX_CACHE_SIZE' in server_env:
             scope['kv_cache_budget_bytes'] = int(server_env['XLLM_MAX_CACHE_SIZE'])
+        if server_env.get('XLLM_PR3011_MOE_BACKEND') == 'mc2':
+            scope['pr3011_mc2_rank_launcher_sha256'] = (run / 'mc2-rank-launcher.sha256').read_text().strip()
         if args.warmup_only:
             if scope['runtime_profile'] != 'pr3011':
                 raise RuntimeError('Compile artifact collection requires the PR3011 engine')

@@ -69,7 +69,8 @@ if ((artifacts > 0)); then
   mkdir runtime
   {
     printf '%s  xllm\n' "$engine"
-    sha256sum "$package/package-files.sha256" "$overlay" "$root/launch_xllm_pr2844_ranks.sh"
+    sha256sum "$package/package-files.sha256" "$overlay" \
+      "${TASK18_XLLM_PR3011_MC2_LAUNCHER:-$root/launch_xllm_pr2844_ranks.sh}"
   } >runtime/runtime.sha256
   python3 -B stage_triton_warmup_seed.py seal "$source_run" "$initial" runtime triton-seed >seed-receipt.json.next
   mv -- seed-receipt.json.next seed-receipt.json

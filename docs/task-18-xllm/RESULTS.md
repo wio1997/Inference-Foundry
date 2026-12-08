@@ -49,8 +49,8 @@
 | --- | --- | --- | --- | --- |
 | #3011 冷 32K | 满长、零前缀、正式无编译，质量跟随计时 | 16 预热、32 正式完成，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json) |
 | #3011 冷 64K | 同机对照后提交正式与质量 | eager 2048 行候选通过 16 条预热和 32 条正式，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold64-eager-mega-moe-cap-qualified.json) |
-| #3011 冷 128K | 同机对照后提交正式与质量 | eager 2048 行候选仍在正式阶段发生 1.96 GiB OOM，已启动 5.5 GiB KV 预算候选 | 在途 | [长档诊断](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-kv-headroom-started.json) |
-| #3011 冷 256K | 同口径正式与质量 | 同机 vLLM 72.8107 token/s，xLLM 新进程在正式阶段发生 2.04 GiB OOM，已启动 5.5 GiB KV 预算候选 | 在途 | [长档诊断](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-kv-headroom-started.json) |
+| #3011 冷 128K | 同机对照后提交正式与质量 | eager 2048 行在 6 GiB 和 5.5 GiB KV 预算时均发生 1.96 GiB 工作区 OOM | 仍缺成绩 | [长档诊断](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-headroom-outcome-mc2-started.json) |
+| #3011 冷 256K | 同口径正式与质量 | 同机 vLLM 72.8107 token/s；降低 KV 预算仍 OOM，已恢复 6 GiB 并启动 MC2 路由对照 | 在途 | [长档诊断](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-headroom-outcome-mc2-started.json) |
 
 四档均适用。已提交完整 #3011 整轮证据两档，128K 和 256K 还缺正式成套回执。
 
@@ -78,7 +78,7 @@
 | --- | --- | --- | --- | --- |
 | Engram 预热显存 | 约 1.25 GiB FP32 工作区申请失败 | #3011 上采用每 512 行门控归约 | 冷 32K 整轮完成 | 更长三档须分别过预热和计分 |
 | 重复预热前缀 | JIT 及重复输入影响整轮退出和固定答案 | 缓存只复制编译对象重新启动 | 冷 32K 通过 | 确认性能重复性 |
-| 冷长档 MegaMoE 工作区 | 两个 rank 分别在冷 128K、256K 的正式阶段发生分配失败 | 128K 保持 2048 行容量，256K 保持原容量，分别试验 5.5 GiB KV 预算 | 在途 | 核验是否完成、实际准入和计时后固定答案 |
+| 冷长档 MegaMoE 工作区 | 冷 128K 和 256K 在正式阶段均发生分配失败，降低 KV 预算后仍出现 | 256K 恢复 6 GiB KV 预算并停用 MegaMoE，试验已存在的 MC2 路由 | 在途 | 核验实际路由、准入、计时和固定答案 |
 
 ## 6 结论与材料索引
 
