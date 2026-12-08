@@ -49,6 +49,8 @@ bash "$PACKED_DIR/run_deepinfer_pr285_single.sh" "$MODEL" "$POOL" formal
 
 同机 DeepInfer 候选使用[正式接续入口](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/run_deepinfer_retained_metadata_formal.sh)。入口等待本节点 vLLM 成功结束，核对其冻结输入摘要，再从已完成固定答案的同源运行复制 Triton 定址缓存。预检和编译缓存准备分别见[正式准备](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/prepare_retained_metadata_formal.py)和[缓存复制](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/seed_retained_metadata_quality.py)。
 
-该同机冷 128K DeepInfer 正式窗口独立复算 73.7018 token/s，32 条满长且零编译。16 条预热均满长，期间新增 104 个编译文件，整轮按现行口径排除。与同机 vLLM 的 137.4408 token/s 相比，正式窗口观测低 46.38%。保持首 token 后的平均 138.204 秒时，即使将首 token 等待压为零，C16 的条件容量上限仍为 118.55 token/s。长档需要同时缩短流式阶段的等待。 [诊断回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-retained-host-formal-window.json)
+该同机冷 128K DeepInfer 正式窗口独立复算 73.7018 token/s，32 条满长且零编译。16 条预热均满长，期间有 104 个编译产物变化，整轮按现行口径排除。与同机 vLLM 的 137.4408 token/s 相比，正式窗口观测低 46.38%。保持首 token 后的平均 138.204 秒时，即使将首 token 等待压为零，C16 的条件容量上限仍为 118.55 token/s。长档需要同时缩短流式阶段的等待。 [诊断回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-retained-host-formal-window.json)
 
 [压缩 CA 读取诊断](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/run_physical_ca_prefill_probe.sh)在正式进程结束后取一张物理卡。对照继续组装 BF16，实验沿原页表读取物理压缩 CA，SWA 继续用 BF16，两段输出按 FP32 LSE 归并。夹具覆盖空 CA、右端掩码、非顺序物理页和被选中的零填充行。计时包括映射应用、两段注意力与归并，静态物理映射初始化在计时前。局部设备结果用于决定是否接入整模。 [设备探针](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/probe_physical_ca_prefill.py)
+
+物理零行、归一化补偿及 Triton 归并三组共 14 个设备用例均满足误差阈值。融合归并的 2048 行中位耗时为 FP8 32.00→26.81 ms、FP4 35.86→29.12 ms，8192 行则都慢于组装 BF16 的对照。原 CP4 整模 Profile 捕获到每 rank 2048 个查询行。生产接入时可先限定实际 2048 行以内的稀疏压缩路径，再核对冻结输入、固定答案、混跑墙时和 HBM 峰值。 [单卡设备回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/physical-ca-prefill-device-qualified.json) · [归并实现](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/merge_physical_ca.py)

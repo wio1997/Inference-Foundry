@@ -8,11 +8,11 @@ import statistics
 def physical_lookup(segments, total, block_size, num_blocks, zero_slot):
     """Build the load plan's exact logical-to-physical token map.
 
-    The probe stores an encoded zero at zero_slot so a selected zero-fill
-    token retains its zero logit and participates in normalization.
+    A nonnegative zero_slot points to a physical zero record. The value -2
+    denotes a synthetic zero record accounted for by the normalizer.
     """
-    if not 0 <= zero_slot < num_blocks * block_size:
-        raise ValueError("Zero-filled token must occupy a valid physical slot")
+    if zero_slot != -2 and not 0 <= zero_slot < num_blocks * block_size:
+        raise ValueError("Zero-filled token requires a physical slot or the zero marker")
     slots = [None] * total
     for block, begin, end, first in segments:
         if not (-1 <= block < num_blocks and 0 <= begin < end <= block_size):
@@ -32,7 +32,7 @@ def physical_lookup(segments, total, block_size, num_blocks, zero_slot):
     return slots
 
 
-def merge_lse(swa, ca, sink, swa_present, ca_present):
+def merge_lse(swa, ca, sink, swa_present, ca_present, zero_count=None, fused=False):
     import torch
 
     swa_out, swa_lse = swa
@@ -40,16 +40,27 @@ def merge_lse(swa, ca, sink, swa_present, ca_present):
     swa_lse = swa_lse.masked_fill(~swa_present[:, None], -torch.inf)
     ca_lse = ca_lse.masked_fill(~ca_present[:, None], -torch.inf)
     lse = torch.logaddexp(swa_lse, ca_lse)
+    present = swa_present | ca_present
+    if zero_count is not None:
+        # Each selected zero row has logit zero and adds one to the
+        # softmax denominator without contributing to the output.
+        lse = torch.logaddexp(lse, zero_count.float().log()[:, None])
+        present = present | (zero_count > 0)
     denominator = torch.logaddexp(lse, sink)
-    swa_weight = torch.exp(swa_lse - denominator).unsqueeze(-1)
-    ca_weight = torch.exp(ca_lse - denominator).unsqueeze(-1)
-    swa_out = swa_out.masked_fill(~swa_present[:, None, None], 0)
-    ca_out = ca_out.masked_fill(~ca_present[:, None, None], 0)
-    output = swa_out.float() * swa_weight + ca_out.float() * ca_weight
-    return output.to(swa_out.dtype), lse.masked_fill(~(swa_present | ca_present)[:, None], torch.inf)
+    swa_weight = torch.exp(swa_lse - denominator)
+    ca_weight = torch.exp(ca_lse - denominator)
+    if fused:
+        from merge_physical_ca import merge_attention_values
+
+        output = merge_attention_values(swa_out, ca_out, swa_weight, ca_weight)
+    else:
+        swa_out = swa_out.masked_fill(~swa_present[:, None, None], 0)
+        ca_out = ca_out.masked_fill(~ca_present[:, None, None], 0)
+        output = (swa_out.float() * swa_weight.unsqueeze(-1) + ca_out.float() * ca_weight.unsqueeze(-1)).to(swa_out.dtype)
+    return output, lse.masked_fill(~present[:, None], torch.inf)
 
 
-def run_case(rows, compressed_tokens, block_size, layout):
+def run_case(rows, compressed_tokens, block_size, layout, logical_zero, fused_merge):
     import torch
     from deepinfer.ascend_910c.ops.attention_decode import decode_mla_mqa_sparse
     from deepinfer.model_executor.layers.attention_backend import prefill_attn_varlen_sparse
@@ -69,14 +80,16 @@ def run_case(rows, compressed_tokens, block_size, layout):
         total += block_size
     segments.append((-1, 0, 1, total))
     total += 1
-    zero_slot = (blocks + 1) * block_size
-    mapping = torch.tensor(physical_lookup(segments, total, block_size, blocks + 2, zero_slot),
+    physical_blocks = blocks + (1 if logical_zero else 2)
+    zero_slot = -2 if logical_zero else (blocks + 1) * block_size
+    mapping = torch.tensor(physical_lookup(segments, total, block_size, physical_blocks, zero_slot),
                            dtype=torch.int32, device=device)
     load_plan = torch.tensor(segments, dtype=torch.int32, device=device)
-    packed = alloc_kv_cache(layout, blocks + 2, block_size, device=device)
-    physical_values = torch.randn(((blocks + 2) * block_size, dimension),
+    packed = alloc_kv_cache(layout, physical_blocks, block_size, device=device)
+    physical_values = torch.randn((physical_blocks * block_size, dimension),
                                   dtype=torch.bfloat16, device=device)
-    physical_values[zero_slot].zero_()
+    if not logical_zero:
+        physical_values[zero_slot].zero_()
     store_kv_cache(physical_values, packed, torch.arange(physical_values.shape[0],
                                                          dtype=torch.int32, device=device), layout=layout)
     del physical_values
@@ -106,11 +119,18 @@ def run_case(rows, compressed_tokens, block_size, layout):
     def direct():
         physical = mapping.index_select(0, ca_slots.clamp_min(0).reshape(-1)).view_as(ca_slots)
         physical.masked_fill_(ca_slots < 0, -1)
+        zero_count = None
+        real_ca_present = ca_present
+        if logical_zero:
+            zero_count = (physical == -2).sum(dim=-1, dtype=torch.int32)
+            real_ca_present = (physical >= 0).any(dim=-1)
+            physical.clamp_min_(-1)
         swa_output, swa_lse = prefill_attn_varlen_sparse(q, swa, swa_slots, scale)
         ca_output, ca_lse = decode_mla_mqa_sparse(
             q, packed, dimension, physical, None, scale, no_sink, backend_metadata=native_metadata,
         )
-        return merge_lse((swa_output, swa_lse), (ca_output, ca_lse), sink, swa_present, ca_present)
+        return merge_lse((swa_output, swa_lse), (ca_output, ca_lse), sink,
+                         swa_present, real_ca_present, zero_count, fused_merge)
 
     expected, expected_lse = baseline()
     actual, actual_lse = direct()
@@ -118,7 +138,8 @@ def run_case(rows, compressed_tokens, block_size, layout):
     lse_error = (expected_lse - actual_lse).abs()
     summary = {"rows": rows, "heads": heads, "dimension": dimension, "ca_topk": topk,
                "swa_tokens": window, "ca_tokens": total, "page_tokens": block_size,
-               "packed_record_bytes": layout.bytes_per_token,
+               "packed_record_bytes": layout.bytes_per_token, "virtual_zero_rows": logical_zero,
+               "fused_merge": fused_merge,
                "output_max_abs": out_error.max().item(), "lse_max_abs": lse_error.max().item()}
     summary["accepted"] = (torch.allclose(actual, expected, atol=2e-3, rtol=2e-2)
                            and torch.allclose(actual_lse, expected_lse, atol=1e-3, rtol=1e-4))
@@ -152,6 +173,8 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rows", type=int, nargs="+", default=[515, 2048], choices=[515, 2048, 8192])
+    parser.add_argument("--logical-zero", action="store_true")
+    parser.add_argument("--fused-merge", action="store_true")
     args = parser.parse_args()
     torch.npu.set_device(0)
     torch.manual_seed(1612026)
@@ -160,7 +183,8 @@ def main():
     with torch.inference_mode():
         for layout, block_size in ((V41_FORMAT, 128), (V41_FP4_FORMAT, 64)):
             for rows in args.rows:
-                passes.append(run_case(rows, 16384 if rows < 8192 else 32768, block_size, layout))
+                passes.append(run_case(rows, 16384 if rows < 8192 else 32768, block_size, layout,
+                                       args.logical_zero, args.fused_merge))
     if not all(passes):
         raise SystemExit(65)
 

@@ -9,6 +9,7 @@ pool=$(realpath -- "$4")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -- "$5")
 physical=${6:?Physical Ascend card required}
+probe_args=("${@:7}")
 [[ "$stage" == "$root/log/"* && "$formal" == "$root/log/"* && "$physical" =~ ^[0-7]$ ]]
 cd "$stage"
 exec {guard}>probe.lock
@@ -75,5 +76,5 @@ timeout --kill-after=20 900 docker run --rm --runtime ascend --network none --cp
         export ASCEND_CUSTOM_OPP_PATH="$vendor${ASCEND_CUSTOM_OPP_PATH:+:$ASCEND_CUSTOM_OPP_PATH}"
         export LD_LIBRARY_PATH="$vendor/op_api/lib:$torch_npu_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         mkdir -p /probe/triton /probe/ascend
-        exec python3 -Bu /probe/probe_physical_ca_prefill.py
-    ' >probe.jsonl 2>probe.log
+        exec python3 -Bu /probe/probe_physical_ca_prefill.py "$@"
+    ' probe "${probe_args[@]}" >probe.jsonl 2>probe.log
