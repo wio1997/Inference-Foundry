@@ -3,10 +3,30 @@ set -euo pipefail
 umask 077
 
 job=$(realpath -- "$1")
-megamoe=$(realpath -- "$2")
+comparison_root=$(realpath -- "$2")
 payload=$(realpath -- "$3")
 pool=$(realpath -- "$4")
 legacy=$(realpath -- "$5")
+change=${6:-rotated-engram}
+case "$change" in
+    rotated-engram)
+        profile=65536
+        expected_sqlite=917fd50bbba7baef3397ad2f0b46452fa2791d28ed228aa0c55f6acea207e397
+        expected_launch=bbd5b1ad9566db198269004207965138d20cbf9ab60c9445a8588fde5da0699d
+        expected_inputs=fcb1ae231af570f0e48e00f5d8524534a2fb9b325071f5f46ca6abc71ad7ae75
+        run_phase=running-cold64-rotated-engram-scoped-megamoe
+        ;;
+    prefill-40960)
+        profile=262144
+        expected_sqlite=49e232e82233d2f633bcda9e1265b65dc17c585e495ad14d3d452f69ac9ba41b
+        expected_launch=087911da4aba253c21a960be570ebadcdb682397efb16d2d6832cd9f304f14de
+        expected_inputs=e6b9386f0ca8c7fd34ea23db114733d6ed40c98781181e60cc5f63220bb127a1
+        run_phase=running-cold256-rotated-engram-prefill40960
+        preceding=$(realpath -- "${7:?A same-host predecessor stage is required}")
+        ;;
+    *) exit 64 ;;
+esac
+label="cold$((profile / 1024))"
 cd -- "$job"
 exec {guard}>queue.lock
 flock -n "$guard"
@@ -18,20 +38,26 @@ finish() {
 trap finish EXIT
 trap 'exit 143' TERM
 
-[[ $(cat "$megamoe/pair.exit") == 0 ]]
-reference=$(realpath -- "$(cat "$megamoe/candidate.path")")
-[[ "$reference" == "$megamoe/"* && $(cat "$reference/formal.exit") == 0 ]]
+[[ $(cat "$comparison_root/pair.exit") == 0 ]]
+reference=$(realpath -- "$(cat "$comparison_root/candidate.path")")
+[[ "$reference" == "$comparison_root/"* && $(cat "$reference/formal.exit") == 0 ]]
 printf '%s\n' \
-    "917fd50bbba7baef3397ad2f0b46452fa2791d28ed228aa0c55f6acea207e397  $reference/independent-cold64.json" \
-    "bbd5b1ad9566db198269004207965138d20cbf9ab60c9445a8588fde5da0699d  $reference/launch.sh" \
-    "fcb1ae231af570f0e48e00f5d8524534a2fb9b325071f5f46ca6abc71ad7ae75  $reference/inputs.sha256" \
+    "$expected_sqlite  $reference/independent-$label.json" \
+    "$expected_launch  $reference/launch.sh" \
+    "$expected_inputs  $reference/inputs.sha256" \
     "dd3f4cbaf0ca5403640cb9badeb6ca5ddc1fd9e8e2b4ce174b7101e3e0733c92  $reference/run_sglang_a3_tail_formal.sh" \
-    "31943836107de94e76b160f86ced89f3e0745abcbec5ecacbc81d5d51411a8c1  $megamoe/export_sglang_receipt.py" \
+    "31943836107de94e76b160f86ced89f3e0745abcbec5ecacbc81d5d51411a8c1  $comparison_root/export_sglang_receipt.py" \
     "e4473c448c2959647c77be79e494f9b65916588a37b50662489f3fa0e7375247  $payload" |
     tee frozen-reference.sha256 | sha256sum --check --strict
 sha256sum --check --strict upload.sha256
-python3 -B "$megamoe/bind_target_verify_graph_pair.py" verify \
-    "$(cat "$megamoe/control.path")" "$reference" "$megamoe/graph-overlay" >megamoe-verified.json
+control=$(cat "$comparison_root/control.path")
+if [[ "$change" == rotated-engram ]]; then
+    python3 -B "$comparison_root/bind_target_verify_graph_pair.py" verify \
+        "$control" "$reference" "$comparison_root/graph-overlay" >megamoe-verified.json
+else
+    python3 -B "$comparison_root/bind_rotated_engram_gate_pair.py" verify \
+        "$control" "$reference" "$comparison_root/gate-input.json" >rotated-provider-verified.json
+fi
 model=$(realpath -- "$(cat "$reference/model.path")")
 (cd -- "$model" && sha256sum --check --strict --quiet "$reference/peer-support/model-controls.sha256")
 
@@ -49,13 +75,13 @@ cpu_extension=runtime/compat/probe_g5/home/.cache/torch_extensions/py312_cpu/mhc
 (
     cd -- "$reference/$cpu_extension"
     test ! -e lock
-    sha256sum --check --strict --quiet "$megamoe/mhc-host-seed.sha256"
+    sha256sum --check --strict --quiet "$comparison_root/mhc-host-seed.sha256"
 )
 mkdir -p "$stage/$cpu_extension"
 while read -r _ file; do
     cp -p -- "$reference/$cpu_extension/$file" "$stage/$cpu_extension/"
-done <"$megamoe/mhc-host-seed.sha256"
-(cd -- "$stage/$cpu_extension" && sha256sum --check --strict --quiet "$megamoe/mhc-host-seed.sha256")
+done <"$comparison_root/mhc-host-seed.sha256"
+(cd -- "$stage/$cpu_extension" && sha256sum --check --strict --quiet "$comparison_root/mhc-host-seed.sha256")
 
 provider="$stage/runtime/compat/runtime"
 python3 -B prepare_sglang_rotated_engram_fusion.py "$provider/g33/engram_npu_uva.py" \
@@ -67,14 +93,15 @@ printf '%s\n' \
 cp -- gate-candidate/engram_npu_uva.py "$provider/g33/engram_npu_uva.py"
 cp -- gate-candidate/engram_gate_a3.py "$provider/g31/engram_gate_a3.py"
 
-python3 -B - "$reference" "$stage" <<'PY' >launch-change.json
+python3 -B - "$reference" "$stage" "$change" <<'PY' >launch-change.json
 from hashlib import sha256
 import json
 from pathlib import Path
 import shlex
 import sys
 
-reference, stage = map(Path, sys.argv[1:])
+reference, stage = map(Path, sys.argv[1:3])
+change = sys.argv[3]
 flag = "SGLANG_NPU_FUSED_ROTATED_ENGRAM_GATE"
 before = (reference / "name").read_text().strip()
 after = (stage / "name").read_text().strip()
@@ -86,16 +113,24 @@ for key in ("baseline_launch_sha256", "input_manifest_sha256", "measured_source_
         raise ValueError("The retained cold 64K inputs do not match the clean payload")
 argv = [item.replace(str(reference), str(stage)).replace(before, after)
         for item in shlex.split(old_launch.decode())]
-assert not any(item.startswith(flag + "=") for item in argv)
-index = argv.index("--entrypoint")
-argv[index:index] = ["-e", f"{flag}=1"]
+if change == "rotated-engram":
+    assert not any(item.startswith(flag + "=") for item in argv)
+    index = argv.index("--entrypoint")
+    argv[index:index] = ["-e", f"{flag}=1"]
+    option = [flag, 1]
+else:
+    assert argv.count(f"{flag}=1") == 1
+    previous = "--chunked-prefill-size 32768"
+    assert argv[-1].count(previous) == 1
+    argv[-1] = argv[-1].replace(previous, "--chunked-prefill-size 40960")
+    option = ["--chunked-prefill-size", 32768, 40960]
 updated = (shlex.join(argv) + "\n").encode()
 (stage / "launch.sh").write_bytes(updated)
 review["formal_launch_sha256"] = sha256(updated).hexdigest()
 (stage / "launch-review.json").write_text(json.dumps(review, indent=2) + "\n")
 print(json.dumps({"baseline_sha256": sha256(old_launch).hexdigest(),
                   "combined_sha256": review["formal_launch_sha256"],
-                  "only_new_option": [flag, 1]}, indent=2))
+                  "only_new_option": option}, indent=2))
 PY
 (
     cd -- "$stage"
@@ -105,15 +140,30 @@ PY
     } | sort -u | xargs sha256sum >inputs.sha256
     bash -n launch.sh
     python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$stage/runtime" \
-        --model-path "$model" --profiles 65536 >aisbench-cold64-command-plan.json
+        --model-path "$model" --profiles "$profile" >"aisbench-$label-command-plan.json"
 )
-printf 'running-cold64-rotated-engram-scoped-megamoe\n' >queue.phase
+if [[ "$change" == prefill-40960 ]]; then
+    printf 'waiting-for-cold64-combination-terminal\n' >queue.phase
+    pid=$(cat "$preceding/queue.pid")
+    deadline=$((SECONDS + 7200))
+    until [[ -s "$preceding/queue.exit" ]]; do
+        kill -0 "$pid" 2>/dev/null || [[ -s "$preceding/queue.exit" ]] || exit 76
+        ((SECONDS < deadline)) || exit 75
+        sleep 20
+    done
+    [[ $(cat "$preceding/queue.exit") == 0 ]] || exit 77
+fi
+printf '%s\n' "$run_phase" >queue.phase
 bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$stage/smoke-reference" "$pool" "$legacy" \
-    "$stage/peer-support/recipe" "" 65536 >formal-controller.log 2>&1
+    "$stage/peer-support/recipe" "" "$profile" >formal-controller.log 2>&1
 [[ $(cat "$stage/formal.exit") == 0 ]]
-cmp "$reference/fixed-answer-65536.json" "$stage/fixed-answer-65536.json"
+cmp "$reference/fixed-answer-$profile.json" "$stage/fixed-answer-$profile.json"
 grep -qF 'V41_A3_FUSED_ROTATED_ENGRAM_EPILOGUE_ACTIVE' "$stage/docker.log"
 result=$(find "$stage/runtime/results/sglang" -name accepted_phases.json -printf '%h\n' -quit)
-python3 -B "$megamoe/export_sglang_receipt.py" "$result" --reference-tools "$stage/runtime" \
-    --profiles 65536 >combined-cold64-sqlite.json
-printf 'cold64-combination-formal-and-quality-verified\n' >queue.phase
+receipt="combined-$label-sqlite.json"
+if [[ "$change" == prefill-40960 ]]; then
+    receipt="$label-prefill40960-sqlite.json"
+fi
+python3 -B "$comparison_root/export_sglang_receipt.py" "$result" --reference-tools "$stage/runtime" \
+    --profiles "$profile" >"$receipt"
+printf '%s-formal-and-quality-verified\n' "$label" >queue.phase
