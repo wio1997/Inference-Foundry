@@ -1,0 +1,30 @@
+{
+  "scope": "主验收机冷 32K、C16、四提案、1024 输出，限幅开启和关闭使用同一 ARM64 引擎。",
+  "prior_qualified_xllm_tps": 300.930083003955,
+  "same_host_vllm_output_tps": 367.74565785364604,
+  "prefill_settings": {
+    "per_sequence_chunk": 8192,
+    "global_limit": 32768,
+    "per_dp_limit_when_enabled": 8192,
+    "dp_groups": 4
+  },
+  "only_switch": [
+    "XLLM_COLOCATED_DP_PREFILL_BUDGET",
+    0,
+    1
+  ],
+  "design": "限制一个 DP 的一轮 Prefill 在 8192 token。保留无预算空队回退和在其他 DP 正 Prefill 时 DSpark 的隐藏态补齐。控制臂使用相同编译产物。",
+  "cpu_build": {
+    "build_exit": 0,
+    "engine_sha256": "3da31c8b476029c9d342959cdfe7c489954c8497fc50d3520c6c11c5a0b63c50",
+    "arm64_build_receipt_sha256": "7c4cbc53141b653353bc5a01fd1d471f77d75dee1ccfeab9ecefab2ed43c31e1",
+    "bundle_manifest_sha256": "c83f46d77c4c5ffaa6ddc1dff0e52f8f7c6d759d2294ee5cb414cbe4aab031f9",
+    "queue_cases_passed": 4,
+    "native_dspark_context_fixture_passed": true,
+    "architecture": "AArch64"
+  },
+  "launcher_sha256": "6457fa546376535637d13dcaf30669da59e594df1acdbdeecbd7aa1b974dd95b",
+  "queue_sha256": "5f0c7dc0612bb30fd9ec9cc494716132268ba5c82a42cbda31f05a430c7fbdf5",
+  "observed_state": "主验收机两臂脚本通过预置，等待 DeepInfer 同机冷 64K 三组就绪配对正常结束，未在 NPU 验证 8192 限额或吞吐。",
+  "decision_rule": "以两臂同机稳态和冻结质量为准，核对实际 DP 上限生效；对首波、混跑、整体 TPS 和延迟分别报告。"
+}
