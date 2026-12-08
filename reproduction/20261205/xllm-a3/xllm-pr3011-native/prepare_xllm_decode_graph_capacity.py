@@ -29,7 +29,7 @@ def prepare(raw):
                 and dp_size == 4
                 and max_seqs_per_batch == 16
                 and _decode_batch_width(config) == 5
-                and batch_size_limit is None
+                and (batch_size_limit is None or int(batch_size_limit) >= 5)
             ):
                 # One DP group can hold five requests even while the client is C16.
                 # This reserves graph rows without extending scheduler admission.

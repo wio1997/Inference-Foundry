@@ -50,7 +50,7 @@ cp --reflink=auto --preserve=mode -- "$parent/xllm" "$stage/"
 cp -a -- "$parent/runtime_table" "$parent/run_xllm_aisbench.py" "$stage/"
 package="$root/reference-images/xllm-a3-pr3011/package/xllm/python/model_executor"
 python3 -B prepare_xllm_decode_graph_capacity.py "$package/executor.py" "$stage/executor.py"
-printf '%s  %s\n' e3df435494fc025c7f7ea142afbe03a0646cb33c22fef68dbc213e119c6ed8b4 "$stage/executor.py" |
+printf '%s  %s\n' b5160ab06e904aa11a26997c6e0af755c5bfd3ec4e243a22751e4b6842a5eb5d "$stage/executor.py" |
     sha256sum --check --strict
 runner="$root/run-pr3011-cold128-graph25-${stage##*.}.sh"
 python3 -B - "$original" "$runner" <<'PY'
@@ -66,8 +66,17 @@ addition = '''python_overlays+=(
   -v "$pr3011_run_stage/executor.py:$package/xllm/python/model_executor/executor.py:ro"
 )
 '''
+ready = 'date -Iseconds >"$run/smoke-passed"\n'
+assert raw.count(ready) == 1
+capacity_check = '''for rank in {0..15}; do
+    if ! grep -qF 'TASK18 V4.1 Decode graph reserves 5 local verification requests' "$run/rank-$rank.log"; then
+        printf 'The 25-row Decode graph reservation did not activate on rank %s\n' "$rank" >&2
+        exit 78
+    fi
+done
+'''
 with output.open("x") as stream:
-    stream.write(raw.replace(anchor, anchor + addition))
+    stream.write(raw.replace(anchor, anchor + addition).replace(ready, ready + capacity_check))
 PY
 bash -n "$runner"
 sha256sum "$runner" >candidate-launcher.sha256
