@@ -8,6 +8,7 @@ payload=$(realpath -e -- "$3")
 pool=$(realpath -e -- "$4")
 legacy=$(realpath -e -- "$5")
 mode=${6:-cold64-interval3}
+previous=${7:-}
 case "$mode" in
     cold64-interval3)
         profile=65536
@@ -27,6 +28,7 @@ case "$mode" in
         ;;
     *) exit 64 ;;
 esac
+[[ -z "$previous" || "$mode" == cold32-prefill24576 ]]
 label="cold$((profile / 1024))"
 cd -- "$job"
 exec {guard}>queue.lock
@@ -89,6 +91,30 @@ python3 -B "$stage/relocate_sglang_bounded_replay.py" rebind "$stage" \
 printf '%s\n' "$model" >"$stage/model.path"
 if [[ "$mode" == cold32-prefill24576 ]]; then
     python3 -B prepare_qli_40k.py "$stage/runtime" --rows 6144 >qli-6144-source-sha256.json
+    mhc_model="$stage/runtime/continuation_G133_fixed_sampling_256K_20261116/candidate/deepseek_v4_mhc.py"
+    printf '%s\n' "2b2aa72a62953d43c50bab00bfa7b46c96284411724023a474afa4589a2fa43b  $mhc_model" |
+        sha256sum --check --strict
+    python3 -B - "$mhc_model" "$stage/runtime/run_benchmark.py" <<'PY' >mhc-1536-source-sha256.json
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+model, benchmark = map(Path, sys.argv[1:])
+model_code = model.read_text()
+original = 'x.shape[0] >= 2048'
+assert model_code.count(original) == 7
+model_code = model_code.replace(original, '(x.shape[0] == 1536 or x.shape[0] >= 2048)')
+benchmark_code = benchmark.read_text()
+for old, new in (("h['rows']>=2048", "h['rows']==1536"), ("e['rows']>=2048", "e['rows']==1536")):
+    assert benchmark_code.count(old) == 1
+    benchmark_code = benchmark_code.replace(old, new)
+outputs = {model: model_code, benchmark: benchmark_code}
+for path, code in outputs.items():
+    compile(code, str(path), 'exec')
+    path.write_text(code)
+print(json.dumps({path.name: sha256(code.encode()).hexdigest() for path, code in outputs.items()}, indent=2))
+PY
 fi
 
 mhc=runtime/compat/probe_g5/home/.cache/torch_extensions/py312_cpu/mhc_post
@@ -150,12 +176,60 @@ PY
             printf '%s\n' peer-support/recipe/check_ready.py runtime/run_benchmark.py \
                 runtime/combined_qli/qli_query_parallel.py runtime/combined_qli/qli_local_preparation.py \
                 runtime/combined_qli/qli_warm_validation.py runtime/combined_qli/a3_source_components.py
+            printf '%s\n' "${mhc_model#"$stage/"}"
         fi
     } | sort -u | xargs sha256sum >inputs.sha256
     bash -n launch.sh
     python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$stage/runtime" \
         --model-path "$model" --profiles "$profile" >"aisbench-$label-command-plan.json"
 )
+
+if [[ -n "$previous" ]]; then
+    previous=$(realpath -e -- "$previous")
+    [[ $(cat "$previous/queue.exit") == 1 ]]
+    old_stage=$(realpath -e -- "$(cat "$previous/candidate.path")")
+    [[ "$old_stage" == "$previous/"candidate.* && $(cat "$old_stage/formal.exit") == 1 ]]
+    grep -Fq 'vendor_hits/rank0.json' "$old_stage/aisbench.log"
+    python3 -B - "$old_stage" "$stage" <<'PY' >retry-compile-seed.json
+from hashlib import sha256
+import json
+from pathlib import Path
+import shlex
+import shutil
+import sys
+
+old, new = map(Path, sys.argv[1:])
+def launch(root):
+    name = (root / 'name').read_text().strip()
+    args = shlex.split((root / 'launch.sh').read_text())
+    normalized = [arg.replace(str(root), '<stage>').replace(name, '<container>') for arg in args]
+    location, = (arg.split('=', 1)[1] for arg in args if arg.startswith('TRITON_CACHE_DIR='))
+    return normalized, Path(location).relative_to('/task')
+
+arguments, relative = launch(old)
+assert (arguments, relative) == launch(new)
+source = (old / 'runtime' / relative).resolve(strict=True)
+target = (new / 'runtime' / relative).resolve(strict=True)
+source.relative_to(old / 'runtime')
+target.relative_to(new / 'runtime')
+selected = {}
+for item in sorted(source.rglob('*')):
+    assert not item.is_symlink()
+    if not item.is_file() or item.suffix in {'.lock', '.tmp'}:
+        continue
+    key = item.relative_to(source)
+    dest = target / key
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    content = item.read_bytes()
+    if dest.exists():
+        assert dest.read_bytes() == content, key
+    else:
+        shutil.copy2(item, dest)
+    selected[str(key)] = sha256(content).hexdigest()
+assert any(key.endswith('.npubin') for key in selected)
+print(json.dumps({'files_sha256': selected, 'device_binaries': sum(p.endswith('.npubin') for p in selected)}, indent=2))
+PY
+fi
 
 printf 'running-spare-%s-scoped-megamoe-%s\n' "$label" "${mode#*-}" >queue.phase
 bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$stage/smoke-reference" "$pool" "$legacy" \
