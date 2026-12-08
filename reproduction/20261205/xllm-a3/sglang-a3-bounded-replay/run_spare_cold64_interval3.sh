@@ -10,7 +10,7 @@ legacy=$(realpath -e -- "$5")
 mode=${6:-cold64-interval3}
 previous=${7:-}
 case "$mode" in
-    cold64-interval3|cold64-megamoe15)
+    cold64-interval3|cold64-megamoe15|cold64-total-requests)
         profile=65536
         reference_receipt_sha=917fd50bbba7baef3397ad2f0b46452fa2791d28ed228aa0c55f6acea207e397
         reference_launch_sha=bbd5b1ad9566db198269004207965138d20cbf9ab60c9445a8588fde5da0699d
@@ -172,6 +172,14 @@ if mode == "cold64-megamoe15":
     compile(text, str(provider), "exec")
     provider.write_text(text)
     argv[index] = f"{provider}{suffix}"
+elif mode == "cold64-total-requests":
+    flag, original, candidate = "--load-balance-method", "round_robin", "total_requests"
+    target = "/sgl-workspace/sglang/python/sglang/srt/managers/data_parallel_controller.py"
+    suffix = f":{target}:ro"
+    controller, = (Path(arg[:-len(suffix)]) for arg in argv if arg.endswith(suffix))
+    assert sha256(controller.read_bytes()).hexdigest() == "970301ab91dde4edcb2edc53abe568b66004896df9bca16102fab30900b51d66"
+    assert flag not in shlex.split(argv[-1])
+    argv[-1] += f" {flag} {candidate}"
 else:
     flag, original, candidate = ("--prefill-decode-interval", 1, 3) if mode == "cold64-interval3" else (
         "--chunked-prefill-size", 32768, 24576)
@@ -264,6 +272,8 @@ cmp -- "$reference/fixed-answer-$profile.json" "$stage/fixed-answer-$profile.jso
 if [[ "$mode" == cold64-megamoe15 ]]; then
     grep -Eq 'TASK18_VERIFY_CAP15 rows=(5|10|15) optimized=True' "$stage/docker.log"
     grep -qF 'TASK18_VERIFY_CAP15 rows=20 optimized=False' "$stage/docker.log"
+elif [[ "$mode" == cold64-total-requests ]]; then
+    grep -qF "load_balance_method': 'total_requests'" "$stage/docker.log"
 fi
 report=$(find "$stage/runtime/results/sglang" -name accepted_phases.json -printf '%h\n' -quit)
 test -n "$report"

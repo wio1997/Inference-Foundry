@@ -1,0 +1,25 @@
+{
+  "scope": "备用 910C 单机混部。DeepSeek-V4.1-Flash-1017 W8A8 冷 64K、C16、1024 输出、四提案。沿用 scoped MegaMoE 20 行图、32768 Prefill 分块和间隔 1。",
+  "control": {
+    "method": "round_robin",
+    "cycle_local_refill_enabled": true,
+    "formal_output_tps": 340.03072983515204,
+    "formal_sqlite_sha256": "917fd50bbba7baef3397ad2f0b46452fa2791d28ed228aa0c55f6acea207e397",
+    "launch_sha256": "bbd5b1ad9566db198269004207965138d20cbf9ab60c9445a8588fde5da0699d",
+    "formal_report_sha256": "8c6c589db8e65cdc7045bada8af93a0c70c40f9028d1658e31244faadabf35c6",
+    "routing_log_sha256": "1d7b918bd570ffa17db7c802ad5bb6adb28aa7d5200457c4e9c23cfefc29b43b",
+    "formal_dispatches": 32,
+    "dispatches_per_dp": [8, 8, 8, 8],
+    "within_cycle_spare_redirects": 2,
+    "refills_with_fresh_more_loaded_destination_than_a_peer": 5
+  },
+  "candidate": {
+    "method": "total_requests",
+    "launch_sha256": "baac4522edf851449fe7c00cac5d9ed3db3f4555017c674b8c0b62788eaaa5a2",
+    "controller_source_sha256": "970301ab91dde4edcb2edc53abe568b66004896df9bca16102fab30900b51d66",
+    "runner_sha256": "e0f69dbc6c094874f0871e0e61ba080c3b7ea66a658aa3580ecb0fd8b00d2de3"
+  },
+  "hypothesis": "原配方每一轮向各 DP 分派一次，再按组内空位调换顺序。候选按调度器上报的运行加等待请求数选组，估计派发计数避免同一波内反复选中旧快照。验证是否缩短补位等待和批尾，以及活跃流的设备开销是否抵消收益。",
+  "preflight": "固定镜像声明接受 total_requests。实际控制器源码的 CPU 夹具通过，16 条同时到达时为每 DP 四条，按负载转向有空位的 DP，较旧快照不会清掉新分派计数。候选启动摘要已核实，容器已运行。",
+  "qualification": "实际服务日志须确认 total_requests。16 条冷态预热、32 条正式逐条 1024 输出、固定答案和短正控、编译活动及独立 SQLite 复算通过后再比较。"
+}
