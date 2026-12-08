@@ -67,6 +67,26 @@ tar --no-same-owner --touch -xzf "$payload" -C "$stage"
 (cd -- "$stage" && sha256sum --check --strict --quiet transfer-files.sha256)
 cp -p -- "$reference/relocate_sglang_bounded_replay.py" "$reference/run_sglang_a3_tail_formal.sh" "$stage/"
 cp -a -- "$reference/peer-support" "$reference/smoke-reference" "$stage/"
+if [[ "$change" == prefill-40960 ]]; then
+    readiness="$stage/peer-support/recipe/check_ready.py"
+    [[ -f "$readiness" && ! -L "$readiness" ]]
+    printf '%s  %s\n' 9f4a6bb95b3467013a7fb2cad382d37476d5d5860f242d43b85202c7d9085c70 "$readiness" |
+        sha256sum --check --strict
+    python3 -B - "$readiness" <<'PY'
+from pathlib import Path
+import sys
+
+p = Path(sys.argv[1])
+code = p.read_text()
+old = '"chunked_prefill_size": 8192,'
+new = '"chunked_prefill_size": 10240,'
+assert code.count(old) == 1 and new not in code
+updated = code.replace(old, new)
+compile(updated, str(p), "exec")
+p.write_text(updated)
+PY
+    sha256sum "$readiness" >readiness.sha256
+fi
 python3 -B "$stage/relocate_sglang_bounded_replay.py" rebind "$stage" \
     --model-root "$model" --model-controls "$reference/peer-support/model-controls.sha256" >"$stage/relocation.json"
 printf '%s\n' "$model" >"$stage/model.path"
@@ -137,6 +157,9 @@ PY
     {
         awk '{print $2}' "$reference/inputs.sha256"
         printf '%s\n' runtime/compat/runtime/g33/engram_npu_uva.py runtime/compat/runtime/g31/engram_gate_a3.py
+        if [[ "$change" == prefill-40960 ]]; then
+            printf '%s\n' peer-support/recipe/check_ready.py
+        fi
     } | sort -u | xargs sha256sum >inputs.sha256
     bash -n launch.sh
     python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$stage/runtime" \
