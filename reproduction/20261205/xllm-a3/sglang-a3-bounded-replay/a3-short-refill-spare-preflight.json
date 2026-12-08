@@ -1,0 +1,20 @@
+{
+  "scope": "One isolated request routing comparison on the already qualified 32K and 64K bounded replay model",
+  "control": "a3-tail-cold32-cold64-formal-qualified.json",
+  "control_route_audit_sha256": "1a2e98e375d8153a48f92fae0028cf0b959e299f3da587318d219599d35eca82",
+  "control_router_sha256": "e85083c8c667e8868575b59546cc25f4e43a5fd9dd358cde151427787396117b",
+  "candidate_router_sha256": "2cd91a692694647ed82bbdb92b32cdc30d8fe973a154f64dbd90c450cec38c4a",
+  "observed_control": {
+    "32768": {"formal_requests": 32, "refill_admissions_to_full_group": 5, "among_full_with_another_fresh_spare": 3},
+    "65536": {"formal_requests": 32, "refill_admissions_to_full_group": 3, "among_full_with_another_fresh_spare": 2}
+  },
+  "candidate": "When the selected group is full and there is no fresh spare within the round-robin cycle, dispatch at most one refill to a worker with a fresh free slot outside the cycle. Preserve the deferred worker's cycle credit.",
+  "validation": {
+    "same_assets_and_compile_seed_source": true,
+    "cpu_fixture_count": 10,
+    "replay_capacity_and_freshness_checks": ["prefill wave", "within-cycle preference", "one cross-cycle bypass", "stale snapshot fallback"],
+    "control_observation_boundary": "Actual dispatcher snapshots, not a replay of future queue state.",
+    "candidate_started": true,
+    "candidate_quality_and_score_verified": false
+  }
+}

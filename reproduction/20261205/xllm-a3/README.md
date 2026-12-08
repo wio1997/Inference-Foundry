@@ -1356,3 +1356,18 @@ SGLang 冷 256K Engram 对照在原节点整机等待退出 73，两臂均未启
 同一候选在冷 128K、C16、四提案下正式达到 221.4634 token/s，32 条请求各输出 1024 token。均值及 P99 TTFT 为 19.8960、39.5672 秒，TPOT 为 48.9、101.8 ms/token。两阶段检查均满足冻结输入、冷前缀和零编译。固定答案 16/16，短正控 2/2。此前 128K 暂定参考 164.6111 token/s 的 1.5 倍为 246.9167 token/s，现差 25.45 token/s。最终分母仍需按同机要求冻结。 [128K 回执](sglang-a3-bounded-replay/a3-tail-cold128-formal-qualified.json) · [历史参考](single-node-contract.md)
 
 运行入口最后可传入多个冻结档位。入口按计分程序要求从短到长排序，每档依次清除请求缓存、预热和计分，随后逐档检查固定答案。32K 与 64K 共用启动后的运行环境。 [多档运行入口](sglang-a3-bounded-replay/run_sglang_a3_tail_formal.sh)
+
+### 有界回放单机四档复核
+
+同一台 910C、同一候选先后从三个独立服务进程完成四档。每档 C16、四提案、16 条冷预热和 32 条正式，计分输出固定 1024 token。独立 SQLite 复核覆盖全部 192 条请求，预热和正式均检查冻结输入、缓存清理和编译活动。每档固定答案 16/16、短正控 2/2。 [四档归并](sglang-a3-bounded-replay/a3-tail-four-tier-qualified.json) · [32K、64K 正式回执](sglang-a3-bounded-replay/a3-tail-cold32-cold64-formal-qualified.json)
+
+| 输入 | 输出 token/s | TTFT 平均/P99（秒） | TPOT 平均/P99（ms/token） |
+| ---: | ---: | ---: | ---: |
+| 32K | 442.4977 | 5.0653 / 12.6641 | 25.2 / 43.9 |
+| 64K | 361.2693 | 9.5570 / 19.7341 | 29.5 / 50.8 |
+| 128K | 221.4634 | 19.8960 / 39.5672 | 48.9 / 101.8 |
+| 256K | 135.1488 | 42.1401 / 82.7036 | 69.0 / 140.3 |
+
+对应同机四提案 vLLM 的吞吐为 320.57、238.77、132.27、75.24 token/s，融合版分别达到 1.38、1.51、1.67、1.80 倍。同口径最佳单框架成绩仍待冻结。 [四提案 vLLM 回执](vllm-same-host-reference/spec4-deepinfer-host-qualified-prefix.json)
+
+32K 和 64K 的路由原件中，分别有 3 次和 2 次请求已发给当时满载的 DP 组，且其他组有新鲜快照显示可用槽位。新候选保留轮转，允许每轮一次向已经参加过该轮的空闲组补位。两档同机对照已接续，端到端结果待测。 [控制证据和候选](sglang-a3-bounded-replay/a3-short-refill-spare-preflight.json) · [候选生成](sglang-a3-bounded-replay/prepare_refill_spare.py)
