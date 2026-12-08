@@ -9,9 +9,15 @@ pool=$(realpath -- "$4")
 legacy=$(realpath -- "$5")
 predecessor_kind=${6:-pacing}
 case "$predecessor_kind" in
-    pacing|pair) ;;
+    pacing|pair|candidate) ;;
     *) exit 64 ;;
 esac
+profile=${7:-262144}
+case "$profile" in
+    32768|65536|131072|262144) ;;
+    *) exit 64 ;;
+esac
+label="cold$((profile / 1024))"
 cd -- "$stage"
 exec {guard}>queue.lock
 flock -n "$guard"
@@ -101,7 +107,7 @@ PY
     } | sort -u | xargs sha256sum >inputs.sha256
     bash -n launch.sh
     python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$candidate/runtime" \
-        --model-path "$model" --profiles 262144 >aisbench-cold256-command-plan.json
+        --model-path "$model" --profiles "$profile" >"aisbench-$label-command-plan.json"
 )
 
 printf 'waiting-for-%s-terminal\n' "$predecessor_kind" >queue.phase
@@ -115,13 +121,15 @@ until [[ -s "$predecessor_exit" ]]; do
 done
 [[ $(cat "$predecessor_exit") == 0 ]] || exit 77
 
-printf 'running-primary-cold256-rotated-engram\n' >queue.phase
+printf 'running-primary-%s-rotated-engram\n' "$label" >queue.phase
 bash "$candidate/run_sglang_a3_tail_formal.sh" "$candidate" "$candidate/smoke-reference" "$pool" "$legacy" \
-    "$candidate/peer-support/recipe" "" 262144 >formal-controller.log 2>&1
+    "$candidate/peer-support/recipe" "" "$profile" >formal-controller.log 2>&1
 [[ $(cat "$candidate/formal.exit") == 0 ]]
+cmp -- "$reference/fixed-answer-$profile.json" "$candidate/fixed-answer-$profile.json"
 report=$(find "$candidate/runtime/results/sglang" -type f -name accepted_phases.json -printf '%h\n' -quit)
+receipt="primary-$label-rotated-engram-sqlite.json"
 python3 -B "$reference/independent-sqlite.R5CPCz/export_sglang_receipt.py" "$report" \
-    --reference-tools "$candidate/runtime" --profiles 262144 >primary-cold256-rotated-engram-sqlite.json.next
+    --reference-tools "$candidate/runtime" --profiles "$profile" >"$receipt.next"
 grep -qF 'V41_A3_FUSED_ROTATED_ENGRAM_EPILOGUE_ACTIVE' "$candidate/docker.log"
-mv -f -- primary-cold256-rotated-engram-sqlite.json.next primary-cold256-rotated-engram-sqlite.json
-printf 'primary-cold256-formal-and-quality-verified\n' >queue.phase
+mv -f -- "$receipt.next" "$receipt"
+printf 'primary-%s-formal-and-quality-verified\n' "$label" >queue.phase
