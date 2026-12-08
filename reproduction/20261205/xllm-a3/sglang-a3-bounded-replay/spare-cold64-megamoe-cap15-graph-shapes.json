@@ -1,0 +1,32 @@
+{
+  "scope": "备用 910C 冷 64K 的候选起服证据。设备日志覆盖全部 16 个 rank，CPU 夹具从同容器的运行源码提取两个函数执行。",
+  "launch_sha256": "295060d9198aca54b896fc838334f8ee0c684d543b8e65754195286a38cf2fec",
+  "runtime_source_sha256": {
+    "layers/dp_attention.py": "b197e7df747151e80c6e1553566a30b6627ed4e7ba4ee047b2f0a642a0e8182c",
+    "model_executor/runner/base_cuda_graph_runner.py": "42d49be80889e22db80bb14c470bda5afa145ec709f109f2c00b092c7683415f",
+    "model_executor/runner/decode_cuda_graph_runner.py": "cfc19d2f0e5b14263c4b1c78e3e092372fa61b34166b7de446a3a963cd45b501",
+    "speculative/ragged_verify.py": "39f59d5820fd206d1b8e3185ea842e250aa60d15b000f139d0f1426e921e083e",
+    "hardware_backend/npu/moe/sglang_mega_moe_routed.py": "42cc472f1bbb91016ab38a211411ed73483320a04d8d5b3d34ee70981069675a"
+  },
+  "source_function_probe": {
+    "functions": ["get_cuda_graph_batch_size_alignment", "get_batch_sizes_to_capture"],
+    "attention_tp": 4,
+    "attention_cp": 1,
+    "two_batch_overlap": false,
+    "candidate_batch_sizes": [1, 2, 3, 4],
+    "request_pool_size": 4,
+    "static_rows_per_verify_request": 5,
+    "target_capture_batch_sizes_with_gathered_buffer": [4],
+    "capture_batch_sizes_without_gathered_buffer": [1, 2, 3, 4]
+  },
+  "observed_graphs": {
+    "target_verify_ranks": 16,
+    "target_verify_captured_batch_sizes": [4],
+    "draft_verify_ranks": 16,
+    "draft_verify_captured_batch_sizes": [1, 2, 3, 4],
+    "target_verify_common_dispatch_rows": 20,
+    "target_verify_fuseep_fallback_successful_capture_ranks": 16,
+    "target_verify_smaller_megamoe_capture_rows": []
+  },
+  "conclusion": "当前静态捕获将请求数乘以五后按 attention TP4 对齐，仅四条请求的 20 行图可用。将路由上限从 20 改为 15 后，该候选只能反映 20 行回退到 FuseEP 的行为。现有 compact 验证网格仍从已经过滤的请求数构造，打开模式本身不会生成更小的行数。"
+}
