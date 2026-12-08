@@ -58,7 +58,8 @@ cp --reflink=auto --preserve=mode -- "$template/xllm" "$stage/formal/xllm"
 cp -- "$template/run_xllm_aisbench.py" "$stage/warmup/run_xllm_aisbench.py"
 cp -- "$template/run_xllm_aisbench.py" "$stage/run_xllm_aisbench.py"
 cp -- "$template/stage_triton_warmup_seed.py" "$stage/"
-cp -- "$template/runtime/runtime.sha256" "$stage/runtime/"
+awk -v engine="$engine_sha" '$2=="xllm" {$1=engine; print $1 "  " $2; next} {print}' \
+    "$template/runtime/runtime.sha256" >"$stage/runtime/runtime.sha256"
 python3 -B prepare_cold256_eager_cap256.py "$template/deepseek_v41.py" "$stage/deepseek_v41.py" >"$stage/eager-overlay.sha256"
 sha256sum "$stage/deepseek_v41.py" >>"$stage/runtime/runtime.sha256"
 printf '%s\n' "$stage" >cold256-stage.path
