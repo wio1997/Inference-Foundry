@@ -7,6 +7,27 @@ pair=$(realpath -e -- "$2")
 payload=$(realpath -e -- "$3")
 pool=$(realpath -e -- "$4")
 legacy=$(realpath -e -- "$5")
+mode=${6:-cold64-interval3}
+case "$mode" in
+    cold64-interval3)
+        profile=65536
+        reference_receipt_sha=917fd50bbba7baef3397ad2f0b46452fa2791d28ed228aa0c55f6acea207e397
+        reference_launch_sha=bbd5b1ad9566db198269004207965138d20cbf9ab60c9445a8588fde5da0699d
+        reference_inputs_sha=fcb1ae231af570f0e48e00f5d8524534a2fb9b325071f5f46ca6abc71ad7ae75
+        fixed_answers_sha=bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057
+        receipt=spare-cold64-scoped-megamoe-interval3-sqlite.json
+        ;;
+    cold32-prefill24576)
+        profile=32768
+        reference_receipt_sha=3f94858f32dcebba476f1949d82f76447c440a8921576a5884992196d97f94f3
+        reference_launch_sha=d18e63bb72a05901caf8634bba2373a1cbed281b603a969811ab7b36d66c1dfe
+        reference_inputs_sha=21e449ab5fcde0527781f3878f83f8bb1aae4b0ac92e70411295ff2edc5934cc
+        fixed_answers_sha=2b9651c460013c3a52e0a506dec34af00fa8e11891fb88c126c120179517d7f5
+        receipt=spare-cold32-scoped-megamoe-prefill24576-sqlite.json
+        ;;
+    *) exit 64 ;;
+esac
+label="cold$((profile / 1024))"
 cd -- "$job"
 exec {guard}>queue.lock
 flock -n "$guard"
@@ -18,15 +39,15 @@ finish() {
 trap finish EXIT
 trap 'exit 143' TERM
 
-printf 'checking-frozen-cold64-reference\n' >queue.phase
+printf 'checking-frozen-%s-reference\n' "$label" >queue.phase
 [[ $(cat "$pair/pair.exit") == 0 ]]
 reference=$(realpath -e -- "$(cat "$pair/candidate.path")")
 [[ "$reference" == "$pair/"candidate.* && $(cat "$reference/formal.exit") == 0 ]]
 printf '%s\n' \
-    "917fd50bbba7baef3397ad2f0b46452fa2791d28ed228aa0c55f6acea207e397  $reference/independent-cold64.json" \
-    "bbd5b1ad9566db198269004207965138d20cbf9ab60c9445a8588fde5da0699d  $reference/launch.sh" \
-    "fcb1ae231af570f0e48e00f5d8524534a2fb9b325071f5f46ca6abc71ad7ae75  $reference/inputs.sha256" \
-    "bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057  $reference/fixed-answer-65536.json" \
+    "$reference_receipt_sha  $reference/independent-$label.json" \
+    "$reference_launch_sha  $reference/launch.sh" \
+    "$reference_inputs_sha  $reference/inputs.sha256" \
+    "$fixed_answers_sha  $reference/fixed-answer-$profile.json" \
     "dd3f4cbaf0ca5403640cb9badeb6ca5ddc1fd9e8e2b4ce174b7101e3e0733c92  $reference/run_sglang_a3_tail_formal.sh" \
     "31943836107de94e76b160f86ced89f3e0745abcbec5ecacbc81d5d51411a8c1  $pair/export_sglang_receipt.py" \
     "e4473c448c2959647c77be79e494f9b65916588a37b50662489f3fa0e7375247  $payload" |
@@ -43,9 +64,32 @@ tar --no-same-owner --touch -xzf "$payload" -C "$stage"
 (cd -- "$stage" && sha256sum --check --strict --quiet transfer-files.sha256)
 cp -p -- "$reference/relocate_sglang_bounded_replay.py" "$reference/run_sglang_a3_tail_formal.sh" "$stage/"
 cp -a -- "$reference/peer-support" "$reference/smoke-reference" "$stage/"
+if [[ "$mode" == cold32-prefill24576 ]]; then
+    readiness="$stage/peer-support/recipe/check_ready.py"
+    benchmark="$stage/runtime/run_benchmark.py"
+    printf '%s\n' \
+        "9f4a6bb95b3467013a7fb2cad382d37476d5d5860f242d43b85202c7d9085c70  $readiness" \
+        "958a1dd379bf2add29f0667ecfe5d788db680bb22b7f0665d7dfc0afd40d6933  $benchmark" |
+        sha256sum --check --strict
+    python3 -B - "$readiness" "$benchmark" <<'PY'
+from pathlib import Path
+import sys
+
+for name, old in zip(sys.argv[1:], ('"chunked_prefill_size": 8192,', "cfg['chunked_prefill_size']==8192")):
+    path = Path(name)
+    source = path.read_text()
+    assert source.count(old) == 1
+    revised = source.replace(old, old.replace('8192', '6144'))
+    compile(revised, str(path), 'exec')
+    path.write_text(revised)
+PY
+fi
 python3 -B "$stage/relocate_sglang_bounded_replay.py" rebind "$stage" \
     --model-root "$model" --model-controls "$reference/peer-support/model-controls.sha256" >"$stage/relocation.json"
 printf '%s\n' "$model" >"$stage/model.path"
+if [[ "$mode" == cold32-prefill24576 ]]; then
+    python3 -B prepare_qli_40k.py "$stage/runtime" --rows 6144 >qli-6144-source-sha256.json
+fi
 
 mhc=runtime/compat/probe_g5/home/.cache/torch_extensions/py312_cpu/mhc_post
 test ! -e "$reference/$mhc/lock"
@@ -57,14 +101,15 @@ while read -r _ file; do
 done <"$pair/mhc-host-seed.sha256"
 (cd -- "$stage/$mhc" && sha256sum --check --strict --quiet "$pair/mhc-host-seed.sha256")
 
-python3 -B - "$reference" "$stage" <<'PY' >launch-change.json
+python3 -B - "$reference" "$stage" "$mode" <<'PY' >launch-change.json
 from hashlib import sha256
 import json
 from pathlib import Path
 import shlex
 import sys
 
-reference, stage = map(Path, sys.argv[1:])
+reference, stage = map(Path, sys.argv[1:3])
+mode = sys.argv[3]
 reference_name = (reference / "name").read_text().strip()
 stage_name = (stage / "name").read_text().strip()
 previous = (reference / "launch.sh").read_bytes()
@@ -73,40 +118,53 @@ review = json.loads(review_path.read_bytes())
 prior_review = json.loads((reference / "launch-review.json").read_bytes())
 for key in ("baseline_launch_sha256", "input_manifest_sha256", "measured_source_manifest_sha256"):
     if review[key] != prior_review[key]:
-        raise ValueError(f"Frozen cold 64K serving input differs: {key}")
+        raise ValueError(f"Frozen serving input differs: {key}")
 argv = [arg.replace(str(reference), str(stage)).replace(reference_name, stage_name)
         for arg in shlex.split(previous.decode())]
 assert argv.count("SGLANG_DSV41_ROUTED_MEGA_MOE=1") == 1
 assert argv.count("SGLANG_DSV41_ROUTED_MEGA_MOE_GRAPH_ONLY=1") == 1
 assert not any(arg.startswith("SGLANG_NPU_FUSED_ROTATED_ENGRAM_GATE=") for arg in argv)
-flag = "--prefill-decode-interval"
+flag, original, candidate = ("--prefill-decode-interval", 1, 3) if mode == "cold64-interval3" else (
+    "--chunked-prefill-size", 32768, 24576)
 assert argv[-1].count(flag + " ") == 1
-assert shlex.split(argv[-1])[shlex.split(argv[-1]).index(flag) + 1] == "1"
-argv[-1] = argv[-1].replace(flag + " 1", flag + " 3", 1)
+server_args = shlex.split(argv[-1])
+assert server_args[server_args.index(flag) + 1] == str(original)
+argv[-1] = argv[-1].replace(f"{flag} {original}", f"{flag} {candidate}", 1)
+if mode == "cold32-prefill24576":
+    assert not any(arg.startswith("SGLANG_QLI_LOCAL_WARM_ROWS=") for arg in argv)
+    pos = argv.index("--entrypoint")
+    argv[pos:pos] = ["-e", "SGLANG_QLI_LOCAL_WARM_ROWS=6144"]
 updated = (shlex.join(argv) + "\n").encode()
 (stage / "launch.sh").write_bytes(updated)
 review["formal_launch_sha256"] = sha256(updated).hexdigest()
 review_path.write_text(json.dumps(review, indent=2) + "\n")
 print(json.dumps({"baseline_sha256": sha256(previous).hexdigest(),
                   "candidate_sha256": review["formal_launch_sha256"],
-                  "only_option": [flag, 1, 3]}, indent=2))
+                  "only_option": [flag, original, candidate]}, indent=2))
 PY
 (
     cd -- "$stage"
-    awk '{print $2}' "$reference/inputs.sha256" | sort -u | xargs sha256sum >inputs.sha256
+    {
+        awk '{print $2}' "$reference/inputs.sha256"
+        if [[ "$mode" == cold32-prefill24576 ]]; then
+            printf '%s\n' peer-support/recipe/check_ready.py runtime/run_benchmark.py \
+                runtime/combined_qli/qli_query_parallel.py runtime/combined_qli/qli_local_preparation.py \
+                runtime/combined_qli/qli_warm_validation.py runtime/combined_qli/a3_source_components.py
+        fi
+    } | sort -u | xargs sha256sum >inputs.sha256
     bash -n launch.sh
     python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$stage/runtime" \
-        --model-path "$model" --profiles 65536 >aisbench-cold64-command-plan.json
+        --model-path "$model" --profiles "$profile" >"aisbench-$label-command-plan.json"
 )
 
-printf 'running-spare-cold64-scoped-megamoe-interval3\n' >queue.phase
+printf 'running-spare-%s-scoped-megamoe-%s\n' "$label" "${mode#*-}" >queue.phase
 bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$stage/smoke-reference" "$pool" "$legacy" \
-    "$stage/peer-support/recipe" "" 65536 >formal-controller.log 2>&1
+    "$stage/peer-support/recipe" "" "$profile" >formal-controller.log 2>&1
 [[ $(cat "$stage/formal.exit") == 0 ]]
-cmp -- "$reference/fixed-answer-65536.json" "$stage/fixed-answer-65536.json"
+cmp -- "$reference/fixed-answer-$profile.json" "$stage/fixed-answer-$profile.json"
 report=$(find "$stage/runtime/results/sglang" -name accepted_phases.json -printf '%h\n' -quit)
 test -n "$report"
 python3 -B "$pair/export_sglang_receipt.py" "$report" --reference-tools "$stage/runtime" \
-    --profiles 65536 >spare-cold64-scoped-megamoe-interval3-sqlite.json.next
-mv -- spare-cold64-scoped-megamoe-interval3-sqlite.json.next spare-cold64-scoped-megamoe-interval3-sqlite.json
-printf 'spare-cold64-interval3-formal-and-quality-verified\n' >queue.phase
+    --profiles "$profile" >"$receipt.next"
+mv -- "$receipt.next" "$receipt"
+printf 'spare-%s-formal-and-quality-verified\n' "$mode" >queue.phase

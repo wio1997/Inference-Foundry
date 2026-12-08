@@ -1,0 +1,94 @@
+{
+  "scope": "备用机 910C 同机冷 32K、C16、四提案、1024 输出。保持 scoped MegaMoE、DP4 和 Decode 间隔 1。",
+  "baseline_output_tps": 446.062774626362,
+  "baseline_sqlite_sha256": "3f94858f32dcebba476f1949d82f76447c440a8921576a5884992196d97f94f3",
+  "baseline_launch_sha256": "d18e63bb72a05901caf8634bba2373a1cbed281b603a969811ab7b36d66c1dfe",
+  "candidate_launch_sha256": "02d17b07262a2ffffd9a41bb6573a68e0dab2b2975afa125a10490185c88ed24",
+  "fixed_answers_reference_sha256": "2b9651c460013c3a52e0a506dec34af00fa8e11891fb88c126c120179517d7f5",
+  "only_engine_configuration_change": [
+    "--chunked-prefill-size",
+    32768,
+    24576
+  ],
+  "local_prefill_tokens": [
+    8192,
+    6144
+  ],
+  "qli": {
+    "numerical_guard_required_rows": 6144,
+    "partitioned_query_rows_per_tp_rank": 1536,
+    "allow_existing_8192_partition": true,
+    "source_manifest_sha256": "cc05d1ffb246e7b83b63cd5ce582edafa2494f9bfa7778e9acc0f105973c0f9e",
+    "previous_10240_configuration_byte_identical_in_cpu_replay": true
+  },
+  "runner": {
+    "mode": "cold32-prefill24576",
+    "sources": [
+      "8bc11653230cba0c77726d457ebe67dd188bae3b896532dbcf4c404bdbb3e8cd run_spare_cold64_interval3.sh",
+      "aa44094ff52e89e73be59960dafe6a83c57832ee9e3ac4339931385c31e046dc prepare_qli_40k.py"
+    ]
+  },
+  "baseline_diagnostic": {
+    "formal_dp_audit_sha256": "1b78668130f06819ecbacc51bad4863e64c59a8b6a67f65ed3c08fc70486af3e",
+    "logged_prefill_batches_by_dp": {
+      "dp0": 32,
+      "dp1": 32,
+      "dp2": 32,
+      "dp3": 32
+    },
+    "logged_new_prefill_tokens_by_dp": {
+      "dp0": 262144,
+      "dp1": 262144,
+      "dp2": 262144,
+      "dp3": 262144
+    },
+    "spare_client_state_seconds": {
+      "waiting_only": 2.3373853399989457,
+      "mixed": 39.84673898000074,
+      "streaming_only": 31.27638810999997
+    }
+  },
+  "primary_host_independent_budget": {
+    "target_tps": 596.8076344373292,
+    "target_wall_seconds": 54.90546385334648,
+    "observed_wall_seconds": 72.97998278000159,
+    "wall_seconds_to_save": 18.07451892665511,
+    "required_mixed_phase_reduction_pct_if_other_intervals_fixed": 44.0951960084936,
+    "optimistic_slot_feasibility_by_first_token_release_and_uniform_pct_reduction": {
+      "0.000000": {
+        "0": false,
+        "1": false,
+        "2": null,
+        "3": true,
+        "4": true,
+        "5": true,
+        "6": true,
+        "7": true,
+        "8": true,
+        "9": true
+      },
+      "2.482276": {
+        "0": false,
+        "1": false,
+        "2": false,
+        "3": false,
+        "4": false,
+        "5": false,
+        "6": null,
+        "7": true,
+        "8": true,
+        "9": true
+      }
+    },
+    "scope": "主机预算仅用于排序优化方向。假定各条首词后跨度按比例变化，允许任意顺序处理 32 条请求。无法证明可执行调度。"
+  },
+  "decision_rule": "按同机正式比较总墙时、混跑、纯流式、TTFT、TPOT、6144 行 QLI 和固定答案。只有经主机复验后才更新主机选定成绩。",
+  "observed_state": "CPU 预置、模型与基线原件检查通过，设备已获租约，服务启动中。",
+  "per_request_unpacked_prefill_budget": {
+    "nominal_steps_for_32768_token_request": [
+      4,
+      6
+    ],
+    "scope": "若每个分块只服务同一条请求，且每轮实际使用预算。实际 DP 组批与尾块合并会改变轮数和每轮耗时。"
+  }
+}
