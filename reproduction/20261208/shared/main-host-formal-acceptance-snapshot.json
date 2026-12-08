@@ -1,5 +1,6 @@
 {
   "scope": "Measured source receipts from one 910C host. Host association must be verified by the caller.",
+  "span_fit_scope": "Assume every request is available immediately and keeps its measured time from first token to completion. Search an ideal packing into 16 concurrent slots, rounding durations down and budget up to milliseconds. False rules out meeting the budget by removing first-token waits alone under these assumptions. True does not establish a feasible serving schedule. Null means the finite CPU search did not decide.",
   "concurrency": 16,
   "output_tokens": 1024,
   "provenance": {
@@ -128,6 +129,11 @@
       "standalones_exceed_vllm": {
         "xllm": false,
         "deepinfer": false
+      },
+      "optimistic_fit_with_observed_post_first_spans_unchanged": {
+        "fused_at_measured_target": false,
+        "xllm_at_vllm_wall": true,
+        "deepinfer_at_vllm_wall": false
       }
     },
     {
@@ -215,6 +221,11 @@
       "standalones_exceed_vllm": {
         "xllm": false,
         "deepinfer": false
+      },
+      "optimistic_fit_with_observed_post_first_spans_unchanged": {
+        "fused_at_measured_target": true,
+        "xllm_at_vllm_wall": false,
+        "deepinfer_at_vllm_wall": false
       }
     },
     {
@@ -302,6 +313,11 @@
       "standalones_exceed_vllm": {
         "xllm": false,
         "deepinfer": false
+      },
+      "optimistic_fit_with_observed_post_first_spans_unchanged": {
+        "fused_at_measured_target": true,
+        "xllm_at_vllm_wall": false,
+        "deepinfer_at_vllm_wall": true
       }
     },
     {
@@ -374,6 +390,10 @@
       "standalones_exceed_vllm": {
         "xllm": null,
         "deepinfer": false
+      },
+      "optimistic_fit_with_observed_post_first_spans_unchanged": {
+        "fused_at_measured_target": true,
+        "deepinfer_at_vllm_wall": false
       }
     }
   ]

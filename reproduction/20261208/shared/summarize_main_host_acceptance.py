@@ -1,6 +1,7 @@
 """Audit formal windows and compute the 910C single-framework target by input size."""
 
 import argparse
+from functools import lru_cache
 from hashlib import sha256
 import json
 import math
@@ -15,6 +16,7 @@ LATENCIES = ("ttft_mean_ms", "ttft_p99_ms", "tpot_mean_ms", "tpot_p99_ms")
 
 def read_profiles(sources, engine):
     measurements = {}
+    post_first_spans = {}
     provenance = []
     for path in sources:
         raw = path.read_bytes()
@@ -60,14 +62,55 @@ def read_profiles(sources, engine):
                 "formal_receipt_file": path.name,
                 "fixed_answer_quality": quality,
             }
-    return measurements, provenance
+            post_first_spans[length] = [row["end"] - row["first_token"] for row in formal["timestamps_s"]]
+    return measurements, provenance, post_first_spans
+
+
+class SearchBudgetExceeded(Exception):
+    pass
+
+
+def preserved_spans_can_fit(wall_s, spans_s, concurrency=16):
+    """Test an optimistic makespan with all first tokens available immediately."""
+    capacity = math.ceil(1000 * wall_s)
+    spans = sorted((math.floor(1000 * span) for span in spans_s), reverse=True)
+    if spans[0] > capacity or sum(spans) > concurrency * capacity:
+        return False
+    visited = 0
+
+    @lru_cache(maxsize=None)
+    def search(index, remaining):
+        nonlocal visited
+        if index == len(spans):
+            return True
+        visited += 1
+        if visited > 100_000:
+            raise SearchBudgetExceeded
+        duration = spans[index]
+        previous = -1
+        for slot, free in enumerate(remaining):
+            if free < duration:
+                break
+            if free == previous:
+                continue
+            previous = free
+            after = list(remaining)
+            after[slot] -= duration
+            if search(index + 1, tuple(sorted(after, reverse=True))):
+                return True
+        return False
+
+    try:
+        return search(0, (capacity,) * concurrency)
+    except SearchBudgetExceeded:
+        return None
 
 
 def summarize(inputs):
-    records, sources = {}, {}
+    records, sources, spans = {}, {}, {}
     for role, paths in inputs.items():
         engine = "sglang" if role.endswith("sglang") else role
-        records[role], sources[role] = read_profiles(paths, engine)
+        records[role], sources[role], spans[role] = read_profiles(paths, engine)
     rows = []
     for length in PROFILES:
         available = {role: data[length] for role, data in records.items() if length in data}
@@ -85,6 +128,17 @@ def summarize(inputs):
             else available[role]["output_tps"] > vllm["output_tps"]
             for role in ("xllm", "deepinfer")
         }
+        span_fit = {}
+        if fused is not None:
+            span_fit["fused_at_measured_target"] = preserved_spans_can_fit(
+                wall_budget, spans["fused_sglang"][length]
+            )
+        if vllm is not None:
+            for role in ("xllm", "deepinfer"):
+                if role in available:
+                    span_fit[role + "_at_vllm_wall"] = preserved_spans_can_fit(
+                        vllm["client_wall_s"], spans[role][length]
+                    )
         rows.append({
             "input_tokens": length,
             "measured": available,
@@ -97,8 +151,10 @@ def summarize(inputs):
             "minimum_fusion_seconds_to_save": max(0.0, fused["client_wall_s"] - wall_budget) if fused else None,
             "fused_exceeds_target": None if missing or fused is None else fused["output_tps"] >= target,
             "standalones_exceed_vllm": comparisons,
+            "optimistic_fit_with_observed_post_first_spans_unchanged": span_fit,
         })
     return {"scope": "Measured source receipts from one 910C host. Host association must be verified by the caller.",
+            "span_fit_scope": "Assume every request is available immediately and keeps its measured time from first token to completion. Search an ideal packing into 16 concurrent slots, rounding durations down and budget up to milliseconds. False rules out meeting the budget by removing first-token waits alone under these assumptions. True does not establish a feasible serving schedule. Null means the finite CPU search did not decide.",
             "concurrency": 16, "output_tokens": 1024, "provenance": sources, "profiles": rows}
 
 
