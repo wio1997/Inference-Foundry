@@ -1,0 +1,20 @@
+{
+  "scope": "910C 主验收机独立 xLLM 服务，冷 32K × 首批 16 条，四提案和同模型。仅采开始后的 16 秒，不含补位，也不计入正式 TPS。",
+  "motivation": "同机调度跟踪的首批末次 Prefill 选择到首词中位数为 9.8646 秒，追踪需区分设备执行、跨 DP 同步和主机首输出发布。",
+  "primary_diagnostic_trace_sha256": "63c4a5d7f3a665215e3504c5e49cf13a38f11ae43f8dab142427bf5d2a5eae1e",
+  "engine_sha256": "4c653544d82250a2e9e0ad3d6fec02166812dc33a224e4680def2c4b2816b675",
+  "dataset_sha256": "996f6296016c9736c87d4cd76c659a973fde0ac469fc3142ad4df9a291d63c2e",
+  "runtime_flags": [
+    "--enable_online_profile=true",
+    "--profile_backend=ascend"
+  ],
+  "rank_launcher_sha256": "5b8b80af88fb3ab15a06efde069d6c211172d022e0d0ebb083684870ee169da4",
+  "source_files": [
+    "cf9eee8fc484f968a728cc90ac86e1ddb1fef9786ea39efa5cbfdf7a495a741d queue_primary_cold32_prefill_profile.sh",
+    "60d9aadf208fb8b81f30c0663448cc11ea4ae04e6b9d8ba255fa6e7b9872495c collect_xllm_cold32_prefill_profile.py",
+    "6f01cfdf0f9ca403b8717bb710869483dd65d47fcb5e44fbf3c136ce358c0ff8 collect_xllm_decode_profile.py"
+  ],
+  "existing_client_repo_path": "reproduction/20261205/xllm-a3/xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/collect_xllm_decode_profile.py",
+  "observed_state": "预置完成，候选入口和 rank 启动命令检查通过，等待当前 DeepInfer 冷 64K ANY8 安全接续。尚无设备采样。",
+  "qualification": "先确认冷服务空闲，启动 Profiler，再提交 16 请求。采样必须覆盖 C16、未产生正前缀命中、仍有流等待首词，并确认实际有设备原件。"
+}
