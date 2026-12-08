@@ -10,13 +10,13 @@ legacy=$(realpath -e -- "$5")
 mode=${6:-cold64-interval3}
 previous=${7:-}
 case "$mode" in
-    cold64-interval3)
+    cold64-interval3|cold64-megamoe15)
         profile=65536
         reference_receipt_sha=917fd50bbba7baef3397ad2f0b46452fa2791d28ed228aa0c55f6acea207e397
         reference_launch_sha=bbd5b1ad9566db198269004207965138d20cbf9ab60c9445a8588fde5da0699d
         reference_inputs_sha=fcb1ae231af570f0e48e00f5d8524534a2fb9b325071f5f46ca6abc71ad7ae75
         fixed_answers_sha=bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057
-        receipt=spare-cold64-scoped-megamoe-interval3-sqlite.json
+        receipt="spare-cold64-scoped-megamoe-${mode#cold64-}-sqlite.json"
         ;;
     cold32-prefill24576)
         profile=32768
@@ -150,12 +150,35 @@ argv = [arg.replace(str(reference), str(stage)).replace(reference_name, stage_na
 assert argv.count("SGLANG_DSV41_ROUTED_MEGA_MOE=1") == 1
 assert argv.count("SGLANG_DSV41_ROUTED_MEGA_MOE_GRAPH_ONLY=1") == 1
 assert not any(arg.startswith("SGLANG_NPU_FUSED_ROTATED_ENGRAM_GATE=") for arg in argv)
-flag, original, candidate = ("--prefill-decode-interval", 1, 3) if mode == "cold64-interval3" else (
-    "--chunked-prefill-size", 32768, 24576)
-assert argv[-1].count(flag + " ") == 1
-server_args = shlex.split(argv[-1])
-assert server_args[server_args.index(flag) + 1] == str(original)
-argv[-1] = argv[-1].replace(f"{flag} {original}", f"{flag} {candidate}", 1)
+if mode == "cold64-megamoe15":
+    flag, original, candidate = "target_verify_graph_max_common_dispatch_rows", 20, 15
+    target = "/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/moe/fuseep_dsv41.py"
+    suffix = f":{target}:ro"
+    index, = (i for i, arg in enumerate(argv) if arg.endswith(suffix))
+    source = Path(argv[index][:-len(suffix)])
+    baseline = source.read_bytes()
+    assert sha256(baseline).hexdigest() == "c9878561432789c6d0bfc5e21b8720a0a7c3d27715cfe5f1424d42ec5661951e"
+    text = baseline.decode()
+    scope = "_in_target_verify_graph = ContextVar(\"in_target_verify_graph\", default=False)\n"
+    anchor = "            if dispatch_rows and (not graph_only or dispatch_rows <= 20):\n"
+    assert text.count(scope) == text.count(anchor) == 1
+    text = text.replace(scope, scope + "_logged_verify_dispatch_choices = set()\n")
+    text = text.replace(anchor, '''            if graph_only and dispatch_rows and dispatch_rows not in _logged_verify_dispatch_choices:
+                _logged_verify_dispatch_choices.add(dispatch_rows)
+                print(f"TASK18_VERIFY_CAP15 rows={dispatch_rows} optimized={dispatch_rows <= 15}", flush=True)
+            if dispatch_rows and (not graph_only or dispatch_rows <= 15):
+''')
+    provider = stage / "fuseep_verify_cap15.py"
+    compile(text, str(provider), "exec")
+    provider.write_text(text)
+    argv[index] = f"{provider}{suffix}"
+else:
+    flag, original, candidate = ("--prefill-decode-interval", 1, 3) if mode == "cold64-interval3" else (
+        "--chunked-prefill-size", 32768, 24576)
+    assert argv[-1].count(flag + " ") == 1
+    server_args = shlex.split(argv[-1])
+    assert server_args[server_args.index(flag) + 1] == str(original)
+    argv[-1] = argv[-1].replace(f"{flag} {original}", f"{flag} {candidate}", 1)
 if mode == "cold32-prefill24576":
     assert not any(arg.startswith("SGLANG_QLI_LOCAL_WARM_ROWS=") for arg in argv)
     pos = argv.index("--entrypoint")
@@ -177,6 +200,8 @@ PY
                 runtime/combined_qli/qli_query_parallel.py runtime/combined_qli/qli_local_preparation.py \
                 runtime/combined_qli/qli_warm_validation.py runtime/combined_qli/a3_source_components.py
             printf '%s\n' "${mhc_model#"$stage/"}"
+        elif [[ "$mode" == cold64-megamoe15 ]]; then
+            printf '%s\n' fuseep_verify_cap15.py
         fi
     } | sort -u | xargs sha256sum >inputs.sha256
     bash -n launch.sh
@@ -236,6 +261,10 @@ bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$stage/smoke-reference" "$p
     "$stage/peer-support/recipe" "" "$profile" >formal-controller.log 2>&1
 [[ $(cat "$stage/formal.exit") == 0 ]]
 cmp -- "$reference/fixed-answer-$profile.json" "$stage/fixed-answer-$profile.json"
+if [[ "$mode" == cold64-megamoe15 ]]; then
+    grep -Eq 'TASK18_VERIFY_CAP15 rows=(5|10|15) optimized=True' "$stage/docker.log"
+    grep -qF 'TASK18_VERIFY_CAP15 rows=20 optimized=False' "$stage/docker.log"
+fi
 report=$(find "$stage/runtime/results/sglang" -name accepted_phases.json -printf '%h\n' -quit)
 test -n "$report"
 python3 -B "$pair/export_sglang_receipt.py" "$report" --reference-tools "$stage/runtime" \
