@@ -1344,3 +1344,9 @@ SGLang 冷 256K Engram 对照在原节点整机等待退出 73，两臂均未启
 同机冷 32K/C16 的两臂都在重复预热后通过稳态，正式共 64 条均满长且零前缀命中。独立 SQLite 复算广播掩码由 8.7534 提升至 10.3429 token/s，平均 TTFT 311.725→259.478 秒、平均 TPOT 1460.9→1272.6 ms。运行清单只变一份 attention 源，16 rank 启动参数一致。最长有活跃流但无新 SSE 帧的间隔 162.04→102.02 秒；混跑少 549.66 秒，纯流式多 32.84 秒。按相同输入配对，完整渲染文本有 1/32 相同，固定答案质量仍待核对。[同机原始证据](xllm-cold32-verified-mask-pair.json)
 
 官方 #2960 已并入主线，当前已构建 QLI 的尾块修复源与官方修订逐字节一致。Quay 最新 A3 标签仍指向本轮固定镜像。上游草案 #3011 的 W8A8 目标使用 CANN MegaMoE，草稿使用 DispatchFFNCombine。作者报告的热前缀 C32 W8A8 平均 TPOT 为 xLLM 12.44、vLLM-Ascend v0.34.0rc1 12.36 ms/token。该组使用不同主机和五提案。已固定草案 SHA，核对 12 个子模块 pin 与当前镜像源码相同，完成 SDK-free wheel 构建，真实 A3 原生构建和本项目冷态口径仍待验证。[本地预检](xllm-upstream-pr3011-preflight.json) · [官方草案](https://github.com/xLLM-AI/xllm/pull/3011) · [官方算子打包](https://github.com/xLLM-AI/xllm/pull/2960)
+
+### SGLang A3 有界回放冷 256K 结果
+
+同一 910C 上，冷 256K、C16、四提案、32 条正式请求各输出 1024 token。融合候选正式吞吐 135.1488 token/s，比此前同机 105.4439 高 28.17%。平均及 P99 TTFT 分别为 42.1401、82.7036 秒，平均及 P99 TPOT 为 69.0、140.3 ms/token。16 条预热与全部正式请求匹配冻结数据，两阶段均未见编译活动。固定答案 16/16，短正控 2/2。预热与正式均从留存的 SQLite 时间点独立复算，正式批次用时 242.459 秒。 [正式回执](sglang-a3-bounded-replay/a3-tail-cold256-formal-qualified.json) · [同机历史基线](sglang-a3-mega-moe/cold256-common-original-qualified.json)
+
+相对于该同机基线的 1.5 倍，当前还差约 23.17 token/s。候选使用前 20 层全跨度 Prefill，尾段回放 128 行。正式测量覆盖这个组合的一次运行，尚未验证它在另外三档的性能和可重复性。 [运行入口](sglang-a3-bounded-replay/run_sglang_a3_tail_formal.sh) · [宽行口径](sglang-a3-bounded-replay/a3-tail-formal-bounded-readiness.json)
