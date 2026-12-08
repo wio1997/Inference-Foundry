@@ -1349,4 +1349,4 @@ SGLang 冷 256K Engram 对照在原节点整机等待退出 73，两臂均未启
 
 同一 910C 上，冷 256K、C16、四提案、32 条正式请求各输出 1024 token。融合候选正式吞吐 135.1488 token/s，比此前同机 105.4439 高 28.17%。平均及 P99 TTFT 分别为 42.1401、82.7036 秒，平均及 P99 TPOT 为 69.0、140.3 ms/token。16 条预热与全部正式请求匹配冻结数据，两阶段均未见编译活动。固定答案 16/16，短正控 2/2。预热与正式均从留存的 SQLite 时间点独立复算，正式批次用时 242.459 秒。 [正式回执](sglang-a3-bounded-replay/a3-tail-cold256-formal-qualified.json) · [同机历史基线](sglang-a3-mega-moe/cold256-common-original-qualified.json)
 
-相对于该同机基线的 1.5 倍，当前还差约 23.17 token/s。候选使用前 20 层全跨度 Prefill，尾段回放 128 行。正式测量覆盖这个组合的一次运行，尚未验证它在另外三档的性能和可重复性。 [运行入口](sglang-a3-bounded-replay/run_sglang_a3_tail_formal.sh) · [宽行口径](sglang-a3-bounded-replay/a3-tail-formal-bounded-readiness.json)
+相对于该同机基线的 1.5 倍，当前还差约 23.02 token/s。候选使用前 20 层全跨度 Prefill，尾段回放 128 行。正式测量覆盖这个组合的一次运行，尚未验证它在另外三档的性能和可重复性。 [运行入口](sglang-a3-bounded-replay/run_sglang_a3_tail_formal.sh) · [宽行口径](sglang-a3-bounded-replay/a3-tail-formal-bounded-readiness.json)
