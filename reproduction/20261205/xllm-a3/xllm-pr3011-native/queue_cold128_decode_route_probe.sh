@@ -86,7 +86,36 @@ until [[ -s "$preceding/pacing.exit" ]]; do
     ((SECONDS < deadline)) || exit 75
     sleep 30
 done
-[[ $(cat "$preceding/pacing.exit") == 0 ]] || exit 77
+status=$(cat "$preceding/pacing.exit")
+if [[ "$status" != 0 ]]; then
+    [[ "$status" == 1 && $(cat "$preceding/pacing.phase") == starting-cold32-prefill12288-any4 ]] || exit 77
+    preceding_run=$(realpath -- "$(cat "$preceding/arm/active-run.path")")
+    [[ -z $(docker ps -aq --filter "name=task18-deepinfer285-${preceding_run##*.}") ]] || exit 77
+    grep -qF 'Phases with compilation excluded from steady-state scoring' "$preceding/candidate.log" || exit 77
+    python3 -B - "$preceding_run/aisbench" <<'PY' >predecessor-handoff.json
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+directory = Path(sys.argv[1])
+receipts = {}
+for label, count in (("warmup", 16), ("formal", 32)):
+    raw = (directory / f"{label}_32768_validated.json").read_bytes()
+    item = json.loads(raw)
+    request = item["request"]
+    assert (request["input_tokens"], request["successful"], request["output_tokens"]) == (32768, count, 1024)
+    assert request["exact_actual_inputs_match_shared_dataset"]
+    assert item["timing"]["SQLite_contained_by_CLI_wall"]
+    receipts[label] = {"sha256": sha256(raw).hexdigest(), "steady": item["steady_activity_passed"]}
+assert not all(row["steady"] for row in receipts.values())
+raw = (directory / "ownership.jsonl").read_bytes()
+samples = [json.loads(line) for line in raw.splitlines()]
+assert samples and all((row["task_pids"], row["foreign_processes"]) == (16, 0) for row in samples)
+print(json.dumps({"reason": "completed benchmark excluded for compile activity",
+                  "receipts": receipts, "ownership_sha256": sha256(raw).hexdigest()}, indent=2))
+PY
+fi
 
 export XLLM_RUNTIME_PROFILE=pr3011 TASK18_LEGACY_NPU_LOCK_DIR="$legacy"
 export TASK18_XLLM_DEVICE_WAIT_SECONDS=2700 TASK18_XLLM_PR3011_RUN_STAGE="$stage"
