@@ -1,0 +1,116 @@
+{
+  "scope": "主验收机同机冷 128K、四提案、C16、1024 输出。参考为此前选定融合版，候选同时包含 scoped MegaMoE 与旋转 Engram 门控和原 32768 分块。此对照不能拆出任一改动的独立收益。",
+  "reference": {
+    "tps": 214.54779311470517,
+    "wall_seconds": 152.73053861001972,
+    "latency_ms": {
+      "ttft_mean_ms": 19523.3,
+      "ttft_p99_ms": 40139.0,
+      "tpot_mean_ms": 50.4,
+      "tpot_p99_ms": 97.7
+    },
+    "wall_by_client_state_s": {
+      "waiting_only": 9.387172890012152,
+      "mixed": 114.61674695997499,
+      "streaming_only": 28.72661876003258
+    },
+    "receipt_sha256": "cd4acfd920c938f6eee384f40f40191662dccc89ae7c7401304e9e6334f65b5e"
+  },
+  "scoped_megamoe_and_rotated_engram": {
+    "tps": 215.14704754031442,
+    "wall_seconds": 152.30513444001554,
+    "latency_ms": {
+      "ttft_mean_ms": 20295.9,
+      "ttft_p99_ms": 39413.1,
+      "tpot_mean_ms": 47.2,
+      "tpot_p99_ms": 83.8
+    },
+    "wall_by_client_state_s": {
+      "waiting_only": 10.321773089992348,
+      "mixed": 107.60544031002792,
+      "streaming_only": 34.37792103999527
+    },
+    "receipt_sha256": "6f4f28febebb022e95773e3b37c2563afbd1ce7d044845a3d26fdebdfe75b41e"
+  },
+  "candidate_relative_tps_change_pct": 0.2793104589469575,
+  "candidate_minus_reference_state_seconds": {
+    "mixed": -7.011306649947073,
+    "streaming_only": 5.651302279962692,
+    "waiting_only": 0.9346001999801956
+  },
+  "fixed_answer_quality": {
+    "fixed_answer_exact": 16,
+    "short_positive_controls_exact": 2,
+    "receipt_sha256": "a4e3ff1eaa16779c2bb71fd99268de66117af849acd5528439996d7604216f0a"
+  },
+  "device_ownership": {
+    "samples": 11,
+    "own": 17,
+    "foreign": 0,
+    "receipt_sha256": "50ed6dfca77405fa18ea3801effce671469cc20ab5733dc9bb69180888e8eacf"
+  },
+  "observed_rotated_engram_rank_markers": 16,
+  "excluded_compile_affected_attempts": {
+    "warmup_added_files": [
+      168
+    ],
+    "formal_added_files": [
+      12
+    ]
+  },
+  "target_tps": 234.37350511152752,
+  "candidate_wall_seconds_to_save": 12.494109365286107,
+  "decision": "候选通过正式窗口及固定答案；相对原配置的吞吐变动小，先保留原选定值。当前没有在主机复现备用机组合的明确改善。",
+  "client_tail_diagnostic": {
+    "reference": {
+      "pure_streaming_seconds_by_active_client_streams": {
+        "5_to_16": 23.052337250031997,
+        "1_to_4": 5.674281510000583
+      },
+      "initial_wave_median_ttft_seconds": 24.965548035048414,
+      "refill_wave_median_ttft_seconds": 10.078932820004411,
+      "maximum_first_token_to_end_seconds": 103.45706337998854
+    },
+    "candidate": {
+      "pure_streaming_seconds_by_active_client_streams": {
+        "5_to_16": 23.065567639947403,
+        "1_to_4": 11.312353400047868
+      },
+      "initial_wave_median_ttft_seconds": 24.45611138496315,
+      "refill_wave_median_ttft_seconds": 12.535148294991814,
+      "maximum_first_token_to_end_seconds": 87.41579688002821
+    },
+    "scope": "流式客户端时序分段。未做逐条输入匹配，按到达顺序仅用于分辨初始与补位波。",
+    "dispatch_by_same_formal_window": {
+      "reference": {
+        "accepted_phases_sha256": "ef457c71969568f98e42dac40af016167ebd64d877087fb4ebad15c2f0fbabbc",
+        "route_log_sha256": "679b12850eb9dd775e74f428c529ac467ff2cb04ffeee8472539a19f4d965918",
+        "requests_per_dp": [
+          8,
+          8,
+          8,
+          8
+        ],
+        "decisions": {
+          "cycle_round_robin": 29,
+          "fresh_spare_within_cycle": 3
+        }
+      },
+      "candidate": {
+        "accepted_phases_sha256": "3d77535de6d4b67944c9955aea7deba2068d3885a69dca13ed3727f83b3cb15d",
+        "route_log_sha256": "5bc8cdb828cfd2aaf29131b75c0ef88a4ec1dbbdddf865ac7e7719622acb7a68",
+        "requests_per_dp": [
+          8,
+          8,
+          8,
+          8
+        ],
+        "decisions": {
+          "cycle_round_robin": 30,
+          "fresh_spare_within_cycle": 2
+        }
+      },
+      "scope": "两臂日志各含 32 次正式期间派发。客户端标识不能直接关联服务端路由标识，未将末段慢请求归给任何单一 DP。"
+    }
+  }
+}
