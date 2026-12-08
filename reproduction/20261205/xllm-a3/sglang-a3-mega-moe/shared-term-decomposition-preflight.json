@@ -1,0 +1,11 @@
+{
+  "scope": "备用 910C 四 rank，使用固定的 SGLang CANN 9.2.0 镜像和合成 W8A8 权重。按 5/20 行分别测完整路由、带共享项、路由概率置零和仅共享项的输出。检查可加的共享贡献、路由计数及其他通道。",
+  "image_sha256": "08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+  "provider_python_sha256": "c5d01f53e6084680a804d672415aa88680617a8a89b90bc716dc0069cc44318a",
+  "provider_cpp_sha256": "c660da77a66c10e0c2fbafaa0ad2f6509aaea41bb7b15fc0c2edf67127a8c944",
+  "source_difference": "该镜像的旧 C++ 接口从 routed 权重类型推断共享权重类型，且未开放单独的 shared_expert_quant_out_dtype。xLLM 的带共享项验证路径明确传入 INT8 量化类型。接口差异与数值偏差的因果仍待设备数据确认。",
+  "probe_sha256": "b15ed2b4b0fc88d2d20bfae375caa720c7afdcf340e72819466b882e9f3721ce",
+  "retry_controller_sha256": "171d95854ee4d44c668d45ec687cdea168011bd07276db8ad2482f6f41955e12",
+  "first_attempt": "四个 device 初始化通过。torchrun 本机节点名解析超时，未回收有效设备数值。保留原作业的超时清理。",
+  "retry": "固定使用本机回环 rendezvous。重新验证四 rank HCCL 后再解释数值差异。"
+}

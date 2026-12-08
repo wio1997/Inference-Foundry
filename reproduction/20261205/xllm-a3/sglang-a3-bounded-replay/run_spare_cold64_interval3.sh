@@ -26,9 +26,17 @@ case "$mode" in
         fixed_answers_sha=2b9651c460013c3a52e0a506dec34af00fa8e11891fb88c126c120179517d7f5
         receipt="spare-cold32-scoped-megamoe-${mode#cold32-}-sqlite.json"
         ;;
+    primary-cold32-cross-cycle)
+        profile=32768
+        reference_receipt_sha=94a4d23f8264642f08c8dbe45a1d808a8497fa28cad5174a1f2ee3b5f7e4f2ce
+        reference_launch_sha=27a1a3262e3738ce7805b4b56ef585dec503c1669756dcc2372a5f64e7e72379
+        reference_inputs_sha=5c39b1ecd845887074651b9b096aa03aacf52cf30a67efc93683b86927dd2494
+        fixed_answers_sha=2b9651c460013c3a52e0a506dec34af00fa8e11891fb88c126c120179517d7f5
+        receipt=primary-cold32-cross-cycle-sqlite.json
+        ;;
     *) exit 64 ;;
 esac
-[[ -z "$previous" || "$mode" == cold32-prefill24576 ]]
+[[ -z "$previous" || "$mode" == cold32-prefill24576 || "$mode" == primary-cold32-cross-cycle ]]
 label="cold$((profile / 1024))"
 cd -- "$job"
 exec {guard}>queue.lock
@@ -42,21 +50,33 @@ trap finish EXIT
 trap 'exit 143' TERM
 
 printf 'checking-frozen-%s-reference\n' "$label" >queue.phase
-[[ $(cat "$pair/pair.exit") == 0 ]]
-reference=$(realpath -e -- "$(cat "$pair/candidate.path")")
-[[ "$reference" == "$pair/"candidate.* && $(cat "$reference/formal.exit") == 0 ]]
+if [[ "$mode" == primary-cold32-cross-cycle ]]; then
+    previous=$(realpath -e -- "${previous:?Expected the xLLM repeat controller}")
+    reference=$pair
+    reference_receipt="$reference/independent-sqlite.R5CPCz/cold32-cold64.json"
+    export_tool="$reference/independent-sqlite.R5CPCz/export_sglang_receipt.py"
+else
+    [[ $(cat "$pair/pair.exit") == 0 ]]
+    reference=$(realpath -e -- "$(cat "$pair/candidate.path")")
+    [[ "$reference" == "$pair/"candidate.* ]]
+    reference_receipt="$reference/independent-$label.json"
+    export_tool="$pair/export_sglang_receipt.py"
+fi
+[[ $(cat "$reference/formal.exit") == 0 ]]
 printf '%s\n' \
-    "$reference_receipt_sha  $reference/independent-$label.json" \
+    "$reference_receipt_sha  $reference_receipt" \
     "$reference_launch_sha  $reference/launch.sh" \
     "$reference_inputs_sha  $reference/inputs.sha256" \
     "$fixed_answers_sha  $reference/fixed-answer-$profile.json" \
     "dd3f4cbaf0ca5403640cb9badeb6ca5ddc1fd9e8e2b4ce174b7101e3e0733c92  $reference/run_sglang_a3_tail_formal.sh" \
-    "31943836107de94e76b160f86ced89f3e0745abcbec5ecacbc81d5d51411a8c1  $pair/export_sglang_receipt.py" \
+    "31943836107de94e76b160f86ced89f3e0745abcbec5ecacbc81d5d51411a8c1  $export_tool" \
     "e4473c448c2959647c77be79e494f9b65916588a37b50662489f3fa0e7375247  $payload" |
     tee frozen-reference.sha256 | sha256sum --check --strict
 sha256sum --check --strict upload.sha256
-python3 -B "$pair/bind_target_verify_graph_pair.py" verify \
-    "$(cat "$pair/control.path")" "$reference" "$pair/graph-overlay" >scoped-megamoe-verified.json
+if [[ "$mode" != primary-cold32-cross-cycle ]]; then
+    python3 -B "$pair/bind_target_verify_graph_pair.py" verify \
+        "$(cat "$pair/control.path")" "$reference" "$pair/graph-overlay" >scoped-megamoe-verified.json
+fi
 model=$(realpath -e -- "$(cat "$reference/model.path")")
 (cd -- "$model" && sha256sum --check --strict --quiet "$reference/peer-support/model-controls.sha256")
 
@@ -66,7 +86,7 @@ tar --no-same-owner --touch -xzf "$payload" -C "$stage"
 (cd -- "$stage" && sha256sum --check --strict --quiet transfer-files.sha256)
 cp -p -- "$reference/relocate_sglang_bounded_replay.py" "$reference/run_sglang_a3_tail_formal.sh" "$stage/"
 cp -a -- "$reference/peer-support" "$reference/smoke-reference" "$stage/"
-if [[ "$mode" == cold32-cross-cycle ]]; then
+if [[ "$mode" == *cold32-cross-cycle ]]; then
     python3 -B "$job/prepare_refill_spare.py" "$reference/runtime/refill_route/balanced_refill.py" \
         "$stage/refill_cross_cycle.py"
 fi
@@ -90,8 +110,12 @@ for name, old in zip(sys.argv[1:], ('"chunked_prefill_size": 8192,', "cfg['chunk
     path.write_text(revised)
 PY
 fi
-python3 -B "$stage/relocate_sglang_bounded_replay.py" rebind "$stage" \
-    --model-root "$model" --model-controls "$reference/peer-support/model-controls.sha256" >"$stage/relocation.json"
+if [[ "$mode" == primary-cold32-cross-cycle ]]; then
+    python3 -B "$stage/relocate_sglang_bounded_replay.py" rebind "$stage" >"$stage/relocation.json"
+else
+    python3 -B "$stage/relocate_sglang_bounded_replay.py" rebind "$stage" \
+        --model-root "$model" --model-controls "$reference/peer-support/model-controls.sha256" >"$stage/relocation.json"
+fi
 printf '%s\n' "$model" >"$stage/model.path"
 if [[ "$mode" == cold32-prefill24576 ]]; then
     python3 -B prepare_qli_40k.py "$stage/runtime" --rows 6144 >qli-6144-source-sha256.json
@@ -123,13 +147,19 @@ fi
 
 mhc=runtime/compat/probe_g5/home/.cache/torch_extensions/py312_cpu/mhc_post
 test ! -e "$reference/$mhc/lock"
-(cd -- "$reference/$mhc" && sha256sum --check --strict --quiet "$pair/mhc-host-seed.sha256")
+mhc_manifest="$pair/mhc-host-seed.sha256"
+if [[ "$mode" == primary-cold32-cross-cycle ]]; then
+    mhc_manifest="$job/mhc-host-seed.sha256"
+    (cd -- "$reference/$mhc" && sha256sum build.ninja mhc_post.o mhc_post.so .ninja_deps .ninja_log) \
+        >"$mhc_manifest"
+fi
+(cd -- "$reference/$mhc" && sha256sum --check --strict --quiet "$mhc_manifest")
 mkdir -p -- "$stage/$mhc"
 while read -r _ file; do
     [[ "$file" =~ ^[.a-zA-Z0-9_]+$ && -f "$reference/$mhc/$file" && ! -L "$reference/$mhc/$file" ]]
     cp -p -- "$reference/$mhc/$file" "$stage/$mhc/$file"
-done <"$pair/mhc-host-seed.sha256"
-(cd -- "$stage/$mhc" && sha256sum --check --strict --quiet "$pair/mhc-host-seed.sha256")
+done <"$mhc_manifest"
+(cd -- "$stage/$mhc" && sha256sum --check --strict --quiet "$mhc_manifest")
 
 python3 -B - "$reference" "$stage" "$mode" <<'PY' >launch-change.json
 from hashlib import sha256
@@ -151,8 +181,9 @@ for key in ("baseline_launch_sha256", "input_manifest_sha256", "measured_source_
         raise ValueError(f"Frozen serving input differs: {key}")
 argv = [arg.replace(str(reference), str(stage)).replace(reference_name, stage_name)
         for arg in shlex.split(previous.decode())]
-assert argv.count("SGLANG_DSV41_ROUTED_MEGA_MOE=1") == 1
-assert argv.count("SGLANG_DSV41_ROUTED_MEGA_MOE_GRAPH_ONLY=1") == 1
+if mode != "primary-cold32-cross-cycle":
+    assert argv.count("SGLANG_DSV41_ROUTED_MEGA_MOE=1") == 1
+    assert argv.count("SGLANG_DSV41_ROUTED_MEGA_MOE_GRAPH_ONLY=1") == 1
 assert not any(arg.startswith("SGLANG_NPU_FUSED_ROTATED_ENGRAM_GATE=") for arg in argv)
 if mode == "cold64-megamoe15":
     flag, original, candidate = "target_verify_graph_max_common_dispatch_rows", 20, 15
@@ -184,7 +215,7 @@ elif mode == "cold64-total-requests":
     assert sha256(controller.read_bytes()).hexdigest() == "970301ab91dde4edcb2edc53abe568b66004896df9bca16102fab30900b51d66"
     assert flag not in shlex.split(argv[-1])
     argv[-1] += f" {flag} {candidate}"
-elif mode == "cold32-cross-cycle":
+elif mode.endswith("cold32-cross-cycle"):
     flag, original, candidate = "balanced_refill_cross_cycle_spare", 0, 1
     assert argv.count("SGLANG_BALANCED_REFILL_ROUTE=1") == 1
     assert argv.count("SGLANG_BALANCED_REFILL_AUDIT=/task/refill_route_audit.jsonl") == 1
@@ -221,7 +252,7 @@ PY
             printf '%s\n' "${mhc_model#"$stage/"}"
         elif [[ "$mode" == cold64-megamoe15 ]]; then
             printf '%s\n' fuseep_verify_cap15.py
-        elif [[ "$mode" == cold32-cross-cycle ]]; then
+        elif [[ "$mode" == *cold32-cross-cycle ]]; then
             printf '%s\n' refill_cross_cycle.py
         fi
     } | sort -u | xargs sha256sum >inputs.sha256
@@ -230,7 +261,7 @@ PY
         --model-path "$model" --profiles "$profile" >"aisbench-$label-command-plan.json"
 )
 
-if [[ -n "$previous" ]]; then
+if [[ "$mode" == cold32-prefill24576 && -n "$previous" ]]; then
     previous=$(realpath -e -- "$previous")
     [[ $(cat "$previous/queue.exit") == 1 ]]
     old_stage=$(realpath -e -- "$(cat "$previous/candidate.path")")
@@ -277,7 +308,20 @@ print(json.dumps({'files_sha256': selected, 'device_binaries': sum(p.endswith('.
 PY
 fi
 
-printf 'running-spare-%s-scoped-megamoe-%s\n' "$label" "${mode#*-}" >queue.phase
+if [[ "$mode" == primary-cold32-cross-cycle ]]; then
+    printf 'waiting-for-primary-xllm-qualified-engine-repeat\n' >queue.phase
+    pid=$(cat "$previous/repeat.pid")
+    deadline=$((SECONDS + 21600))
+    until [[ -s "$previous/repeat.exit" ]]; do
+        kill -0 "$pid" 2>/dev/null || [[ -s "$previous/repeat.exit" ]] || exit 76
+        ((SECONDS < deadline)) || exit 75
+        sleep 30
+    done
+    [[ $(cat "$previous/repeat.exit") == 0 ]] || exit 77
+    printf 'running-primary-cold32-cross-cycle\n' >queue.phase
+else
+    printf 'running-spare-%s-scoped-megamoe-%s\n' "$label" "${mode#*-}" >queue.phase
+fi
 bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$stage/smoke-reference" "$pool" "$legacy" \
     "$stage/peer-support/recipe" "" "$profile" >formal-controller.log 2>&1
 [[ $(cat "$stage/formal.exit") == 0 ]]
@@ -290,7 +334,7 @@ elif [[ "$mode" == cold64-total-requests ]]; then
 fi
 report=$(find "$stage/runtime/results/sglang" -name accepted_phases.json -printf '%h\n' -quit)
 test -n "$report"
-if [[ "$mode" == cold32-cross-cycle ]]; then
+if [[ "$mode" == *cold32-cross-cycle ]]; then
     python3 -B - "$report/accepted_phases.json" "$stage/runtime/refill_route_audit.jsonl" \
         <<'PY' >cross-cycle-formal-dispatch.json
 from collections import Counter
@@ -316,7 +360,11 @@ print(json.dumps({"accepted_report_sha256": sha256(report_raw).hexdigest(),
                   "cross_cycle_triggered": reasons["fresh_spare_across_cycle"] > 0}, indent=2))
 PY
 fi
-python3 -B "$pair/export_sglang_receipt.py" "$report" --reference-tools "$stage/runtime" \
+python3 -B "$export_tool" "$report" --reference-tools "$stage/runtime" \
     --profiles "$profile" >"$receipt.next"
 mv -- "$receipt.next" "$receipt"
-printf 'spare-%s-formal-and-quality-verified\n' "$mode" >queue.phase
+if [[ "$mode" == primary-cold32-cross-cycle ]]; then
+    printf '%s-formal-and-quality-verified\n' "$mode" >queue.phase
+else
+    printf 'spare-%s-formal-and-quality-verified\n' "$mode" >queue.phase
+fi
