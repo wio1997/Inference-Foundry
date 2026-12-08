@@ -1,0 +1,130 @@
+--- a/xllm/core/framework/speculative/draft_extend_input.h
++++ b/xllm/core/framework/speculative/draft_extend_input.h
+@@ -20,12 +20,16 @@
+ namespace xllm {
+ 
+ class BatchInputMeta;
++class ParallelInput;
+ 
+ class SampleOutput;
+ struct ModelOutput;
+ class LlmForwardInput;
+ class ForwardOutput;
+ class EmbeddingCache;
++
++bool decode_has_active_prefill_peer(const BatchInputMeta& meta,
++                                    const ParallelInput& parallel);
+ 
+ void output_spec_hidden_states(
+     SampleOutput& sample_output,
+@@ -35,6 +39,16 @@
+     const BatchInputMeta& meta,
+     bool is_draft_engine,
+     bool cp_enabled);
++
++void output_spec_hidden_states(
++    SampleOutput& sample_output,
++    const ModelOutput& model_output,
++    const torch::Tensor& logits_indices,
++    const torch::Tensor& gathered_sample_hidden_states,
++    const BatchInputMeta& meta,
++    bool is_draft_engine,
++    bool cp_enabled,
++    bool target_decode_fallback);
+ 
+ void clear_all_output_embeddings(ForwardOutput& output);
+ 
+--- a/xllm/core/framework/speculative/draft_extend_input.cpp
++++ b/xllm/core/framework/speculative/draft_extend_input.cpp
+@@ -25,6 +25,27 @@
+ 
+ namespace xllm {
+ 
++bool decode_has_active_prefill_peer(const BatchInputMeta& meta,
++                                    const ParallelInput& parallel) {
++  if (!meta.batch_forward_type.is_decode() || meta.q_max_seq_len != 1 ||
++      meta.num_sequences == 0) {
++    return false;
++  }
++  const auto& counts = parallel.raw_dp_global_token_nums.empty()
++                           ? parallel.dp_global_token_nums
++                           : parallel.raw_dp_global_token_nums;
++  const auto& is_decode = parallel.dp_is_decode;
++  if (counts.size() != is_decode.size()) {
++    return false;
++  }
++  for (size_t rank = 0; rank < counts.size(); ++rank) {
++    if (counts[rank] > 0 && is_decode[rank] != 1) {
++      return true;
++    }
++  }
++  return false;
++}
++
+ void output_spec_hidden_states(
+     SampleOutput& sample_output,
+     const ModelOutput& model_output,
+@@ -33,9 +54,29 @@
+     const BatchInputMeta& meta,
+     bool is_draft_engine,
+     bool cp_enabled) {
++  output_spec_hidden_states(sample_output,
++                            model_output,
++                            logits_indices,
++                            gathered_sample_hidden_states,
++                            meta,
++                            is_draft_engine,
++                            cp_enabled,
++                            /*target_decode_fallback=*/false);
++}
++
++void output_spec_hidden_states(
++    SampleOutput& sample_output,
++    const ModelOutput& model_output,
++    const torch::Tensor& logits_indices,
++    const torch::Tensor& gathered_sample_hidden_states,
++    const BatchInputMeta& meta,
++    bool is_draft_engine,
++    bool cp_enabled,
++    bool target_decode_fallback) {
+   const bool is_target_prefill_or_verify =
+       !is_draft_engine &&
+-      (!meta.batch_forward_type.is_decode() || meta.q_max_seq_len > 1);
++      (!meta.batch_forward_type.is_decode() || meta.q_max_seq_len > 1 ||
++       target_decode_fallback);
+   const torch::Tensor& target_hidden_states =
+       get_hidden_states_for_drafter(model_output);
+   CHECK(target_hidden_states.defined())
+--- a/xllm/core/runtime/llm_worker_impl.cpp
++++ b/xllm/core/runtime/llm_worker_impl.cpp
+@@ -28,6 +28,7 @@
+ #include "core/framework/config/kv_cache_config.h"
+ #include "core/framework/config/load_config.h"
+ #include "core/framework/config/model_config.h"
++#include "core/framework/config/speculative_config.h"
+ #include "core/framework/model/model_args.h"
+ #include "core/framework/model/model_params_view.h"
+ #include "core/kv_cache/transfer/kv_transfer_completion.h"
+@@ -301,13 +302,21 @@
+     }
+ 
+     if (options_.enable_speculative_decode()) {
++      // DSpark performs a regular target forward when any active DP group is
++      // prefilling. The fallback consumer still needs both target contexts.
++      const bool target_decode_fallback =
++          !options_.is_draft_engine() &&
++          SpeculativeConfig::is_dspark_algorithm(options_.speculative_algorithm()) &&
++          decode_has_active_prefill_peer(input.input_params.meta,
++                                        input.input_params.parallel);
+       output_spec_hidden_states(output.sample_output,
+                                 model_output,
+                                 lm_head_input_indices,
+                                 selected_hidden,
+                                 input.input_params.meta,
+                                 options_.is_draft_engine(),
+-                                /*cp_enabled=*/options_.cp_size() > 1);
++                                /*cp_enabled=*/options_.cp_size() > 1,
++                                target_decode_fallback);
+     }
+   }
+ 
