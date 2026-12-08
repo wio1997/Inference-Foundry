@@ -46,11 +46,15 @@ def audit(args):
 
     base = inspect(args.control_root, args.control_receipt, reader, gaps, timing)
     candidate = inspect(args.candidate_root, args.candidate_receipt, reader, gaps, timing)
+    control = args.control_interval
+    interval = args.candidate_interval
+    if control < 1 or interval < 1 or control == interval:
+        raise ValueError("Expected two different positive interval values")
     return {
         "scope": "Same-host DeepInfer cold 64K/C16, 32 scored 1024-token requests and 16+2 fixed output checks per arm.",
-        "change": "DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL from 1 to 2 during chunked mixed prefill and decode.",
-        "any_1": base,
-        "any_2": candidate,
+        "change": f"DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL from {control} to {interval} during chunked mixed prefill and decode.",
+        f"any_{control}": base,
+        f"any_{interval}": candidate,
         "throughput_change_percent": (candidate["output_tps"] / base["output_tps"] - 1) * 100,
         "baseline_minus_candidate_wall_by_client_state_s": {
             name: base["wall_by_client_state_s"].get(name, 0) - candidate["wall_by_client_state_s"].get(name, 0)
@@ -64,4 +68,6 @@ if __name__ == "__main__":
     for name in ("control_root", "control_receipt", "candidate_root", "candidate_receipt", "reader",
                  "accepted_streams", "gap_auditor", "client_timing"):
         p.add_argument(name, type=Path)
+    p.add_argument("--control-interval", type=int, default=1)
+    p.add_argument("--candidate-interval", type=int, default=2)
     print(json.dumps(audit(p.parse_args()), indent=2))
