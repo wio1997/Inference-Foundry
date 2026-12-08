@@ -54,7 +54,7 @@ python3 -B prepare_xllm_decode_route_probe.py "$package/executor.py" "$package/r
     cd -- "$stage"
     printf '%s\n' \
         '3de23473e3f7680d838df5e6be2af8f51ce0f40634ffb66cea94c9623f54cf70  route-probe/executor.py' \
-        '8032b01afc34ed7998168f7df035dee4fbf50558609c2bee07bdaf791114b9d6  route-probe/decode_acl_graph.py' |
+        '79b06f3fd4487cdb83e364e21894b5eb68fd5c87b18b01b2f98b1c5c62324a53  route-probe/decode_acl_graph.py' |
         sha256sum --check --strict
 )
 runner="$root/run-pr3011-cold128-route-probe-${stage##*.}.sh"

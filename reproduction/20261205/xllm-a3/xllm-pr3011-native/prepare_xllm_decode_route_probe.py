@@ -30,6 +30,21 @@ REASONS = (
     "global_kv_length",
     "token_capacity_bucket",
 )
+REQUEST_REASONS = (
+    "request_token_limit",
+    "request_block_table",
+    "request_query_width",
+    "request_slot_mapping",
+    "request_kv_tensor",
+    "request_host_kv_lengths",
+    "request_nonpositive_kv_length",
+    "request_block_table_capacity",
+    "request_host_query_offsets",
+    "request_query_offset_layout",
+    "request_mixed_dp",
+    "request_dp_token_limit",
+    "request_collective_capture_window",
+)
 
 EMIT = '''
     def _record_task18_decode_route(self, route, metadata, rows, start_ns,
@@ -102,42 +117,51 @@ def prepare_executor(text):
 def prepare_runner(text):
     # Bind the labels to the guard order of the independently hashed source.
     tree = ast.parse(text)
-    function, = (node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
-                 and node.name == "prepare_execution")
-    returns = sorted((node for node in ast.walk(function) if isinstance(node, ast.Return)), key=lambda node: node.lineno)
-    none_returns = [node for node in returns if isinstance(node.value, ast.Constant) and node.value.value is None]
+    functions = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
+    returns = sorted((node for node in ast.walk(functions["prepare_execution"]) if isinstance(node, ast.Return)),
+                     key=lambda node: node.lineno)
     delegated = [node for node in returns if isinstance(node.value, ast.Call)
                  and isinstance(node.value.func, ast.Attribute)
                  and node.value.func.attr == "_prepare_request_execution"]
-    if len(none_returns) != len(REASONS) or len(delegated) != 2:
+    if len(delegated) != 2:
         raise ValueError("The pinned graph admission guard structure differs")
     lines = text.splitlines(keepends=True)
     edits = {}
-    for node, reason in zip(none_returns, REASONS):
-        indent = " " * node.col_offset
-        value = repr(reason)
-        if reason == "collective_capture_window":
-            value = 'f"collective_capture_window:{padded_batch_size}/{self._max_capture_tokens}"'
-        if reason == "uncaptured_startup_shape":
-            value = 'f"uncaptured_startup_shape:{padded_batch_size}/{padded_num_requests}"'
-        edits[node.lineno - 1] = (indent + "if trace_rejections is not None:\n"
-                                  + indent + f"    trace_rejections.append({value})\n"
-                                  + lines[node.lineno - 1])
+    detail_values = {
+        "collective_capture_window": 'f"collective_capture_window:{padded_batch_size}/{self._max_capture_tokens}"',
+        "uncaptured_startup_shape": 'f"uncaptured_startup_shape:{padded_batch_size}/{padded_num_requests}"',
+        "request_collective_capture_window":
+            'f"request_collective_capture_window:{padded_sequences * query_width}/{self._max_capture_tokens}"',
+    }
+    guard_sets = (("prepare_execution", REASONS), ("_prepare_request_execution", REQUEST_REASONS))
+    for name, reasons in guard_sets:
+        guards = sorted((node for node in ast.walk(functions[name])
+                         if isinstance(node, ast.Return) and isinstance(node.value, ast.Constant)
+                         and node.value.value is None), key=lambda node: node.lineno)
+        if len(guards) != len(reasons):
+            raise ValueError(f"The pinned admission guards in {name} differ")
+        for node, reason in zip(guards, reasons):
+            indent = " " * node.col_offset
+            value = detail_values.get(reason, repr(reason))
+            edits[node.lineno - 1] = (indent + "if trace_rejections is not None:\n"
+                                      + indent + f"    trace_rejections.append({value})\n"
+                                      + lines[node.lineno - 1])
     for node in delegated:
         indent = " " * node.col_offset
         edits[node.lineno - 1] = (
-            indent + "preparation = self._prepare_request_execution(batch_size, metadata)\n"
-            + indent + "if preparation is None and trace_rejections is not None:\n"
-            + indent + '    trace_rejections.append("request_layout_rejected")\n'
-            + indent + "return preparation\n"
+            indent + "return self._prepare_request_execution(\n"
+            + indent + "    batch_size, metadata, trace_rejections=trace_rejections,\n"
+            + indent + ")\n"
         )
     for index, output in edits.items():
         lines[index] = output
     source = "".join(lines)
     marker = "        is_graph_warmup: bool = False,\n    ) -> DecodeAclGraphPreparation | None:\n"
-    return once(source, marker, marker.replace(
+    source = once(source, marker, marker.replace(
         "    ) ->", "        trace_rejections: list[str] | None = None,\n    ) ->",
     ))
+    marker = "        self, token_count: int, metadata: AttentionMetadata\n"
+    return once(source, marker, marker.rstrip() + ", *, trace_rejections: list[str] | None = None\n")
 
 
 def render(executor, runner, output):
