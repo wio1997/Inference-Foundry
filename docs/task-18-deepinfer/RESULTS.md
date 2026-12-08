@@ -70,6 +70,8 @@
 
 冷 128K 的单 driver 诊断完整退出。8192 行 Prefill 的 rank 0 设备任务跨度为 2388.71 ms。`SparseFlashMlaMetadata` 发生 1216 次，去重时间并集 225.66 ms。同切片 `SparseFlashMla` 也发生 1216 次，并集 155.76 ms。20 行 Decode 的设备任务跨度为 74.18 ms，其中 `SparseFlashMlaPacked` 发生 43 次，并集 9.28 ms。各类别间时间可能重叠，采样只覆盖各一步及单 driver。实际 Prefill 源码每个分块依据有效键数生成元数据，后续候选需要保留该依赖。[采集回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/phase-capture-complete.json) · [设备归因](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/phase-attribution.json)
 
+通过同设备、stream、task ID 和两端时间匹配，Prefill 的 1504 条未命名 MIX_AIC 任务中识别出 1502 条，主要是 SparseFlashMla、GroupedMatmul 和 QLI。设备任务和逻辑调用的计数口径不同。候选复用单页调度元数据，计算入口继续传实际有效长度。同卡两组混合长度输入的 BF16 输出和 LSE 完全相同，515 行 10.739→9.473 ms，2048 行 44.430→38.889 ms。冷 128K 整模已排队，准备复用同机原组和四提案 vLLM 回执。[任务绑定](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/phase-native-bindings.json) · [单卡对照](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/conservative-packed-schedule-device.json)
+
 ## 5 缺陷及未完成事项
 
 表 06-5 缺陷与复测
