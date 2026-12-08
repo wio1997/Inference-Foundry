@@ -64,6 +64,7 @@ def summarize(requests):
         active.update(events[time])
         states.append((active["waiting"], active["streaming"]))
     samples = defaultdict(list)
+    long_gaps = Counter()
     crossings = 0
     for times in requests:
         for begin, end in zip(times[1:], times[2:]):
@@ -75,6 +76,20 @@ def summarize(requests):
             condition = "mixed" if waiting else "streaming_only"
             samples[(condition, fanout)].append(end - begin)
             crossings += bisect_right(boundaries, begin) != bisect_right(boundaries, math.nextafter(end, begin))
+            if end - begin > 0.25:
+                long_gaps[begin] += 1
+                long_gaps[end] -= 1
+
+    # Concurrent requests can observe the same stall. Count elapsed time once.
+    long_gap_wall = Counter()
+    events_all = sorted(set(boundaries) | long_gaps.keys())
+    covering = 0
+    for begin, end in zip(events_all, events_all[1:]):
+        covering += long_gaps[begin]
+        if covering:
+            waiting, streaming = states[bisect_right(boundaries, begin) - 1]
+            if streaming:
+                long_gap_wall["mixed" if waiting else "streaming_only"] += end - begin
 
     def stats(gaps):
         ordered = sorted(gaps)
@@ -89,6 +104,7 @@ def summarize(requests):
 
     return {
         "phase_state_boundary_crossings": crossings,
+        "wall_seconds_covered_by_any_interval_gt_250ms": dict(sorted(long_gap_wall.items())),
         "by_client_state_at_gap_midpoint": {
             condition + "/" + fanout: stats(gaps) for (condition, fanout), gaps in sorted(samples.items())
         },
