@@ -208,6 +208,9 @@ def main() -> None:
             scope['kv_cache_budget_bytes'] = int(server_env['XLLM_MAX_CACHE_SIZE'])
         if server_env.get('XLLM_PR3011_MOE_BACKEND') == 'mc2':
             scope['pr3011_mc2_rank_launcher_sha256'] = (run / 'mc2-rank-launcher.sha256').read_text().strip()
+            model_overlay = run / 'mc2-prefill-model.sha256'
+            if model_overlay.is_file():
+                scope['pr3011_mc2_prefill_model_sha256'] = model_overlay.read_text().strip()
         if args.warmup_only:
             if scope['runtime_profile'] != 'pr3011':
                 raise RuntimeError('Compile artifact collection requires the PR3011 engine')

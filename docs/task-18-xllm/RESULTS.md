@@ -50,7 +50,7 @@
 | #3011 冷 32K | 满长、零前缀、正式无编译，质量跟随计时 | 16 预热、32 正式完成，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json) |
 | #3011 冷 64K | 同机对照后提交正式与质量 | eager 2048 行候选通过 16 条预热和 32 条正式，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold64-eager-mega-moe-cap-qualified.json) |
 | #3011 冷 128K | 同机对照后提交正式与质量 | eager 2048 行在 6 GiB 和 5.5 GiB KV 预算时均发生 1.96 GiB 工作区 OOM | 仍缺成绩 | [长档诊断](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-headroom-outcome-mc2-started.json) |
-| #3011 冷 256K | 同口径正式与质量 | 同机 vLLM 72.8107 token/s；降低 KV 预算仍 OOM，已恢复 6 GiB 并启动 MC2 路由对照 | 在途 | [长档诊断](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-headroom-outcome-mc2-started.json) |
+| #3011 冷 256K | 同口径正式与质量 | 同机 vLLM 72.8107 token/s；6 GiB MC2 正式的 eager 工作区申请 2.83 GiB 失败，已启动 512 行 eager 分块复测 | 在途 | [冷 256K MC2 恢复回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-mc2-eager-512-recovery.json) |
 
 四档均适用。已提交完整 #3011 整轮证据两档，128K 和 256K 还缺正式成套回执。
 

@@ -50,4 +50,6 @@ eager 容量候选的[启动入口](../../reproduction/20261205/xllm-a3/xllm-pr3
 
 冷 256K 的 MC2 候选通过[rank 启动覆盖生成脚本](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/prepare_pr3011_mc2_rank_launcher.py)仅把 MegaMoE 开关设为关闭，保留原 fused MC2、6 GiB KV 预算和冻结负载。在双进程入口执行前，设置 `TASK18_XLLM_PR3011_MC2_LAUNCHER` 为阶段中的生成文件。编译预热与正式均加载同一覆盖，编译种子记录该启动脚本摘要。[长档排查回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-headroom-outcome-mc2-started.json)
 
+MC2 正式失败定位到 eager `DispatchFFNCombine`。新的[512 行复测入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_mc2_tiled_tier.sh)复用此前同节点 MC2 编译文件，在已保留 rank 对齐的 dispatch 路径中减小每次调用的行数。Decode 图、6 GiB KV 上限和冻结负载保持。[eager 覆盖生成](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/prepare_pr3011_mc2_prefill_tiles.py) · [失败与复测回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-mc2-eager-512-recovery.json)
+
 出现新的 OOM、编译干扰或输入身份不符时保留最近一次结果目录，在有授权的计算卡上以干净进程复测。门控覆盖由环境变量选择，移除该变量可恢复原包源码。相对指针里的内部机时、缓存或许可来源需要按相同环境重新准备。

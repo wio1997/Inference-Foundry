@@ -78,6 +78,11 @@ if [[ -n "$pr3011_mc2_launcher" ]]; then
   pr3011_mc2_client="$(dirname -- "$pr3011_mc2_launcher")/run_xllm_aisbench.py"
   [[ -s "$pr3011_mc2_client" ]]
 fi
+pr3011_mc2_prefill_model=${TASK18_XLLM_PR3011_MC2_PREFILL_MODEL:-}
+if [[ -n "$pr3011_mc2_prefill_model" ]]; then
+  pr3011_mc2_prefill_model=$(realpath -- "$pr3011_mc2_prefill_model")
+  [[ -n "$pr3011_mc2_launcher" && "$pr3011_mc2_prefill_model" == "$root/pr3011-cold-tier."* && -s "$pr3011_mc2_prefill_model" ]]
+fi
 csa2_query_tile_overlay=${TASK18_XLLM_CSA2_QUERY_TILE_OVERLAY:-}
 if [[ -n "$csa2_query_tile_overlay" ]]; then
   csa2_query_tile_overlay=$(realpath -- "$csa2_query_tile_overlay")
@@ -218,6 +223,11 @@ fi
 python_overlays=()
 if [[ -n "$pr3011_mc2_launcher" ]]; then
   python_overlays+=(-v "$pr3011_mc2_launcher:$root/launch_xllm_pr2844_ranks.sh:ro" -e XLLM_PR3011_MOE_BACKEND=mc2)
+fi
+if [[ -n "$pr3011_mc2_prefill_model" ]]; then
+  mc2_model="$package/xllm/python/models/deepseek_v4.py"
+  [[ $(sha256sum "$mc2_model" | cut -d ' ' -f 1) == 6566c8c08637baa94f0ee5d0b8d4c8f3d0d6dd0d7b00c47f2ba434572385ad06 ]]
+  python_overlays+=(-v "$pr3011_mc2_prefill_model:$mc2_model:ro")
 fi
 if [[ -n "$projection_overlay" ]]; then
   projection_model="$package/xllm/python/models/deepseek_v41.py"
@@ -385,6 +395,12 @@ if [[ -n "$pr3011_mc2_launcher" ]]; then
   measured=$(docker exec "$name" sha256sum "$root/launch_xllm_pr2844_ranks.sh" | cut -d ' ' -f 1)
   [[ "$expected" == "$measured" ]]
   printf '%s\n' "$measured" >"$run/mc2-rank-launcher.sha256"
+fi
+if [[ -n "$pr3011_mc2_prefill_model" ]]; then
+  expected=$(sha256sum "$pr3011_mc2_prefill_model" | cut -d ' ' -f 1)
+  measured=$(docker exec "$name" sha256sum "$mc2_model" | cut -d ' ' -f 1)
+  [[ "$expected" == "$measured" ]]
+  printf '%s\n' "$measured" >"$run/mc2-prefill-model.sha256"
 fi
 trial_request_id=
 request_headers=()
