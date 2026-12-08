@@ -1,0 +1,89 @@
+"""Restage the verified four-proposal vLLM reference for the remaining tiers."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import shlex
+import shutil
+import sys
+
+
+def digest(path):
+    checksum = sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            checksum.update(block)
+    return checksum.hexdigest()
+
+
+def prepare(original, target):
+    earlier = original / "foundry-runs/spec4"
+    review = json.loads((original / "preflight.json").read_bytes())
+    measured = original / "launch-four-proposals.sh"
+    if digest(measured) != review["candidate_launch_sha256"] or review["candidate_num_speculative_tokens"] != 4:
+        raise ValueError("The retained four-proposal launcher does not match its receipt")
+    if (original / "reference.exit").read_text().strip() != "0":
+        raise ValueError("Expected a completed four-proposal reference")
+    entries = []
+    for line in (original / "SHA256SUMS").read_text().splitlines():
+        expected, relative = line.split(maxsplit=1)
+        relative = Path(relative.lstrip("*"))
+        if relative.is_absolute() or ".." in relative.parts or digest(original / relative) != expected:
+            raise ValueError(f"Verified vLLM preimage changed: {relative}")
+        entries.append(relative)
+    for relative in entries:
+        old_file = original / relative
+        new_file = target / relative
+        new_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(old_file, new_file)
+
+    restaged = target / "foundry-runs/spec4"
+    def exclude(directory, names):
+        rel = Path(directory).relative_to(earlier)
+        if rel == Path("runtime"):
+            return {"results", "client-tmp"} & set(names)
+        if rel == Path("runtime/baseline/vllm"):
+            return {"server.log"} & set(names)
+        if rel == Path("runtime/vllm_native134/tmp"):
+            return set(names)
+        return set()
+    shutil.copytree(earlier, restaged, symlinks=True, ignore=exclude)
+    prepared = json.loads((restaged / "prepared.json").read_bytes())
+    if Path(prepared["runtimes"]["vllm"]) != earlier / "runtime":
+        raise ValueError("Unexpected original benchmark root")
+    runtime = restaged / "runtime"
+    prepared["runtimes"]["vllm"] = str(runtime)
+    (restaged / "prepared.json").write_text(json.dumps(prepared, indent=2) + "\n")
+    recipe = (original / "foundry-reference-verified").resolve(strict=True)
+    (target / "foundry-reference-verified").symlink_to(recipe, target_is_directory=True)
+
+    argv = shlex.split(measured.read_text())
+    _, pos = next((value, i) for i, value in enumerate(argv) if i and argv[i - 1] == "-v" and value == f"{earlier / 'runtime'}:/task")
+    command = argv[-1]
+    name = f"task18-vllm-spec4-peer-{target.name.rsplit('.', 1)[-1]}"
+    argv[pos] = f"{runtime}:/task"
+    argv[argv.index("--name") + 1] = name
+    if argv[-1] != command:
+        raise ValueError("vLLM serving options changed")
+    launch = target / measured.name
+    launch.write_text(shlex.join(argv) + "\n")
+    review["candidate_container_name"] = name
+    review["candidate_launch_sha256"] = digest(launch)
+    review["runtime_launched"] = False
+    (target / "preflight.json").write_text(json.dumps(review, indent=2) + "\n")
+    manifest = (runtime / "datasets/manifest.json").read_bytes()
+    print(json.dumps({
+        "candidate_launch_sha256": review["candidate_launch_sha256"],
+        "serving_flags_sha256": sha256(command.encode()).hexdigest(),
+        "input_manifest_sha256": sha256(manifest).hexdigest(),
+        "source_candidate_num_speculative_tokens": review["candidate_num_speculative_tokens"],
+        "verified_original_files": len(entries),
+    }, indent=2))
+    with (target / "SHA256SUMS").open("x") as out:
+        for relative in entries:
+            out.write(f"{digest(target / relative)}  {relative}\n")
+    (target / "preflight.exit").write_text("0\n")
+
+
+if __name__ == "__main__":
+    prepare(*(Path(value).resolve(strict=True) for value in sys.argv[1:]))
