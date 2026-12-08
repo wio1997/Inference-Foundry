@@ -11,6 +11,11 @@ model=$(realpath -- "$6")
 pool=$(realpath -- "$7")
 legacy=$(realpath -- "$8")
 receipt_tools=$(realpath -- "$9")
+predecessor_kind=${10:-pair}
+case "$predecessor_kind" in
+    pair|queue) ;;
+    *) exit 64 ;;
+esac
 cd -- "$stage"
 exec {guard}>pacing.lock
 flock -n "$guard"
@@ -67,16 +72,17 @@ print(json.dumps({
 PY
 bash -n "$candidate"
 
-printf 'waiting-for-xllm-cold64-pair-terminal\n' >pacing.phase
-pid=$(cat "$predecessor/pair.pid")
+printf 'waiting-for-%s-terminal\n' "$predecessor_kind" >pacing.phase
+pid=$(cat "$predecessor/$predecessor_kind.pid")
+predecessor_exit="$predecessor/$predecessor_kind.exit"
 deadline=$((SECONDS + 14400))
-until [[ -s "$predecessor/pair.exit" ]]; do
-    kill -0 "$pid" 2>/dev/null || [[ -s "$predecessor/pair.exit" ]] || exit 76
+until [[ -s "$predecessor_exit" ]]; do
+    kill -0 "$pid" 2>/dev/null || [[ -s "$predecessor_exit" ]] || exit 76
     ((SECONDS < deadline)) || exit 75
     sleep 30
 done
 # A failed predecessor needs inspection before reusing the shared devices.
-[[ $(cat "$predecessor/pair.exit") == 0 ]] || exit 77
+[[ $(cat "$predecessor_exit") == 0 ]] || exit 77
 
 export TASK18_DEEPINFER_TASK_ROOT="$deepinfer" TASK18_DEEPINFER_PACKED_PREFILL_DIR="$stage/arm"
 export TASK18_DEEPINFER_PHYSICAL_CA_SEED="$deepinfer/deepinfer-pr285/single-run.BBogNF"
