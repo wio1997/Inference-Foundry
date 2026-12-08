@@ -1,0 +1,124 @@
+{
+  "contract": {
+    "model": "DeepSeek-V4.1-Flash-1017 W8A8",
+    "accelerator": "single shared Ascend 910C host",
+    "input_tokens": 131072,
+    "output_tokens_per_request": 1024,
+    "concurrency": 16,
+    "formal_requests_per_engine": 32
+  },
+  "scope": "This paired client comparison can select a candidate phase to investigate. Whole-window client states contain scheduling, device execution and SSE delivery.",
+  "xllm_runtime": {
+    "image_id": "sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+    "colocated_prefill_engine_sha256": "563945261bb7d7a6e62527382149caa389da88ab32406a0e50b5cada1a9596fd",
+    "eager_mega_moe_overlay_sha256": "992bb01436183d1e270654ad6449c62cd730261139ddea09d9a926cf68f799f8",
+    "engram_eager_gate_overlay_sha256": "abaac5f8c9e505b0f59917802455e488f53ac76c07485a223ef5445984bbbd2f"
+  },
+  "sources": {
+    "xllm": {
+      "sha256": "6b85a73f7ccccc9050bc726c7d390484ed7aa83ff077484bb09b6952f982b8c8",
+      "repository_path": "reproduction/20261205/xllm-a3/xllm-pr3011-native/main-host-xllm-cold128-sqlite.json"
+    },
+    "deepinfer": {
+      "sha256": "89f5ee37dcb08b31b8ec0dadf957532651763f831390646dc7442444d3020d14",
+      "repository_path": "reproduction/20261208/deepinfer-a3/deepinfer-critical-path/main-host-deepinfer-four-tier-sqlite.json",
+      "foundry_commit": "aa6e61fee0ec6d8cdd2eaa29d6c3dc9133eab147"
+    },
+    "vllm": {
+      "sha256": "c794f89c967c93885472c54612535627dfc8473b7c94cbd7b27f2e07fcd5ba60",
+      "repository_path": "reproduction/20261205/xllm-a3/vllm-same-host-reference/spare-host-vllm-four-tier-sqlite.json",
+      "foundry_commit": "5575d2309d17e3eb82905237d4d406fe9ae927e5"
+    },
+    "fused_sglang": {
+      "sha256": "cd4acfd920c938f6eee384f40f40191662dccc89ae7c7401304e9e6334f65b5e",
+      "repository_path": "reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/spare-host-four-tier-sqlite.json",
+      "foundry_commit": "382e2f21261f6084db042d25ddd00ae295b3067d"
+    }
+  },
+  "xllm_ownership": {
+    "samples": 21,
+    "task_processes_in_every_sample": 16,
+    "foreign_processes_in_every_sample": 0
+  },
+  "xllm_quality": [
+    {
+      "input_tokens": 131072,
+      "fixed_answer_exact": 16,
+      "short_positive_controls_exact": 2,
+      "receipt_sha256": "d9eb2e37478133ce966136330ff3d2c2a639a4bc5c150de23e15eb321a0e52d0"
+    }
+  ],
+  "result": {
+    "xllm": {
+      "tps": 90.89584484348487,
+      "latency_ms": {
+        "ttft_mean_ms": 25652.2,
+        "ttft_p99_ms": 55056.1,
+        "tpot_mean_ms": 149.9,
+        "tpot_p99_ms": 252.8
+      },
+      "wall_by_client_state_s": {
+        "waiting_only": 11.667976690048818,
+        "streaming_only": 150.86270085000433,
+        "waiting_and_streaming": 197.96984980994603,
+        "idle": 0.0
+      },
+      "duration_s": 360.5005273499992
+    },
+    "deepinfer": {
+      "tps": 91.11480860079529,
+      "latency_ms": {
+        "ttft_mean_ms": 53038.1,
+        "ttft_p99_ms": 102575.7,
+        "tpot_mean_ms": 109.2,
+        "tpot_p99_ms": 183.1
+      },
+      "wall_by_client_state_s": {
+        "waiting_only": 34.088249459979124,
+        "streaming_only": 58.05814979999559,
+        "waiting_and_streaming": 267.4877864799928,
+        "idle": 0.0
+      },
+      "duration_s": 359.6341857399675
+    },
+    "vllm": {
+      "tps": 131.04878132210175,
+      "latency_ms": {
+        "ttft_mean_ms": 37060.9,
+        "ttft_p99_ms": 101178.9,
+        "tpot_mean_ms": 77.5,
+        "tpot_p99_ms": 186.1
+      },
+      "wall_by_client_state_s": {
+        "waiting_only": 19.185585890023503,
+        "streaming_only": 22.456298189936206,
+        "waiting_and_streaming": 208.4024098800146,
+        "idle": 0.0
+      },
+      "duration_s": 250.0442939599743
+    },
+    "fused_sglang": {
+      "tps": 214.54779311470517,
+      "latency_ms": {
+        "ttft_mean_ms": 19523.3,
+        "ttft_p99_ms": 40139.0,
+        "tpot_mean_ms": 50.4,
+        "tpot_p99_ms": 97.7
+      },
+      "wall_by_client_state_s": {
+        "waiting_only": 9.387172890012152,
+        "streaming_only": 28.72661876003258,
+        "waiting_and_streaming": 114.61674695997499,
+        "idle": 0.0
+      },
+      "duration_s": 152.73053861001972
+    }
+  },
+  "xllm_minus_vllm_wall_by_client_state_s": {
+    "waiting_only": -7.517609199974686,
+    "streaming_only": 128.40640266006812,
+    "waiting_and_streaming": -10.432560070068575,
+    "idle": 0.0
+  },
+  "xllm_to_vllm_tps_ratio": 0.6936031295100265
+}
