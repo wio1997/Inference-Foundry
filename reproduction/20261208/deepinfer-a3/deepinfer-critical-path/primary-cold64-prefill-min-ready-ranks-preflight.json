@@ -1,0 +1,34 @@
+{
+  "scope": "DeepInfer 冷 64K 主验收机同机候选。保留 ANY8、8192 Prefill、四提案、C16 和 1024 输出。",
+  "reference_output_tps": 186.9772900620646,
+  "same_host_vllm_output_tps": 222.2638891950152,
+  "reference_sqlite_sha256": "e74fbabb875e178052d96047a3169abf740fff8beec6922e59851034854f0482",
+  "only_candidate_setting": {
+    "name": "DEEPINFER_PREFILL_MIN_READY_RANKS",
+    "control": 0,
+    "candidate": 3,
+    "dp_groups": 4
+  },
+  "design": "常规 Prefill 决策在四组中三个就绪时即可推进。0 为原全员选择；ANY8 和已有实际调度空批二次确认保持。两臂使用同一个 ARM64 扩展。",
+  "cpu_fixture": {
+    "ranks": 4,
+    "cases": [
+      "legacy_three_not_admitted",
+      "legacy_all_admitted",
+      "explicit_four_preserves_all",
+      "three_ready",
+      "two_ready",
+      "none_ready",
+      "any8_still_allows_one",
+      "any_precedes_regular_vote",
+      "full_slots_return_decode",
+      "invalid_threshold_rejected"
+    ],
+    "receipt_sha256": "1c1ceaaefe25a021e79867d0bb48131bf3d166e64b256a47acae9cd7642bc3d0",
+    "extension_sha256": "9cdf9d88c22a118087f3f4674483e6fb89261c1314b4e49f93c7eb64fa5cd644",
+    "bundle_manifest_sha256": "450a0d1b13c776e07712fdea7fb48156bfb42d63e487b99d17cfdb02ceb76500",
+    "input_manifest_sha256": "7dafd95328e5dba835d08260a1a9d0523bce151d6100a00d2f52979f5dca7197"
+  },
+  "queue_script_sha256": "a5d0fe6846297dafb3ebed02c254f00de5d121c5d8d982199017a536f929dab7",
+  "observed_state": "四 rank CPU 夹具和同机待测入口已通过；等 xLLM 设备采样正常终止。尚未生成两臂设备结果。"
+}

@@ -1,0 +1,59 @@
+--- a/csrc/engine/scheduler.hpp
++++ b/csrc/engine/scheduler.hpp
+@@ -109,6 +109,9 @@
+         use_cpu_dp_group = dp_group->getBackendName() == "gloo";
+         dp_size = dp_group->getSize();
+         dp_rank = dp_group->getRank();
++        prefill_min_ready_ranks = py::getattr(scheduler_config, "prefill_min_ready_ranks", py::int_(0)).cast<int>();
++        TORCH_CHECK(prefill_min_ready_ranks >= 0 && prefill_min_ready_ranks <= dp_size,
++                    "prefill_min_ready_ranks must be between 0 and DP size");
+         prompt_limit = chunked_prefill ? max_model_len : std::min(max_model_len, max_num_batched_tokens);
+ 
+         max_num_prompts = max_num_seqs;
+@@ -297,7 +300,7 @@
+             //
+             // 两类尝试点：
+             //   ALL 点（每 prefill_attempt_interval 个 decode step）：全员都有 prefill 活才做，
+-            //     防止一个 rank 干活、其余 rank 陪跑空 prompt step。
++            //     默认要求所有 rank，有显式配置时使用指定的就绪 rank 数。
+             //   ANY 点（每 prefill_any_attempt_interval 个 decode step）：一个 rank 有活就一起做，
+             //     给孤立 rank 兜底——它的 prefill 最多等这么多个 decode step。
+             //   两类点重合时按 ANY 算。
+@@ -314,6 +317,8 @@
+             bool do_prefill;
+             if (is_any_point) {
+                 do_prefill = (_dp_allreduce(want ? 0 : 1, c10d::ReduceOp::MIN) == 0); // ANY：任一 rank 想做即触发
++            } else if (prefill_min_ready_ranks > 0 && prefill_min_ready_ranks < dp_size) {
++                do_prefill = _dp_allreduce(want ? 1 : 0, c10d::ReduceOp::SUM) >= prefill_min_ready_ranks;
+             } else {
+                 do_prefill = (_dp_allreduce(want ? 1 : 0, c10d::ReduceOp::MIN) == 1); // ALL：全员想做才触发
+             }
+@@ -1191,6 +1196,7 @@
+     // 防止孤立 rank 的 prefill 被 ALL 投票无限饿死
+     // （scheduler_config.prefill_any_attempt_interval，默认取自 DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL=100）
+     int prefill_any_attempt_interval;
++    int prefill_min_ready_ranks;
+ };
+ 
+ inline void process_MTPInfo(
+--- a/deepinfer/config.py
++++ b/deepinfer/config.py
+@@ -203,6 +203,7 @@
+         self.prefill_attempt_interval = prefill_attempt_interval
+         # NORMAL 引擎 ANY 保底投票点间隔：任一 rank 有活即集体 prefill，防饿死
+         self.prefill_any_attempt_interval = prefill_any_attempt_interval
++        self.prefill_min_ready_ranks = envs.DEEPINFER_PREFILL_MIN_READY_RANKS
+         self._verify_args()
+ 
+     def _verify_args(self) -> None:
+--- a/deepinfer/environ.py
++++ b/deepinfer/environ.py
+@@ -186,6 +186,8 @@
+     """NORMAL 引擎 prefill 尝试间隔（ALL 点：全员有活才做，逻辑见 scheduler.hpp _schedule）。
+     各 rank 在集体 prefill 前累积待处理的 prompt。"""
+     DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL = EnvVar.int(default=100)
++    DEEPINFER_PREFILL_MIN_READY_RANKS = EnvVar.int(default=0)
++    "Minimum DP ranks ready at a regular Prefill vote. Zero requires all ranks."
+     "ANY 保底间隔：任一 rank 有活就集体 prefill，孤立 rank 最多等这么多个 decode step"
+     DEEPINFER_ZERO_OVERHEAD_SCHEDULING = EnvVar.bool()
+ 
