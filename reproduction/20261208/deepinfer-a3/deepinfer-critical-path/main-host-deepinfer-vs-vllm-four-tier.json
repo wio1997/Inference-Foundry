@@ -1,0 +1,329 @@
+{
+  "scope": "One 910C host, one formally scored window per input tier and engine. Model and cold request contract are shared. Client windows include service, scheduling and SSE. The unchanged post-first-span bound assumes each observed stream duration stays fixed.",
+  "contract": {
+    "engine_model": "DeepSeek-V4.1-Flash-1017 W8A8",
+    "engine_comparison": "DeepInfer YOCO AllToAll vs vLLM Ascend four proposals",
+    "concurrency": 16,
+    "warmup_requests": 16,
+    "formal_requests": 32,
+    "output_tokens": 1024,
+    "accelerator": "910C",
+    "logical_devices": 16
+  },
+  "sources": {
+    "deepinfer_four_tier_sha256": "89f5ee37dcb08b31b8ec0dadf957532651763f831390646dc7442444d3020d14",
+    "deepinfer_ownership_samples_sha256": "72c653831fee4aa2e425eab0b45102eedb7ca86df69f8030a541fb1247d035a9",
+    "deepinfer_long_step_windows_sha256": "18aafdd592d1be76c78397f58872796a1e721d02e5ec759b627857a1e69f2d6c",
+    "vllm_four_tier_sha256": "c794f89c967c93885472c54612535627dfc8473b7c94cbd7b27f2e07fcd5ba60",
+    "vllm_foundry_commit": "5575d2309d17e3eb82905237d4d406fe9ae927e5",
+    "vllm_foundry_path": "reproduction/20261205/xllm-a3/vllm-same-host-reference/spare-host-vllm-four-tier-sqlite.json"
+  },
+  "deepinfer_ownership": {
+    "sample_count": 81,
+    "all_samples_task_process_count": 16,
+    "all_samples_foreign_process_count": 0,
+    "samples_by_phase": {
+      "initial": 1,
+      "warmup_32768_before": 1,
+      "warmup_32768_during": 2,
+      "warmup_32768_after": 1,
+      "formal_32768_before": 1,
+      "formal_32768_during": 5,
+      "formal_32768_after": 1,
+      "warmup_65536_before": 1,
+      "warmup_65536_during": 3,
+      "warmup_65536_after": 1,
+      "formal_65536_before": 1,
+      "formal_65536_during": 8,
+      "formal_65536_after": 1,
+      "warmup_131072_before": 1,
+      "warmup_131072_during": 4,
+      "warmup_131072_after": 1,
+      "formal_131072_before": 1,
+      "formal_131072_during": 12,
+      "formal_131072_after": 1,
+      "warmup_262144_before": 1,
+      "warmup_262144_during": 8,
+      "warmup_262144_after": 1,
+      "formal_262144_before": 1,
+      "formal_262144_during": 22,
+      "formal_262144_after": 1
+    }
+  },
+  "deepinfer_fixed_answer_quality": [
+    {
+      "input_tokens": 32768,
+      "fixed_answer_exact": 16,
+      "short_positive_controls_exact": 2,
+      "receipt_sha256": "3ea9e948ee0ef2e9e90e20c3e7c17b93d4bf0e842922b7285b0e102d2a6b6087"
+    },
+    {
+      "input_tokens": 65536,
+      "fixed_answer_exact": 16,
+      "short_positive_controls_exact": 2,
+      "receipt_sha256": "3c43d64eae6160bacdcb9ae741832b9861d826da48b2c893eb659c08531dd313"
+    },
+    {
+      "input_tokens": 131072,
+      "fixed_answer_exact": 16,
+      "short_positive_controls_exact": 2,
+      "receipt_sha256": "3624106837d2630fcb3e0d1a6be7eadd49e82af9b343721f8636385c546f5525"
+    },
+    {
+      "input_tokens": 262144,
+      "fixed_answer_exact": 16,
+      "short_positive_controls_exact": 2,
+      "receipt_sha256": "de95a97ae3dd720967aaa22c0742bfbc99ccaf8433c73fe16df116fd51ea533b"
+    }
+  ],
+  "comparison": [
+    {
+      "input_tokens": 32768,
+      "deepinfer": {
+        "duration_s": 136.12204136000946,
+        "output_tps": 240.72515863420432,
+        "mean_wait_to_first_token_s": 14.815085437187008,
+        "mean_first_token_to_end_s": 47.957657824688795,
+        "wall_by_client_state_s": {
+          "waiting_only": 8.478305670025293,
+          "mixed": 89.36577228998067,
+          "streaming_only": 38.2779634000035
+        },
+        "unchanged_post_first_span_wall_lower_bound_s": 95.91531564937759,
+        "unchanged_post_first_span_tps_upper_bound": 341.6346990900263,
+        "raw_sha256": {
+          "formal_32768/20261208_090156/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_32768_output1024_details.jsonl": "939a169f831cd7106feab643e28dd815a93de441b169c4bc0aae35a44c9eaf0a",
+          "formal_32768/20261208_090156/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_32768_output1024.csv": "a7267ae9ba2ab21fdecf5f9388595579c04b0c54e0e6c61dbc79cea53c5beff8",
+          "formal_32768/20261208_090156/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_32768_output1024.json": "22d547e6b5a506fd100463a0253d63df00443ac27d507e177aa51ae4bc68ad70",
+          "formal_32768/20261208_090156/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/db_data/e3a1a4c8.db": "26994a0867421831a6991630bb68da0a77deba37538f646d4e16344bf5f7cef3"
+        },
+        "latency_ms": {
+          "ttft_mean_ms": 14815.1,
+          "ttft_p99_ms": 30746.9,
+          "tpot_mean_ms": 46.9,
+          "tpot_p99_ms": 85.3
+        }
+      },
+      "vllm": {
+        "duration_s": 89.10506297001848,
+        "output_tps": 367.74565785364604,
+        "mean_wait_to_first_token_s": 8.70139726375237,
+        "mean_first_token_to_end_s": 32.04396523968171,
+        "wall_by_client_state_s": {
+          "waiting_only": 4.885201719996985,
+          "mixed": 56.13143355003558,
+          "streaming_only": 28.088427699985914
+        },
+        "unchanged_post_first_span_wall_lower_bound_s": 65.33189478999702,
+        "unchanged_post_first_span_tps_upper_bound": 501.56206406272963,
+        "raw_sha256": {
+          "formal_32768/20261208_082631/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_32768_output1024_details.jsonl": "312ce7525587f1a6f588139501523f03301ecd465072960db86ff779dc3edb77",
+          "formal_32768/20261208_082631/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_32768_output1024.csv": "27aa866e618e0a58703f2d7f40bf80a5816f85716b016df3d68b5f1d4c3e9319",
+          "formal_32768/20261208_082631/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_32768_output1024.json": "d9ecf9382cf45ccfa3de7b540f71fb1d9ef2337c678a7b85f5b7ce7e783a2ac8",
+          "formal_32768/20261208_082631/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/db_data/ffc96d7c.db": "edf2902c88747c20049e96202e8d9a804665332091fbee9d82644cc82b447703"
+        },
+        "latency_ms": {
+          "ttft_mean_ms": 8701.4,
+          "ttft_p99_ms": 17858.0,
+          "tpot_mean_ms": 31.3,
+          "tpot_p99_ms": 59.9
+        }
+      },
+      "deepinfer_over_vllm_output_tps_ratio": 0.6545968755666646,
+      "deepinfer_tps_increase_to_match_vllm_pct": 52.765776514642006,
+      "deepinfer_minus_vllm_wall_by_client_state_s": {
+        "waiting_only": 3.5931039500283077,
+        "mixed": 33.23433873994509,
+        "streaming_only": 10.189535700017586,
+        "idle": 0
+      }
+    },
+    {
+      "input_tokens": 65536,
+      "deepinfer": {
+        "duration_s": 237.14337533002254,
+        "output_tps": 138.17801131656384,
+        "mean_wait_to_first_token_s": 26.777830910628836,
+        "mean_first_token_to_end_s": 85.48319996937425,
+        "wall_by_client_state_s": {
+          "waiting_only": 16.768052920000628,
+          "mixed": 182.0572640200262,
+          "streaming_only": 38.31805838999571
+        },
+        "unchanged_post_first_span_wall_lower_bound_s": 173.11226775997784,
+        "unchanged_post_first_span_tps_upper_bound": 189.28756710317728,
+        "raw_sha256": {
+          "formal_65536/20261208_090623/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_65536_output1024_details.jsonl": "eed97e96e33ebb8909b5adc4bf66c864cfd48bc5798087baf79c97545d424b96",
+          "formal_65536/20261208_090623/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_65536_output1024.csv": "80e928c56e19e82ef6d1eb4b03e0b7a1ec073a3c194358ea6d3db9da359f6f62",
+          "formal_65536/20261208_090623/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_65536_output1024.json": "5c41e4cebd8785c99be28b05c56e07b65682cccee0e080a9cc4fde722f3dc9f6",
+          "formal_65536/20261208_090623/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/db_data/4e12a9f8.db": "d8383d84d701d447c90cd491700e274683c027f745975a1773a4778964c1311d"
+        },
+        "latency_ms": {
+          "ttft_mean_ms": 26777.8,
+          "ttft_p99_ms": 52188.1,
+          "tpot_mean_ms": 83.6,
+          "tpot_p99_ms": 168.8
+        }
+      },
+      "vllm": {
+        "duration_s": 147.42835697997361,
+        "output_tps": 222.2638891950152,
+        "mean_wait_to_first_token_s": 16.86407421499098,
+        "mean_first_token_to_end_s": 48.49557680594444,
+        "wall_by_client_state_s": {
+          "waiting_only": 9.340183449967299,
+          "mixed": 105.50465544994222,
+          "streaming_only": 32.583518080064096
+        },
+        "unchanged_post_first_span_wall_lower_bound_s": 112.74759901996003,
+        "unchanged_post_first_span_tps_upper_bound": 290.63146607848375,
+        "raw_sha256": {
+          "formal_65536/20261208_082949/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_65536_output1024_details.jsonl": "e1e6571d0c979636a5dba838ec8044ee77a19bfc5d77be9145cdcf0158c07414",
+          "formal_65536/20261208_082949/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_65536_output1024.csv": "67e77f168dff744557b41ba04d538cbaffe550ba201f1ee225feaf7e84c63ac1",
+          "formal_65536/20261208_082949/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_65536_output1024.json": "443f3cf834d7b16bb338ea33c863de07cae7bf4b41b396cdfedd17fa0c823954",
+          "formal_65536/20261208_082949/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/db_data/94e9d347.db": "9a7e1465509cc6ef80be665eb397f144431e965b2d2729894b7e076878fbcd57"
+        },
+        "latency_ms": {
+          "ttft_mean_ms": 16864.1,
+          "ttft_p99_ms": 35573.4,
+          "tpot_mean_ms": 47.4,
+          "tpot_p99_ms": 105.1
+        }
+      },
+      "deepinfer_over_vllm_output_tps_ratio": 0.6216844842273318,
+      "deepinfer_tps_increase_to_match_vllm_pct": 60.853298637951745,
+      "deepinfer_minus_vllm_wall_by_client_state_s": {
+        "waiting_only": 7.427869470033329,
+        "mixed": 76.55260857008398,
+        "streaming_only": 5.734540309931617,
+        "idle": 0
+      }
+    },
+    {
+      "input_tokens": 131072,
+      "deepinfer": {
+        "duration_s": 359.6341857399675,
+        "output_tps": 91.11480860079529,
+        "mean_wait_to_first_token_s": 53.0380664231252,
+        "mean_first_token_to_end_s": 111.75493252311935,
+        "wall_by_client_state_s": {
+          "waiting_only": 34.088249459979124,
+          "mixed": 267.4877864799928,
+          "streaming_only": 58.05814979999559
+        },
+        "unchanged_post_first_span_wall_lower_bound_s": 223.5098650462387,
+        "unchanged_post_first_span_tps_upper_bound": 146.60650434029435,
+        "raw_sha256": {
+          "formal_131072/20261208_091324/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_131072_output1024_details.jsonl": "81093a4252a49acf8ee78d09670cd425b32781fbe3732ca60d76bc15f87d2b50",
+          "formal_131072/20261208_091324/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_131072_output1024.csv": "022440f96e493b85ac198e717936588e0bb01570b959e2bee0b6688351c9f7e3",
+          "formal_131072/20261208_091324/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_131072_output1024.json": "c941fc9904eb8cd1f6edd3e9db8939efdb00ea898f6ff735c67027ef97961343",
+          "formal_131072/20261208_091324/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/db_data/3827ac7d.db": "21c57e73bf96a0af62ee5bb01f9c4bb7a6fb0ec9c814b1ded6462a8bd22eb177"
+        },
+        "latency_ms": {
+          "ttft_mean_ms": 53038.1,
+          "ttft_p99_ms": 102575.7,
+          "tpot_mean_ms": 109.2,
+          "tpot_p99_ms": 183.1
+        }
+      },
+      "vllm": {
+        "duration_s": 250.0442939599743,
+        "output_tps": 131.04878132210175,
+        "mean_wait_to_first_token_s": 37.060868788446896,
+        "mean_first_token_to_end_s": 79.26306294842834,
+        "wall_by_client_state_s": {
+          "waiting_only": 19.185585890023503,
+          "mixed": 208.4024098800146,
+          "streaming_only": 22.456298189936206
+        },
+        "unchanged_post_first_span_wall_lower_bound_s": 205.6610529400059,
+        "unchanged_post_first_span_tps_upper_bound": 159.33011881232986,
+        "raw_sha256": {
+          "formal_131072/20261208_083445/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_131072_output1024_details.jsonl": "d2418bb3680fb69424a2fe42dd69e42694d8d086173171e01b3508e119e7462a",
+          "formal_131072/20261208_083445/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_131072_output1024.csv": "29a39b462073feaa3ee299392fcae1a395bad72603e15688a3aab08572f0cc8d",
+          "formal_131072/20261208_083445/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_131072_output1024.json": "1a73891518b62e27ea5fb91dd73a02174f5722a41e73bebe2eaf845bfdbc5f25",
+          "formal_131072/20261208_083445/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/db_data/55c5fc83.db": "28f365f65685c2497e9490831454a5f5f7fe8c2eb948fe9a44d5ecbbf76d71ba"
+        },
+        "latency_ms": {
+          "ttft_mean_ms": 37060.9,
+          "ttft_p99_ms": 101178.9,
+          "tpot_mean_ms": 77.5,
+          "tpot_p99_ms": 186.1
+        }
+      },
+      "deepinfer_over_vllm_output_tps_ratio": 0.6952739863856217,
+      "deepinfer_tps_increase_to_match_vllm_pct": 43.82819141537209,
+      "deepinfer_minus_vllm_wall_by_client_state_s": {
+        "waiting_only": 14.902663569955621,
+        "mixed": 59.08537659997819,
+        "streaming_only": 35.601851610059384,
+        "idle": 0
+      }
+    },
+    {
+      "input_tokens": 262144,
+      "deepinfer": {
+        "duration_s": 687.0876168000395,
+        "output_tps": 47.69115204347562,
+        "mean_wait_to_first_token_s": 116.87491020906418,
+        "mean_first_token_to_end_s": 213.78162821562728,
+        "wall_by_client_state_s": {
+          "waiting_only": 71.13989466003841,
+          "mixed": 587.9021482099779,
+          "streaming_only": 28.045573930023238
+        },
+        "unchanged_post_first_span_wall_lower_bound_s": 462.83773674000986,
+        "unchanged_post_first_span_tps_upper_bound": 70.79803006297819,
+        "raw_sha256": {
+          "formal_262144/20261208_092422/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_262144_output1024_details.jsonl": "3ea339dfbad44f1bf5eef9f98d04fa4320a39d1d751c1e52a2eb3b9dc9f2c1c3",
+          "formal_262144/20261208_092422/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_262144_output1024.csv": "0fa7ac992dfb846c2c4fdb5acd647fc8968fe4aaac37ab0d10c031fb1f1fcc28",
+          "formal_262144/20261208_092422/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/formal_input_262144_output1024.json": "ac83409141bde8aaa67d4bc74187b9927ce172bdfd7dc68f407f1684fc62a8ed",
+          "formal_262144/20261208_092422/performances/deepinfer-a3-dsv41-1017-w8a8-engram-dram/db_data/8c918221.db": "194735570555e07648683f51af6de8f72bc4dd3f7fc3623ec64446b3dd42ceec"
+        },
+        "latency_ms": {
+          "ttft_mean_ms": 116874.9,
+          "ttft_p99_ms": 217633.5,
+          "tpot_mean_ms": 209.0,
+          "tpot_p99_ms": 441.6
+        }
+      },
+      "vllm": {
+        "duration_s": 409.297901909973,
+        "output_tps": 80.05904708303996,
+        "mean_wait_to_first_token_s": 83.73088008186278,
+        "mean_first_token_to_end_s": 117.20787710281729,
+        "wall_by_client_state_s": {
+          "waiting_only": 42.45653249998577,
+          "mixed": 347.3975065999548,
+          "streaming_only": 19.443862810032442
+        },
+        "unchanged_post_first_span_wall_lower_bound_s": 234.41575420563458,
+        "unchanged_post_first_span_tps_upper_bound": 139.78582672927007,
+        "raw_sha256": {
+          "formal_262144/20261208_084305/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_262144_output1024_details.jsonl": "9cd5e6d9f56dce4ab4a71e0daa9950ad00fb7a40b82dea4daa13128ed50e266f",
+          "formal_262144/20261208_084305/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_262144_output1024.csv": "5d28b886117fd19f936a091f6510fd87e9bdc225d100623f3f9948f66d38bd71",
+          "formal_262144/20261208_084305/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/formal_input_262144_output1024.json": "901d3339a90944e9df15a516961b53a144c86630b78e5dbaada9c3ca5389909c",
+          "formal_262144/20261208_084305/performances/vllm-a3-dsv41-1017-w8a8-engram-dram/db_data/1c10788f.db": "cc6858a2e4bba6ad152631e67fd830f87861b005cc1caf2dbf0930c4a66fe640"
+        },
+        "latency_ms": {
+          "ttft_mean_ms": 83730.9,
+          "ttft_p99_ms": 169367.2,
+          "tpot_mean_ms": 114.6,
+          "tpot_p99_ms": 204.8
+        }
+      },
+      "deepinfer_over_vllm_output_tps_ratio": 0.5956997214069852,
+      "deepinfer_tps_increase_to_match_vllm_pct": 67.86981159536158,
+      "deepinfer_minus_vllm_wall_by_client_state_s": {
+        "waiting_only": 28.68336216005264,
+        "mixed": 240.5046416100231,
+        "streaming_only": 8.601711119990796,
+        "idle": 0
+      }
+    }
+  ],
+  "acceptance": {
+    "all_deepinfer_formal_and_fixed_answer_windows_valid": true,
+    "deepinfer_exceeds_vllm_at_all_tiers": false
+  }
+}
