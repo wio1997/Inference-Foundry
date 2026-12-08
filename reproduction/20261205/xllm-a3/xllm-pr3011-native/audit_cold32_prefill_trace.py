@@ -64,12 +64,21 @@ def audit(run, parser256, completion_auditor, timezone):
         if m["event"]=="round_budget":
             budget,slots=int(m["budget"]),int(m["slots"])
             at_budget["tokens_zero" if not budget else "slots_zero" if not slots else "both_positive"]+=1
-    requests=[
-        helper["summarize_request"](i,completions[rid],decisions[rid])
-        for i,rid in enumerate(sorted(completions,key=lambda r:completions[r][0]),1)
-    ]
-    if any(r["prefill_selected_tokens"]!=32768 for r in requests):
-        raise ValueError("Incomplete Prefill work in the request trace")
+    requests = []
+    ordered = sorted(completions, key=lambda rid: completions[rid][0])
+    for ordinal, rid in enumerate(ordered, 1):
+        row = helper["summarize_request"](ordinal, completions[rid], decisions[rid])
+        selections = [
+            {"at_s": at, "dp": dp, "kv_tokens_before": kv, "selected_tokens": tokens}
+            for at, event, dp, kv, tokens in decisions[rid]
+            if event == "selected"
+        ]
+        if row["prefill_selected_tokens"] != 32768 or sum(s["selected_tokens"] for s in selections) != 32768:
+            raise ValueError("Incomplete Prefill work in the request trace")
+        row["prefill_selections"] = selections
+        row["first_to_last_prefill_selection_s"] = selections[-1]["at_s"] - selections[0]["at_s"]
+        row["last_prefill_selection_to_first_token_s"] = completions[rid][1] - selections[-1]["at_s"]
+        requests.append(row)
     return {
         "scope":"Primary 910C cold 32K C16 host trace. This is a diagnostic window, not a performance score. Scheduler timestamps are not device intervals.",
         "qualification_sha256":sha256(validation).hexdigest(),

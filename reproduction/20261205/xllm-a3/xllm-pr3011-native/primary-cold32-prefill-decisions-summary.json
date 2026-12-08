@@ -1,0 +1,91 @@
+{
+  "scope": "910C 主验收机，32K→1024、C16、四提案，仅用于调度诊断。32 条冻结输入逐条冷态并通过稳态，32 条服务器完成均和 4 个 8192-token Prefill 选择事件关联。",
+  "trace_sha256": "63c4a5d7f3a665215e3504c5e49cf13a38f11ae43f8dab142427bf5d2a5eae1e",
+  "source_formal_receipt_sha256": "c49c3a969195ccb99a4e3d6783daf01d4917cbaf07b24667c196d1a2a864c8fb",
+  "fixed_answer_receipt_sha256": "82dc83f8e082a29b0cb705cfadaa899ee0a83ff2e6e5d668b780f2057f7b86fe",
+  "engine_sha256": "4c653544d82250a2e9e0ad3d6fec02166812dc33a224e4680def2c4b2816b675",
+  "diagnostic_phase_aisbench": {
+    "output_tps": 315.452,
+    "ttft_mean_ms": 15830.4,
+    "ttft_p99_ms": 45767.6,
+    "tpot_mean_ms": 33.0,
+    "tpot_p99_ms": 74.4
+  },
+  "first_16_by_server_arrival": {
+    "server_ttft_s": {
+      "median": 25.1565,
+      "max": 45.404,
+      "mean": 28.8279375
+    },
+    "arrival_to_first_prefill_selection_s": {
+      "median": 9.342987541961676,
+      "max": 32.669897938156126,
+      "mean": 13.02470351445675
+    },
+    "first_to_last_prefill_selection_s": {
+      "median": 8.554513931274414,
+      "max": 17.849905014038086,
+      "mean": 8.112384229898453
+    },
+    "last_prefill_selection_to_first_token_s": {
+      "median": 9.864589951705938,
+      "max": 17.1111359840393,
+      "mean": 7.6908497556447974
+    },
+    "largest_gap_between_prefill_selections_s": {
+      "median": 6.725199937820435,
+      "max": 10.105406045913696,
+      "mean": 6.064832225441933
+    },
+    "denial_samples_before_first_selection": {
+      "round_budget": 6
+    },
+    "denial_samples_after_first_selection_before_first_token": {},
+    "dp_assignment_counts": {
+      "2": 4,
+      "0": 4,
+      "1": 4,
+      "3": 4
+    }
+  },
+  "refill_16_by_server_arrival": {
+    "server_ttft_s": {
+      "median": 2.2555000000000014,
+      "max": 3.337999999999994,
+      "mean": 2.4715000000000003
+    },
+    "arrival_to_first_prefill_selection_s": {
+      "median": 0.019945912551882827,
+      "max": 0.47840593643188356,
+      "mean": 0.09489984488487258
+    },
+    "first_to_last_prefill_selection_s": {
+      "median": 1.055605411529541,
+      "max": 1.812865972518921,
+      "mean": 1.2228650897741318
+    },
+    "last_prefill_selection_to_first_token_s": {
+      "median": 1.1160225561142028,
+      "max": 1.2682370182037346,
+      "mean": 1.153735065340996
+    },
+    "largest_gap_between_prefill_selections_s": {
+      "median": 0.5119119882583618,
+      "max": 0.6866579055786133,
+      "mean": 0.5448783189058304
+    },
+    "denial_samples_before_first_selection": {},
+    "denial_samples_after_first_selection_before_first_token": {},
+    "dp_assignment_counts": {
+      "0": 4,
+      "1": 4,
+      "3": 4,
+      "2": 4
+    }
+  },
+  "budget_denial_samples": {
+    "tokens_zero": 6
+  },
+  "analysis": "优先拆分首批最后一块选择至首词的 9.86 秒中位间隔，以及块间间隔。剩余 token 为零的 6 条记录集中在首批首次选中前。现有事件是服务端调度时钟，无法将间隔拆成设备执行、跨 DP 同步、或结果交付。",
+  "guardrail": "探针版本不得纳入吞吐验收。原配方的 300.9301 TPS 与同机 vLLM 367.7457 TPS 仍为验收对照。"
+}
