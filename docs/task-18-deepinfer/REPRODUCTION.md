@@ -60,3 +60,5 @@ bash "$PACKED_DIR/run_deepinfer_pr285_single.sh" "$MODEL" "$POOL" formal
 物理 CA 整模 128K 正式为 59.8147 token/s，预热和正式均零编译，固定答案 16/16。正式日志记录 2048 查询行和 53248、57344 个逻辑 CA token。此前同机稳态正式窗口 73.7018 token/s，候选低 18.84%，等待首 token 与流式输出并存的时段从 359.99 增至 458.33 秒。原 BF16 组装方案保留。实见规模的单卡三路测试中，现有分拆路径仍快于 BF16 组装，也快于再切换到原生 SWA 的路径。 [整模回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-physical-ca-formal-qualified.json) · [大上下文单卡对照](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/physical-ca-large-context-swa-probe.json)
 
 当前在原 BF16 组装配方上单独试验 YoCo compact，尾段保留 140 token。该候选保留四提案、冷 128K 和原模型，暂按诊断口径测量，计时后执行长上下文固定答案。 [尾段诊断入口](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/run_packed_yoco_140.sh)
+
+YoCo 140 的冷 128K 正式窗口为 23.7309 token/s，32 条均满长，正式无编译，预热有 160 个编译产物变化。TTFT 平均/P99 为 240.1684/471.1166 秒，TPOT 为 434.9/1028.8 ms/token。相对同节点原配方的正式窗口 73.7018 token/s，当前变化为 −67.80%。固定答案仍待收，吞吐候选保留原 BF16 组装方案。 [诊断回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-packed-yoco140-formal-window.json)
