@@ -10,6 +10,8 @@
 
 实际 Prefill 启动暴露了 16 路 TP 通信组与四个注意力 DP 行数的维度差异。候选已通过 16 rank Gloo 交换测试，按注意力 DP rank 校验同组行数再归并。冷 256K 正式使用私有运行目录，在真实冒烟和 32K 固定答案通过后接续。[DP 修正与正式队列](reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/a3-tail-dp-formal-queue.json)
 
+DP 修正后，整模四条生成冒烟通过，16 个 rank 均见证 972→128 行尾段回放和 NPU 验证图启动。32K 固定答案 16/16、短正控 2/2。同机冷 256K 计分进程已接续启动。[整模冒烟和质量回执](reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/a3-tail-model-smoke-qualified.json)
+
 | 分支 | 内容 |
 | --- | --- |
 | [xLLM 单框架](https://github.com/wio1997/Inference-Foundry/tree/xllm-dsv4.1flash1017-910c-261208) | A3 和 #3011 构建、有效参数、冷态回执及调优过程 |
