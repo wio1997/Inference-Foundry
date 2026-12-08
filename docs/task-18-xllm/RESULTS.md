@@ -49,8 +49,8 @@
 | --- | --- | --- | --- | --- |
 | #3011 冷 32K | 满长、零前缀、正式无编译，质量跟随计时 | 16 预热、32 正式完成，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json) |
 | #3011 冷 64K | 同机对照后提交正式与质量 | eager 2048 行候选通过 16 条预热和 32 条正式，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold64-eager-mega-moe-cap-qualified.json) |
-| #3011 冷 128K | 同机对照后提交正式与质量 | 512 行 MegaMoE 通过预热，正式发生 1000 MiB 分配失败，256 行候选已接续 | 仍缺成绩 | [长档诊断](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-mc2-retirement-mega-replacement.json) |
-| #3011 冷 256K | 同口径正式与质量 | 同机 vLLM 72.8107 token/s。MC2 候选取得 4 条满长后中止，整批吞吐上界为 28.57 token/s。512 行 MegaMoE 已进入正式 | 在途 | [冷 256K 记录](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-mc2-retirement-mega-replacement.json) |
+| #3011 冷 128K | 同机对照后提交正式与质量 | 256 行 MegaMoE 首轮正式 32 条满长，61.5127 token/s，产生 30 个编译文件变化。冷前缀请求计数通过，自动复跑已发 | 复测中 | [首次窗口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold128-cold256-formal-compile-affected.json) |
+| #3011 冷 256K | 同口径正式与质量 | 512 行 MegaMoE 首轮正式 32 条满长，19.6163 token/s，40 个编译文件变化。第二轮在两个 rank 申请 1000 MiB 时退出，新调度引擎已接续 | 复测中 | [首次窗口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold128-cold256-formal-compile-affected.json) · [调度引擎](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/pr3011-decode-opportunity-build-qualified.json) |
 
 四档均适用。已提交完整 #3011 整轮证据两档，128K 和 256K 还缺正式成套回执。
 
