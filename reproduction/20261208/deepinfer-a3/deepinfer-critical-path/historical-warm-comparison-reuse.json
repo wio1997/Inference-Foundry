@@ -1,0 +1,40 @@
+{
+  "scope": "2026-10-30 旧版 910C 同期对照与当前冷态 DeepInfer 的复用边界",
+  "archive_revision": "ea3b18d3222259902d9c31957e635724f5ef5d3e",
+  "source_document": "projects/deepinfer-dsv41-910c/comparisons/20261030-910c/README.md",
+  "validated_prior_model": "DeepSeek-V4.1-Flash W8A8",
+  "prior_conditions": {
+    "logical_devices": 16,
+    "tensor_parallel_size": 8,
+    "data_parallel_size": 2,
+    "expert_parallel_size": 16,
+    "input_tokens": 32768,
+    "output_tokens": 1024,
+    "concurrency": 8,
+    "requests_per_round": 8,
+    "actual_prefix_hits_per_round": 235904,
+    "actual_input_tokens_per_round": 262144
+  },
+  "paired_tps": {
+    "deepinfer": [608.90, 605.91],
+    "vllm_ascend": [462.53, 525.21]
+  },
+  "limitations": [
+    "当前验收是 C16 冷前缀四档，旧数字只适用于预填充大量命中缓存的 32K/C8。",
+    "同期记录中 vLLM 两轮 TTFT 差异显著，逐请求分词缓存与图重放待核对。",
+    "更早 v21 的 1312.32 TPS 使用重复输入分词缓存及 63-token 提示查找，当前四提案 DSpark 对照不采用该条。"
+  ],
+  "migration_decisions": [
+    {
+      "mechanism": "共享专家 decode 侧流",
+      "observed_current_cold64_tps": [103.9986, 100.8783],
+      "receipt": "../deepinfer-shared-expert-overlap/deepinfer-shared-overlap-cold64-pair.json",
+      "decision": "继续关闭，已测冷 64K 吞吐退化约 3%。"
+    },
+    {
+      "mechanism": "YoCo 压缩与 Prefill AllToAll",
+      "receipt": "cold128-yoco-community-alltoall-qualified.json",
+      "decision": "保留当前冷态正式候选，优先完成同机四档及实际流水诊断。"
+    }
+  ]
+}
