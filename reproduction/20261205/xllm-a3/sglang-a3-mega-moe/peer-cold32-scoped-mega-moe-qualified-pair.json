@@ -1,0 +1,103 @@
+{
+  "scope": "One matched Ascend 910C pair for cold 32K. New service and clean compile cache per arm.",
+  "workload": {
+    "input_tokens": 32768,
+    "output_tokens": 1024,
+    "concurrency": 16,
+    "formal_requests": 32,
+    "warmup_requests": 16,
+    "model": "DeepSeek-V4.1-Flash-1017 W8A8",
+    "speculative_proposals": 4
+  },
+  "native": {
+    "output_tps": 431.7815892095496,
+    "duration_s": 75.89022047000071,
+    "latency_ms": {
+      "ttft_mean_ms": 5635.2,
+      "ttft_p99_ms": 16460.4,
+      "tpot_mean_ms": 26.3,
+      "tpot_p99_ms": 46.4
+    },
+    "wall_by_client_state_s": {
+      "waiting_only": 2.403192300000228,
+      "streaming_only": 29.993251699999746,
+      "waiting_and_streaming": 43.49377647000074,
+      "idle": 0.0
+    }
+  },
+  "scoped_mega_moe": {
+    "output_tps": 452.21693641020875,
+    "duration_s": 72.46079782000015,
+    "latency_ms": {
+      "ttft_mean_ms": 5202.6,
+      "ttft_p99_ms": 10162.6,
+      "tpot_mean_ms": 26.2,
+      "tpot_p99_ms": 48.0
+    },
+    "wall_by_client_state_s": {
+      "waiting_only": 2.448517940001693,
+      "streaming_only": 29.25761739999689,
+      "waiting_and_streaming": 40.75466248000157,
+      "idle": 0.0
+    }
+  },
+  "output_tps_change_pct": 4.732797254757792,
+  "candidate_minus_control_wall_s": {
+    "waiting_only": 0.04532564000146522,
+    "streaming_only": -0.7356343000028573,
+    "waiting_and_streaming": -2.7391139899991686,
+    "idle": 0.0
+  },
+  "sse_p95_ms_5_to_16_live_streams": {
+    "native": {
+      "mixed": 542.9645700005494,
+      "streaming_only": 57.16100000063307
+    },
+    "scoped-mega-moe": {
+      "mixed": 555.7562699996197,
+      "streaming_only": 59.51380999977118
+    }
+  },
+  "formal_fixed_answer_quality_per_arm": {
+    "exact_outputs": 16,
+    "exact_positive_controls": 2,
+    "both_receipts_sha256": "2b9651c460013c3a52e0a506dec34af00fa8e11891fb88c126c120179517d7f5"
+  },
+  "sources": {
+    "native_sqlite_sha256": "d4ea174a22b0542b1eaaf5389ed8ca5f4c3630ed9ca9648e8924fdf7f6d7ffdc",
+    "peer-cold32-scoped-mega-moe-startup_sha256": "f74654ae9a3560b97dd966f94d2f38d2c1ff5e7cd5ebf30a55d749b574ec40c9",
+    "peer-cold32-scoped-mega-moe-sqlite_sha256": "c64426030575f6ccb4f20165a2e447ae548b02d9b500b98e13df51372c60bc79",
+    "peer-cold32-scoped-mega-moe-stream-gaps_sha256": "8309cac8017012f09c9f7fa287e28165f7f59376a869babf38ac76f30c0f1555"
+  },
+  "limitations": [
+    "One paired endpoint observation",
+    "Startup records bind the provider and graphs. No independent device-op trace was collected for this formal window."
+  ],
+  "arm_order": [
+    "native",
+    "scoped_mega_moe"
+  ],
+  "ownership": {
+    "native": {
+      "source_sha256": "c831fedbcc28986ec983dc9b8d40209669ba98385c17e529f5dfba01805942d6",
+      "samples": 9,
+      "own_processes_per_sample": 17,
+      "foreign_samples": 0
+    },
+    "scoped_mega_moe": {
+      "source_sha256": "53d6c730c7cc487040c3d51ad8d5e24e17c4731b5fec8da229af0c99e459c541",
+      "samples": 8,
+      "own_processes_per_sample": 17,
+      "foreign_samples": 0
+    }
+  },
+  "repeat": {
+    "arm_order": [
+      "scoped_mega_moe",
+      "native"
+    ],
+    "queue_script_sha256": "9d03857775d7669bba32e157bc5108334c18b237a225f2f770bb2f178cfa486e",
+    "first_arm_started": true,
+    "repeat_results_available": false
+  }
+}

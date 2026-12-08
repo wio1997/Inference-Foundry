@@ -20,6 +20,9 @@ trap finish EXIT
 trap 'exit 143' TERM
 
 sha256sum --check --strict --quiet upload.sha256
+order=${TASK18_MEGA_MOE_ARM_ORDER:-native-first}
+[[ "$order" == native-first || "$order" == candidate-first ]]
+printf '%s\n' "$order" >arm-order
 printf 'waiting-for-prior-pair\n' >queue.phase
 predecessor=$(cat "$prior/pair.pid")
 deadline=$((SECONDS+7200))
@@ -77,7 +80,7 @@ for stage in "$control" "$candidate"; do
 done
 
 cp support/independent-sqlite.R5CPCz/export_sglang_receipt.py .
-python3 -B - "$prior/run_same_host_interval_pair.sh" <<'PY'
+python3 -B - "$prior/run_same_host_interval_pair.sh" "$order" <<'PY'
 from pathlib import Path
 import sys
 
@@ -87,13 +90,22 @@ end = source.index("\nPY\n\nrun_arm()", start) + len("\nPY")
 check = ('python3 -B "$pair/bind_target_verify_graph_pair.py" verify "$control" "$candidate" '
          '"$pair/graph-overlay" >"$pair/launch-contrast-live.json"')
 source = source[:start] + check + source[end:]
-Path("run_target_verify_graph_pair.sh").write_text(
-    source.replace("interval-1", "native-provider").replace("interval-2", "scoped-mega-moe")
-)
+start = source.index("printf 'running-%s-interval-1\\n'")
+end = source.index("printf 'both-%s-arms-independently-verified\\n'", start)
+arms = (("control", "native-provider"), ("candidate", "scoped-mega-moe"))
+if sys.argv[2] == "candidate-first":
+    arms = arms[::-1]
+commands = [
+    f"""printf 'running-%s-{label}\\n' "$profile_label" >pair.phase
+run_arm "${arm}" ''
+"""
+    for arm, label in arms
+]
+Path("run_target_verify_graph_pair.sh").write_text(source[:start] + "".join(commands) + source[end:])
 PY
 bash -n run_target_verify_graph_pair.sh
 sha256sum run_target_verify_graph_pair.sh bind_target_verify_graph_pair.py prepare_target_verify_graph_mega_moe.py \
-    export_sglang_receipt.py graph-overlay/* "$control/inputs.sha256" "$candidate/inputs.sha256" >pair-inputs.sha256
+    export_sglang_receipt.py arm-order graph-overlay/* "$control/inputs.sha256" "$candidate/inputs.sha256" >pair-inputs.sha256
 printf '%s\n' "$control" >control.path
 printf '%s\n' "$candidate" >candidate.path
 
