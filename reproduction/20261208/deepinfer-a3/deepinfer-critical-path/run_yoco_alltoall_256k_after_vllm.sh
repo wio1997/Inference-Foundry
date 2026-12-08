@@ -49,6 +49,10 @@ until [[ -s "$reference/sequence.exit" ]]; do
     sleep 20
 done
 cp -- "$reference/sequence.exit" vllm-observed.exit
+if [[ $(cat vllm-observed.exit) != 0 ]]; then
+    printf 'classify-predecessor-container-exit-before-device-reuse\n' >formal.phase
+    exit 76
+fi
 mkdir candidate
 cp -a --reflink=auto "$previous/candidate"/{attention_backend.py,attention_prefill_packed.py,model-overlay.json,moe_candidate.py,packed-overlay.sha256,packed-source,probe_deepinfer_head32_quality.py,run_xllm_aisbench.py,run_yoco140_alltoall_remaining.sh,seed_physical_ca.py} candidate/
 (

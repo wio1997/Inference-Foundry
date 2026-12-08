@@ -1,11 +1,11 @@
 """Restage the verified four-proposal vLLM reference for the remaining tiers."""
 
+import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
 import shlex
 import shutil
-import sys
 
 
 def digest(path):
@@ -16,7 +16,7 @@ def digest(path):
     return checksum.hexdigest()
 
 
-def prepare(original, target):
+def prepare(original, target, startup_fault_traces=False):
     earlier = original / "foundry-runs/spec4"
     review = json.loads((original / "preflight.json").read_bytes())
     measured = original / "launch-four-proposals.sh"
@@ -63,6 +63,9 @@ def prepare(original, target):
     name = f"task18-vllm-spec4-peer-{target.name.rsplit('.', 1)[-1]}"
     argv[pos] = f"{runtime}:/task"
     argv[argv.index("--name") + 1] = name
+    if startup_fault_traces:
+        entry = argv.index("--entrypoint")
+        argv[entry:entry] = ["-e", "PYTHONFAULTHANDLER=1", "-e", "TORCH_SHOW_CPP_STACKTRACES=1"]
     if argv[-1] != command:
         raise ValueError("vLLM serving options changed")
     launch = target / measured.name
@@ -78,6 +81,7 @@ def prepare(original, target):
         "input_manifest_sha256": sha256(manifest).hexdigest(),
         "source_candidate_num_speculative_tokens": review["candidate_num_speculative_tokens"],
         "verified_original_files": len(entries),
+        "startup_fault_traces": startup_fault_traces,
     }, indent=2))
     with (target / "SHA256SUMS").open("x") as out:
         for relative in entries:
@@ -86,4 +90,9 @@ def prepare(original, target):
 
 
 if __name__ == "__main__":
-    prepare(*(Path(value).resolve(strict=True) for value in sys.argv[1:]))
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("original", type=Path)
+    cli.add_argument("target", type=Path)
+    cli.add_argument("--startup-fault-traces", action="store_true")
+    args = cli.parse_args()
+    prepare(args.original.resolve(strict=True), args.target.resolve(strict=True), args.startup_fault_traces)
