@@ -18,13 +18,13 @@ case "$mode" in
         fixed_answers_sha=bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057
         receipt="spare-cold64-scoped-megamoe-${mode#cold64-}-sqlite.json"
         ;;
-    cold32-prefill24576)
+    cold32-prefill24576|cold32-cross-cycle)
         profile=32768
         reference_receipt_sha=3f94858f32dcebba476f1949d82f76447c440a8921576a5884992196d97f94f3
         reference_launch_sha=d18e63bb72a05901caf8634bba2373a1cbed281b603a969811ab7b36d66c1dfe
         reference_inputs_sha=21e449ab5fcde0527781f3878f83f8bb1aae4b0ac92e70411295ff2edc5934cc
         fixed_answers_sha=2b9651c460013c3a52e0a506dec34af00fa8e11891fb88c126c120179517d7f5
-        receipt=spare-cold32-scoped-megamoe-prefill24576-sqlite.json
+        receipt="spare-cold32-scoped-megamoe-${mode#cold32-}-sqlite.json"
         ;;
     *) exit 64 ;;
 esac
@@ -66,6 +66,10 @@ tar --no-same-owner --touch -xzf "$payload" -C "$stage"
 (cd -- "$stage" && sha256sum --check --strict --quiet transfer-files.sha256)
 cp -p -- "$reference/relocate_sglang_bounded_replay.py" "$reference/run_sglang_a3_tail_formal.sh" "$stage/"
 cp -a -- "$reference/peer-support" "$reference/smoke-reference" "$stage/"
+if [[ "$mode" == cold32-cross-cycle ]]; then
+    python3 -B "$job/prepare_refill_spare.py" "$reference/runtime/refill_route/balanced_refill.py" \
+        "$stage/refill_cross_cycle.py"
+fi
 if [[ "$mode" == cold32-prefill24576 ]]; then
     readiness="$stage/peer-support/recipe/check_ready.py"
     benchmark="$stage/runtime/run_benchmark.py"
@@ -180,6 +184,13 @@ elif mode == "cold64-total-requests":
     assert sha256(controller.read_bytes()).hexdigest() == "970301ab91dde4edcb2edc53abe568b66004896df9bca16102fab30900b51d66"
     assert flag not in shlex.split(argv[-1])
     argv[-1] += f" {flag} {candidate}"
+elif mode == "cold32-cross-cycle":
+    flag, original, candidate = "balanced_refill_cross_cycle_spare", 0, 1
+    assert argv.count("SGLANG_BALANCED_REFILL_ROUTE=1") == 1
+    assert argv.count("SGLANG_BALANCED_REFILL_AUDIT=/task/refill_route_audit.jsonl") == 1
+    assert sha256((stage / "refill_cross_cycle.py").read_bytes()).hexdigest() == "2cd91a692694647ed82bbdb92b32cdc30d8fe973a154f64dbd90c450cec38c4a"
+    pos = argv.index("--entrypoint")
+    argv[pos:pos] = ["-v", f"{stage}/refill_cross_cycle.py:/task/refill_route/balanced_refill.py:ro"]
 else:
     flag, original, candidate = ("--prefill-decode-interval", 1, 3) if mode == "cold64-interval3" else (
         "--chunked-prefill-size", 32768, 24576)
@@ -210,6 +221,8 @@ PY
             printf '%s\n' "${mhc_model#"$stage/"}"
         elif [[ "$mode" == cold64-megamoe15 ]]; then
             printf '%s\n' fuseep_verify_cap15.py
+        elif [[ "$mode" == cold32-cross-cycle ]]; then
+            printf '%s\n' refill_cross_cycle.py
         fi
     } | sort -u | xargs sha256sum >inputs.sha256
     bash -n launch.sh
@@ -277,6 +290,32 @@ elif [[ "$mode" == cold64-total-requests ]]; then
 fi
 report=$(find "$stage/runtime/results/sglang" -name accepted_phases.json -printf '%h\n' -quit)
 test -n "$report"
+if [[ "$mode" == cold32-cross-cycle ]]; then
+    python3 -B - "$report/accepted_phases.json" "$stage/runtime/refill_route_audit.jsonl" \
+        <<'PY' >cross-cycle-formal-dispatch.json
+from collections import Counter
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+report_raw, route_raw = (Path(arg).read_bytes() for arg in sys.argv[1:])
+formal, = (phase for phase in json.loads(report_raw)["phase_checks"]
+           if phase["phase"] == "formal" and phase["input_tokens"] == 32768)
+times = formal["SQLite_timestamp_contract"]
+events = [json.loads(line) for line in route_raw.splitlines()]
+rows = [row for row in events
+        if times["SQLite_first_request_wall"] <= row["wall"] <= times["SQLite_last_request_wall"]]
+assert len(rows) == formal["successful"] == 32
+reasons = Counter(row["reason"] for row in rows)
+print(json.dumps({"accepted_report_sha256": sha256(report_raw).hexdigest(),
+                  "route_log_sha256": sha256(route_raw).hexdigest(),
+                  "formal_events": len(rows),
+                  "formal_dispatches_by_dp": dict(sorted(Counter(row["selected"] for row in rows).items())),
+                  "reason": dict(reasons),
+                  "cross_cycle_triggered": reasons["fresh_spare_across_cycle"] > 0}, indent=2))
+PY
+fi
 python3 -B "$pair/export_sglang_receipt.py" "$report" --reference-tools "$stage/runtime" \
     --profiles "$profile" >"$receipt.next"
 mv -- "$receipt.next" "$receipt"
