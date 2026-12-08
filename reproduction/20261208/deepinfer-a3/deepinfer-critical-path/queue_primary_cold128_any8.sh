@@ -65,6 +65,10 @@ cp -p -- "$control/pacing-inputs.sha256" .
 sha256sum --check --strict --quiet pacing-inputs.sha256
 cp -a --reflink=auto -- "$control/arm/packed-source" arm/
 (cd -- arm/packed-source && sha256sum --check --strict --quiet "$packed_manifest")
+if [[ "$profile" == 65536 ]]; then
+    sha256sum --check --strict --quiet upload.sha256
+    cp -p -- seed_physical_ca.py arm/seed_physical_ca.py
+fi
 
 previous=$(realpath -- "$(cat "$control/arm/active-run.path")")
 [[ "$previous" == "$deepinfer"/deepinfer-pr285/single-run.* ]]
@@ -117,6 +121,7 @@ done
 
 export TASK18_DEEPINFER_TASK_ROOT="$deepinfer" TASK18_DEEPINFER_PACKED_PREFILL_DIR="$stage/arm"
 export TASK18_DEEPINFER_PHYSICAL_CA_SEED="$previous"
+export TASK18_DEEPINFER_PHYSICAL_CA_SEED_PROFILE="$profile"
 export DEEPINFER_910C_CPU_WV_LAYOUT=1 DEEPINFER_910C_CPU_MOE_LAYOUT=1 TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION=0.964
 export TASK18_DEEPINFER_PACKED_PREFILL_AUDIT=0 TASK18_DEEPINFER_DEVICE_WAIT_SECONDS=2700
 export TASK18_DEEPINFER_RETRY_PROFILES="$profile"

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -15,14 +16,16 @@ def digest(path):
     return checksum.hexdigest()
 
 
-def seed(source, destination, overlay):
+def seed(source, destination, overlay, profile=131072):
+    if profile not in (32768, 65536, 131072, 262144):
+        raise ValueError(f"Unsupported seed profile: {profile}")
     manifest = json.loads(overlay.read_bytes())
-    formal = source / "aisbench/formal_131072_validated.json"
+    formal = source / f"aisbench/formal_{profile}_validated.json"
     phase = json.loads(formal.read_bytes())
     request = phase["request"]
     if not phase["steady_activity_passed"] or not request["exact_actual_inputs_match_shared_dataset"]:
         raise ValueError("The seed source did not finish a steady formal window")
-    if (request["input_tokens"], request["successful"], request["output_tokens"]) != (131072, 32, 1024):
+    if (request["input_tokens"], request["successful"], request["output_tokens"]) != (profile, 32, 1024):
         raise ValueError("The seed source has an unexpected phase shape")
     for run in (source, destination):
         if digest(run / "packed-overlay.sha256") != manifest["base_packed_overlay_sha256"]:
@@ -54,4 +57,7 @@ def seed(source, destination, overlay):
 
 
 if __name__ == "__main__":
-    seed(*(Path(value).resolve(strict=True) for value in sys.argv[1:]))
+    seed(
+        *(Path(value).resolve(strict=True) for value in sys.argv[1:]),
+        profile=int(os.environ.get("TASK18_DEEPINFER_PHYSICAL_CA_SEED_PROFILE", "131072")),
+    )
