@@ -18,6 +18,8 @@ profile_label=selected-tiers
 if ((${#profiles[@]} == 1)); then
     profile_label="cold$((profiles[0] / 1024))"
 fi
+clean_start=${TASK18_PAIR_CLEAN_START:-0}
+[[ "$clean_start" == 0 || "$clean_start" == 1 ]]
 [[ "$control" == "$pair/"* && "$candidate" == "$pair/"* && "$candidate" != "$control" ]]
 cd -- "$pair"
 exec {guard}>pair.lock
@@ -79,5 +81,7 @@ run_arm() {
 printf 'running-%s-interval-1\n' "$profile_label" >pair.phase
 run_arm "$control" ''
 printf 'running-%s-interval-2\n' "$profile_label" >pair.phase
-run_arm "$candidate" "$control"
+previous=$control
+if [[ "$clean_start" == 1 ]]; then previous=; fi
+run_arm "$candidate" "$previous"
 printf 'both-%s-arms-independently-verified\n' "$profile_label" >pair.phase
