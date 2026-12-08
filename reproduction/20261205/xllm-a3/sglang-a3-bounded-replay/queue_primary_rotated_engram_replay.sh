@@ -7,6 +7,11 @@ reference=$(realpath -- "$2")
 preceding=$(realpath -- "$3")
 pool=$(realpath -- "$4")
 legacy=$(realpath -- "$5")
+predecessor_kind=${6:-pacing}
+case "$predecessor_kind" in
+    pacing|pair) ;;
+    *) exit 64 ;;
+esac
 cd -- "$stage"
 exec {guard}>queue.lock
 flock -n "$guard"
@@ -99,15 +104,16 @@ PY
         --model-path "$model" --profiles 262144 >aisbench-cold256-command-plan.json
 )
 
-printf 'waiting-for-deepinfer-cold32-prefill12288-terminal\n' >queue.phase
-pid=$(cat "$preceding/pacing.pid")
+printf 'waiting-for-%s-terminal\n' "$predecessor_kind" >queue.phase
+pid=$(cat "$preceding/$predecessor_kind.pid")
+predecessor_exit="$preceding/$predecessor_kind.exit"
 deadline=$((SECONDS + 18000))
-until [[ -s "$preceding/pacing.exit" ]]; do
-    kill -0 "$pid" 2>/dev/null || [[ -s "$preceding/pacing.exit" ]] || exit 76
+until [[ -s "$predecessor_exit" ]]; do
+    kill -0 "$pid" 2>/dev/null || [[ -s "$predecessor_exit" ]] || exit 76
     ((SECONDS < deadline)) || exit 75
     sleep 30
 done
-[[ $(cat "$preceding/pacing.exit") == 0 ]] || exit 77
+[[ $(cat "$predecessor_exit") == 0 ]] || exit 77
 
 printf 'running-primary-cold256-rotated-engram\n' >queue.phase
 bash "$candidate/run_sglang_a3_tail_formal.sh" "$candidate" "$candidate/smoke-reference" "$pool" "$legacy" \
