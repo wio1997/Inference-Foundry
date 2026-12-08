@@ -10,32 +10,48 @@ import statistics
 
 
 LINE = re.compile(r"\[INFO (?P<stamp>\d\d-\d\d \d\d:\d\d:\d\d) [^\]]+\] "
-                  r"RANK (?P<rank>\d+), GPU \d+, step (?P<step>\d+), \[stats\] \((?P<fields>.+)\)")
+                  r"RANK (?P<rank>\d+), GPU \d+, step (?P<step>\d+), \[(?P<kind>stats|cpu|cuda)\] \((?P<fields>.+)\)")
 RATE = re.compile(r"prefill_caching_rate \(GPU ([\d.]+)%\)")
+TIMER = re.compile(r"([\w.:]+) cur([\d.]+)ms/mean([\d.]+)ms/max([\d.]+)ms/(\d+)calls/")
+WANTED_TIMERS = {"engine_step:prefill", "engine_step:decode", "run_workers", "worker.post_process.sync",
+                 "device_forward", "device_sample", "mlp"}
 
 
 def samples(path, start, end):
     year = datetime.fromtimestamp(start, timezone.utc).year
-    for line in path.open(errors="replace"):
-        match = LINE.search(line)
-        if not match:
-            continue
-        timestamp = datetime.strptime(f'{year}-{match["stamp"]}', "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
-        second = timestamp.timestamp()
-        if second < start or second + 1 > end:
-            continue
-        fields = match["fields"]
-        values = dict(field.partition(" ")[::2] for field in fields.split(" | "))
-        rate = RATE.search(fields)
-        if rate is None:
-            continue
-        yield {
-            "utc_epoch_second": int(second), "rank": int(match["rank"]), "step": int(match["step"]),
-            "is_prompt": values["is_prompt"] == "True", "prefill_gpu_cached_percent_rolling": float(rate[1]),
-            "completion_tps_rolling": float(values["completion_TPS"]),
-            "verified_tokens_rolling": int(values["verified_tokens"]),
-            "accepted_tokens_rolling": int(values["accepted_tokens"]),
-        }
+    rows = {}
+    timers = {}
+    with path.open(errors="replace") as stream:
+        for line in stream:
+            match = LINE.search(line)
+            if not match:
+                continue
+            timestamp = datetime.strptime(f'{year}-{match["stamp"]}', "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            second = timestamp.timestamp()
+            if second < start or second + 1 > end:
+                continue
+            fields = match["fields"]
+            key = int(second), int(match["rank"]), int(match["step"])
+            if match["kind"] == "stats":
+                values = dict(field.partition(" ")[::2] for field in fields.split(" | "))
+                rate = RATE.search(fields)
+                if rate is None:
+                    continue
+                rows[key] = {
+                    "utc_epoch_second": key[0], "rank": key[1], "step": key[2],
+                    "is_prompt": values["is_prompt"] == "True",
+                    "prefill_gpu_cached_percent_rolling": float(rate[1]),
+                    "completion_tps_rolling": float(values["completion_TPS"]),
+                    "verified_tokens_rolling": int(values["verified_tokens"]),
+                    "accepted_tokens_rolling": int(values["accepted_tokens"]),
+                }
+            else:
+                timers.setdefault(key, {}).update({
+                    name: {"current_ms": float(current), "mean_ms": float(mean), "max_ms": float(peak), "calls": int(calls)}
+                    for name, current, mean, peak, calls in TIMER.findall(fields) if name in WANTED_TIMERS
+                })
+    for key, row in sorted(rows.items()):
+        yield {**row, "timers": timers.get(key, {})}
 
 
 def audit(path, log):
