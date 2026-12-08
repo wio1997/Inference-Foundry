@@ -50,13 +50,6 @@ for stage in "$control" "$candidate"; do
     printf '%s\n' "$model" >"$stage/model.path"
 done
 python3 -B bind_target_verify_graph_pair.py stage "$control" "$candidate" "$measured/graph-overlay" >launch-contrast.json
-(
-    cd -- "$candidate"
-    awk '{print $2}' "$reference/inputs.sha256" | sort -u | xargs sha256sum >inputs.sha256
-    bash -n launch.sh
-    python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$candidate/runtime" \
-        --model-path "$model" --profiles 65536 >aisbench-cold64-command-plan.json
-)
 python3 -B bind_target_verify_graph_pair.py verify "$control" "$candidate" "$measured/graph-overlay" >launch-contrast-live.json
 python3 -B - "$measured_stage" "$candidate" <<'PYCODE' >interval-contrast.json
 from hashlib import sha256
@@ -96,7 +89,13 @@ print(json.dumps({
     "only_option":["--prefill-decode-interval",1,2],
 },indent=2))
 PYCODE
-bash -n "$candidate/launch.sh"
+(
+    cd -- "$candidate"
+    awk '{print $2}' "$reference/inputs.sha256" | sort -u | xargs sha256sum >inputs.sha256
+    bash -n launch.sh
+    python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$candidate/runtime" \
+        --model-path "$model" --profiles 65536 >aisbench-cold64-command-plan.json
+)
 printf 'waiting-for-primary-xllm-cold32-terminal\n' >queue.phase
 pid=$(cat "$preceding/candidate.pid")
 deadline=$((SECONDS+18000))
