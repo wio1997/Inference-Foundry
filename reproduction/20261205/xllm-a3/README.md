@@ -1371,3 +1371,5 @@ SGLang 冷 256K Engram 对照在原节点整机等待退出 73，两臂均未启
 对应同机四提案 vLLM 的吞吐为 320.57、238.77、132.27、75.24 token/s，融合版分别达到 1.38、1.51、1.67、1.80 倍。同口径最佳单框架成绩仍待冻结。 [四提案 vLLM 回执](vllm-same-host-reference/spec4-deepinfer-host-qualified-prefix.json)
 
 32K 和 64K 的路由原件中，分别有 3 次和 2 次请求已发给当时满载的 DP 组，且其他组有新鲜快照显示可用槽位。新候选保留轮转，允许每轮一次向已经参加过该轮的空闲组补位。两档同机对照已接续，端到端结果待测。 [控制证据和候选](sglang-a3-bounded-replay/a3-short-refill-spare-preflight.json) · [候选生成](sglang-a3-bounded-replay/prepare_refill_spare.py)
+
+跨轮补位的同机对照完成。32K 正式实际跨轮一次，吞吐从 442.4977 提至 468.7332 token/s（+5.93%），P99 TTFT 从 12.6641 增至 16.7361 秒。64K 正式没有跨轮，吞吐从 361.2693 降至 355.2510 token/s（−1.67%），控制配方继续作为 64K 的结果。两档均通过独立计时复核和固定答案。32K 的吞吐提高伴随首字时延变化，保留为单次独立候选。 [短档同机回执](sglang-a3-bounded-replay/a3-short-refill-spare-qualified.json)
