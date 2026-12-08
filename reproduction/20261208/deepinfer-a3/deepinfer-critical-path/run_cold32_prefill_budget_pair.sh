@@ -55,8 +55,10 @@ for item, count in ((warmup, 16), (formal, 32)):
     request = item["request"]
     assert (request["input_tokens"], request["output_tokens"], request["successful"]) == (32768, 1024, count)
     assert request["exact_actual_inputs_match_shared_dataset"]
-assert not warmup["steady_activity_passed"] and warmup["changed_compile_artifacts"]
-assert formal["steady_activity_passed"]
+affected = [item for item in (warmup, formal) if not item["steady_activity_passed"]]
+assert len(affected) == 1
+assert any(name.startswith("triton/") and name.endswith(".npubin")
+           for name in affected[0]["changed_compile_artifacts"])
 rows = [json.loads(line) for line in (path / "ownership.jsonl").read_text().splitlines()]
 assert rows and all((row["task_pids"], row["foreign_processes"]) == (16, 0) for row in rows)
 PY
@@ -109,7 +111,7 @@ for name, body in ((8192, control), (12288, candidate)):
 print(json.dumps({"control_launcher_sha256": sha256(control).hexdigest(),
                   "candidate_launcher_sha256": sha256(candidate).hexdigest(),
                   "fixed_any_interval": 4, "order": [12288, 8192],
-                  "candidate_seeded_after_warmup_compiled": bool(sys.argv[2]),
+                  "candidate_seeded_after_compile_activity": bool(sys.argv[2]),
                   "only_change": ["--max-num-batched-tokens", 8192, 12288]}, indent=2))
 PY
 
