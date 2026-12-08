@@ -106,11 +106,35 @@ def preserved_spans_can_fit(wall_s, spans_s, concurrency=16):
         return None
 
 
-def summarize(inputs):
+def summarize(inputs, replacements=None):
     records, sources, spans = {}, {}, {}
     for role, paths in inputs.items():
         engine = "sglang" if role.endswith("sglang") else role
         records[role], sources[role], spans[role] = read_profiles(paths, engine)
+    selected = []
+    for role, paths in (replacements or {}).items():
+        if not paths:
+            continue
+        if role not in ("xllm", "deepinfer"):
+            raise ValueError(f"Unexpected standalone replacement role: {role}")
+        candidates, candidate_sources, candidate_spans = read_profiles(paths, role)
+        for length, measurement in candidates.items():
+            previous = records[role][length]
+            if measurement["fixed_answer_quality"] is None:
+                raise ValueError(f"{role} replacement at {length} lacks fixed-answer quality")
+            if measurement["output_tps"] <= previous["output_tps"]:
+                raise ValueError(f"{role} replacement at {length} does not improve throughput")
+            selected.append({
+                "engine": role,
+                "input_tokens": length,
+                "previous_receipt_file": previous["formal_receipt_file"],
+                "selected_receipt_file": measurement["formal_receipt_file"],
+                "previous_output_tps": previous["output_tps"],
+                "selected_output_tps": measurement["output_tps"],
+            })
+            records[role][length] = measurement
+            spans[role][length] = candidate_spans[length]
+        sources[role].extend(candidate_sources)
     rows = []
     for length in PROFILES:
         available = {role: data[length] for role, data in records.items() if length in data}
@@ -153,14 +177,20 @@ def summarize(inputs):
             "standalones_exceed_vllm": comparisons,
             "optimistic_fit_with_observed_post_first_spans_unchanged": span_fit,
         })
-    return {"scope": "Measured source receipts from one 910C host. Host association must be verified by the caller.",
-            "span_fit_scope": "Assume every request is available immediately and keeps its measured time from first token to completion. Search an ideal packing into 16 concurrent slots, rounding durations down and budget up to milliseconds. False rules out meeting the budget by removing first-token waits alone under these assumptions. True does not establish a feasible serving schedule. Null means the finite CPU search did not decide.",
-            "concurrency": 16, "output_tokens": 1024, "provenance": sources, "profiles": rows}
+    summary = {"scope": "Measured source receipts from one 910C host. Host association must be verified by the caller.",
+               "span_fit_scope": "Assume every request is available immediately and keeps its measured time from first token to completion. Search an ideal packing into 16 concurrent slots, rounding durations down and budget up to milliseconds. False rules out meeting the budget by removing first-token waits alone under these assumptions. True does not establish a feasible serving schedule. Null means the finite CPU search did not decide.",
+               "concurrency": 16, "output_tokens": 1024, "provenance": sources, "profiles": rows}
+    if selected:
+        summary["qualified_replacements"] = selected
+    return summary
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for role in (*STANDALONE, "fused_sglang"):
         parser.add_argument("--" + role.replace("_", "-"), type=Path, nargs="+", required=True)
-    args = parser.parse_args()
-    print(json.dumps(summarize(vars(args)), indent=2))
+    for role in ("xllm", "deepinfer"):
+        parser.add_argument(f"--{role}-replacement", type=Path, nargs="+", default=[])
+    args = vars(parser.parse_args())
+    replacements = {role: args.pop(role + "_replacement") for role in ("xllm", "deepinfer")}
+    print(json.dumps(summarize(args, replacements), indent=2))
