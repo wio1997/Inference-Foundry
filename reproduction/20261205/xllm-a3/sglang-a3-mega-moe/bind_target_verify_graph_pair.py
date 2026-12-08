@@ -70,7 +70,9 @@ def verify(control, candidate, overlay):
             raise ValueError("The graph-only provider switch is wrong")
         launchers.append(normalize(argv, stage))
     first, second = launchers
-    changes = [(a, b) for a, b in zip(first, second, strict=True) if a != b]
+    if len(first) != len(second):
+        raise ValueError("The two launches have different argument counts")
+    changes = [(a, b) for a, b in zip(first, second) if a != b]
     if changes != [(f"{PROVIDER}=0", f"{PROVIDER}=1")]:
         raise ValueError(f"Unexpected differences beyond {PROVIDER}")
     return {stage.name: digest(stage / "launch.sh") for stage in (control, candidate)}
