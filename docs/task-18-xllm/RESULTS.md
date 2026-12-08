@@ -50,7 +50,7 @@
 | #3011 冷 32K | 满长、零前缀、正式无编译，质量跟随计时 | 16 预热、32 正式完成，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json) |
 | #3011 冷 64K | 同机对照后提交正式与质量 | eager 2048 行候选通过 16 条预热和 32 条正式，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold64-eager-mega-moe-cap-qualified.json) |
 | #3011 冷 128K | 同机对照后提交正式与质量 | 首轮正式 61.5127 token/s，产生 30 个编译产物变化。原进程复测 50.0650 token/s，前缀命中 1308160 token，另有 111 个编译产物变化。SWA 运行时页表的新进程已接续 | 复测中 | [首次窗口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold128-cold256-formal-compile-affected.json) · [冷重启依据](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/swa-runtime-table-device-and-fresh-128k.json) |
-| #3011 冷 256K | 同口径正式与质量 | 512 行 MegaMoE 首轮正式 32 条满长，19.6163 token/s，40 个编译文件变化。第二轮在两个 rank 申请 1000 MiB 时退出，新调度引擎已接续 | 复测中 | [首次窗口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold128-cold256-formal-compile-affected.json) · [调度引擎](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/pr3011-decode-opportunity-build-qualified.json) |
+| #3011 冷 256K | 同口径正式与质量 | 新调度引擎正式 102.8934 token/s，同机 vLLM 72.8107，提升 41.32%。两阶段零编译、零前缀命中，固定答案 16/16 | 单次同机通过 | [正式回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-decode-opportunity-qualified.json) |
 
 四档均适用。已提交完整 #3011 整轮证据两档，128K 和 256K 还缺正式成套回执。
 
