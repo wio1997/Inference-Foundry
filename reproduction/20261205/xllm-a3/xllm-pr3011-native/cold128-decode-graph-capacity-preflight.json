@@ -1,0 +1,22 @@
+{
+  "scope": "主验收机冷 128K xLLM 路由诊断的预热样本，16 rank 对齐在同一目标 step，尚无该候选设备成绩。",
+  "probe": {
+    "max_seqs_per_batch": 16,
+    "dp_size": 4,
+    "dspark_proposals": 4,
+    "complete_decode_steps_with_agreed_route": 327,
+    "eager_missing_batch_bucket_at_max_25_rows": 213,
+    "graph_steps_by_max_group_rows": {
+      "5": 90,
+      "10": 14,
+      "20": 10
+    }
+  },
+  "candidate": {
+    "change": "仅为 V4.1 DP4 C16 四提案的 ACLGraph 预留第五条本地验证请求。实际调度上限保持 16。",
+    "entrypoint": "prepare_xllm_decode_graph_capacity.py",
+    "entrypoint_sha256": "cf6ffca5d0463e6d8cb1307e4e6d12aa751433ee0f7d3774214d6fdf818db8e7",
+    "executor_overlay_sha256": "e3df435494fc025c7f7ea142afbe03a0646cb33c22fef68dbc213e119c6ed8b4",
+    "validation": "实际源码 CPU 对照验证各 rank 的 25 行可入桶、30 行继续回退，以及既有显式上限和默认开关。"
+  }
+}
