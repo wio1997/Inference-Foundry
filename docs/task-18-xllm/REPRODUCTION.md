@@ -52,4 +52,6 @@ eager 容量候选的[启动入口](../../reproduction/20261205/xllm-a3/xllm-pr3
 
 MC2 正式失败定位到 eager `DispatchFFNCombine`。新的[512 行复测入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_mc2_tiled_tier.sh)复用此前同节点 MC2 编译文件，在已保留 rank 对齐的 dispatch 路径中减小每次调用的行数。Decode 图、6 GiB KV 上限和冻结负载保持。[eager 覆盖生成](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/prepare_pr3011_mc2_prefill_tiles.py) · [失败与复测回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-mc2-eager-512-recovery.json)
 
+512 行 MC2 通过下一轮稳态预热，正式失败发生在 FFN 的 `hc_post`。新候选用同一原生算子分 512 行处理，将各行写回本层 attention epilogue 产生的独占 BF16 残差。该实现只在 NPU eager FFN 启用。候选入口顺序接收任务根、新阶段、上次失败阶段、已验编译种子阶段、模型、两套设备锁和 Engram 覆盖。新阶段包含入口、生成脚本、上次 rank 启动器、原 AISBench 脚本及这些文件的 `inputs.sha256`。启动后核对容器内模型覆盖摘要，正式整轮和固定答案待收。 [启动入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_mc2_hc_tier.sh) · [覆盖生成](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/prepare_pr3011_hc_post_reuse.py) · [恢复回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-mc2-hc-post-recovery.json)
+
 出现新的 OOM、编译干扰或输入身份不符时保留最近一次结果目录，在有授权的计算卡上以干净进程复测。门控覆盖由环境变量选择，移除该变量可恢复原包源码。相对指针里的内部机时、缓存或许可来源需要按相同环境重新准备。
