@@ -1,5 +1,14 @@
 # SGLang / DeepSeek-V4.1-Flash-1017 W8A8 / 910C 双机 1P1D
 
+## TASK-18 · 单机融合及单框架归档
+
+当前融合分支保存 SGLang 的重构与验证。冷 256K 的 EP16 MegaMoE 整模对照为 97.70 对原组 105.44 输出 token/s，两组固定答案都是 16/16。此档保留原路由。融合目标以同口径四档正式数据验收。[新配对回执](reproduction/20261205/xllm-a3/sglang-a3-mega-moe/cold256-common-pair-qualified.json)
+
+| 分支 | 内容 |
+| --- | --- |
+| [xLLM 单框架](https://github.com/wio1997/Inference-Foundry/tree/xllm-dsv4.1flash1017-910c-261208) | A3 和 #3011 构建、有效参数、冷态回执及调优过程 |
+| [DeepInfer 单框架](https://github.com/wio1997/Inference-Foundry/tree/deepinfer-dsv4.1flash1017-910c-261208) | PR #285 的适配、冷态差距、候选和历史热前缀对照 |
+
 ## 010 · xLLM A3 对照准备
 
 已核对 V4.1-1017 权重和 A3 镜像，新增 DRAM Engram 与 E8M0 scale 适配候选。正式压测待验证。见[准备记录与补丁](reproduction/20261205/xllm-a3/README.md)。
