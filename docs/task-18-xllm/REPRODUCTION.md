@@ -46,4 +46,6 @@ bash ./run_xllm_cann93_bench.sh "$MODEL" "$POOL" "$TASK_ROOT/log/benchmark.lock"
 
 eager 容量候选的[启动入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_eager_mega_moe_tier.sh)要求先准备同一节点的已校验 Triton 种子。该入口由原模型源码生成只读覆盖，在容器内校验覆盖摘要，并在测量范围记录该摘要。[覆盖生成脚本](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/prepare_pr3011_eager_mega_moe.py)
 
+[长档工作区恢复入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_long_headroom.sh)用同一节点的长档种子重新启动，KV 预算从 6 GiB 降至 5.5 GiB。128K 延续已测的 eager 2048 行候选，256K 延续上一个同机原配方。测量范围记录实际缓存上限，冻结负载、图和采样配置沿用。[长档诊断回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-kv-headroom-started.json)
+
 出现新的 OOM、编译干扰或输入身份不符时保留最近一次结果目录，在有授权的计算卡上以干净进程复测。门控覆盖由环境变量选择，移除该变量可恢复原包源码。相对指针里的内部机时、缓存或许可来源需要按相同环境重新准备。

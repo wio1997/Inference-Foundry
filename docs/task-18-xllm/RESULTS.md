@@ -1,6 +1,6 @@
 # xLLM #3011 · 910C 单机冷负载测试报告
 
-冷 32K 单次同机输出吞吐为 321.07 对 vLLM 320.57 token/s，固定答案 16/16。初始首字和 P99 TPOT 仍需要改善，差值小且缺少重复性证明。
+冷 64K 单次同机输出吞吐为 262.63 对 vLLM 225.57 token/s（+16.43%），固定答案 16/16。xLLM 的平均和 P99 TPOT 均更低，P99 TTFT 为 47.31 对 35.61 秒。冷 32K 单次同机吞吐为 321.07 对 320.57 token/s。
 
 表 0-2 文档基本信息
 
@@ -30,7 +30,7 @@
 | 编号、版本与日期 | TASK-18-XLLM-06 V1.0，2026-12-08 UTC+08 |
 | 对象与依据 | #3011 和同机四提案 vLLM Ascend 0.32.0rc1，冻结 AISBench 输入 |
 | 环境及执行人员 | 16 逻辑设备、C16，编译和计分证据见复现入口，Codex 执行 |
-| 结论摘要 | 冷 32K 的有效请求及固定答案通过，首字劣于参考，另外三档尚待形成 #3011 成绩 |
+| 结论摘要 | 冷 32K、64K 的有效请求及固定答案通过，64K 同机吞吐更高，128K 与 256K 待有效正式成绩 |
 
 ## 2 执行环境与偏差
 
@@ -39,7 +39,7 @@
 | 计划要求 | 实际情况 | 影响及处理 | 关联运行/记录 |
 | --- | --- | --- | --- |
 | 冷 32K 每档 16 预热、32 正式 | 初次正式窗口前预热发生 JIT 和重跑前缀命中 | 保存正式观测，新进程只复用 Triton 编译对象 | [首次正式窗口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-steady-formal-observed.json) |
-| 冷 64K 同机参考 | 台间迁移后新做四提案 vLLM 对照 | 新台 225.5687 token/s，xLLM 同机正式仍待收 | [新参考回执](../../reproduction/20261205/xllm-a3/vllm-same-host-reference/spec4-pr3011-host-64k-qualified.json) |
+| 冷 64K 同机参考 | 台间迁移后新做四提案 vLLM 对照 | 新台 225.5687 token/s，xLLM 同机 262.6285 token/s | [新参考回执](../../reproduction/20261205/xllm-a3/vllm-same-host-reference/spec4-pr3011-host-64k-qualified.json) |
 
 ## 3 执行结果
 
@@ -48,11 +48,11 @@
 | 用例及运行编号 | 预期判据 | 实际结果 | 状态 | 证据/缺陷 |
 | --- | --- | --- | --- | --- |
 | #3011 冷 32K | 满长、零前缀、正式无编译，质量跟随计时 | 16 预热、32 正式完成，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json) |
-| #3011 冷 64K | 同机对照后提交正式与质量 | 编译种子进程通过预热，正式在两个 rank 的 eager MegaMoE OOM，已启动 2048 行候选 | 在途 | [故障与新候选](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold64-eager-mega-moe-cap-started.json) |
-| #3011 冷 128K | 同机对照后提交正式与质量 | 编译预热和新进程冷预热通过，正式在两个 rank 的 eager MegaMoE OOM，已启动 2048 行候选 | 在途 | [冷长档回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-tier-followup.json) |
-| #3011 冷 256K | 同口径正式与质量 | 同机 vLLM 72.8107 token/s，xLLM 冷编译预热 16/16、零前缀，正式进程开始启动 | 在途 | [冷长档回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-tier-followup.json) |
+| #3011 冷 64K | 同机对照后提交正式与质量 | eager 2048 行候选通过 16 条预热和 32 条正式，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold64-eager-mega-moe-cap-qualified.json) |
+| #3011 冷 128K | 同机对照后提交正式与质量 | eager 2048 行候选仍在正式阶段发生 1.96 GiB OOM，已启动 5.5 GiB KV 预算候选 | 在途 | [长档诊断](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-kv-headroom-started.json) |
+| #3011 冷 256K | 同口径正式与质量 | 同机 vLLM 72.8107 token/s，xLLM 新进程在正式阶段发生 2.04 GiB OOM，已启动 5.5 GiB KV 预算候选 | 在途 | [长档诊断](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold-long-kv-headroom-started.json) |
 
-四档均适用。已提交完整 #3011 整轮证据一档，其余三档还缺正式成套回执。
+四档均适用。已提交完整 #3011 整轮证据两档，128K 和 256K 还缺正式成套回执。
 
 ## 4 性能与质量分析
 
@@ -63,6 +63,9 @@
 | 冷 32K 输出 token/s | 320.5675 | 321.0670 | +0.1558% | 单批次小幅差异 |
 | 冷 32K TTFT 平均/P99，秒 | 8.2673 / 16.9434 | 14.5848 / 41.2276 | 两项均增加 | 首字仍落后 |
 | 冷 32K TPOT 平均/P99，ms/token | 34.6 / 62.7 | 33.7 / 76.8 | 平均减 0.9，P99 增 14.1 | 逐指标记录 |
+| 冷 64K 输出 token/s | 225.5687 | 262.6285 | +16.43% | 合格单次同机 |
+| 冷 64K TTFT 平均/P99，秒 | 16.8743 / 35.6088 | 17.2381 / 47.3137 | 两项均增加 | 首字仍落后 |
+| 冷 64K TPOT 平均/P99，ms/token | 51.0 / 91.3 | 40.6 / 76.2 | 两项均减少 | 生成间隔改善 |
 | 固定答案 | 同类冻结任务 | 16/16，短正控 2/2 | 本轮独立校验 | 在性能计时结束后执行 |
 
 相对变化采用`（本次÷基线−1）×100%`。上一同包正式窗口为 152.63 token/s，预热协议及执行状态有差异。当前首批请求 TTFT 中位数 24.75 秒，对照 11.41 秒，补位为 2.36 对 4.47 秒。单测差值缺少重复误差估计。[请求波次与结果](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json)
@@ -75,8 +78,8 @@
 | --- | --- | --- | --- | --- |
 | Engram 预热显存 | 约 1.25 GiB FP32 工作区申请失败 | #3011 上采用每 512 行门控归约 | 冷 32K 整轮完成 | 更长三档须分别过预热和计分 |
 | 重复预热前缀 | JIT 及重复输入影响整轮退出和固定答案 | 缓存只复制编译对象重新启动 | 冷 32K 通过 | 确认性能重复性 |
-| 冷 64K MegaMoE 工作区 | 重复预热时两 rank 约 2.04 GiB 分配失败 | 复用首轮冷预热已生成的 35 个编译产物，重新启冷进程 | 已封存编译种子，复测在途 | 完成正式、验证质量并核实显存峰值 |
+| 冷长档 MegaMoE 工作区 | 两个 rank 分别在冷 128K、256K 的正式阶段发生分配失败 | 128K 保持 2048 行容量，256K 保持原容量，分别试验 5.5 GiB KV 预算 | 在途 | 核验是否完成、实际准入和计时后固定答案 |
 
 ## 6 结论与材料索引
 
-冷 32K 的 #3011 具备真实可复核的完整单次成绩。当前证据支持保持冻结入口测后续档位。其它长度和首字改善需另验。启动、原件摘要及构建和负载约束见[复现入口](REPRODUCTION.md)与[测量回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json)。
+冷 32K 与 64K 具备完整单次成绩。启动、原始摘要及构建和负载约束见[复现入口](REPRODUCTION.md)、[32K 测量回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json)及[64K 测量回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold64-eager-mega-moe-cap-qualified.json)。

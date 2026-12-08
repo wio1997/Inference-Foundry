@@ -204,6 +204,8 @@ def main() -> None:
     }
     if args.engine == 'xllm':
         scope['runtime_profile'] = server_env.get('XLLM_RUNTIME_PROFILE', 'pr2844')
+        if 'XLLM_MAX_CACHE_SIZE' in server_env:
+            scope['kv_cache_budget_bytes'] = int(server_env['XLLM_MAX_CACHE_SIZE'])
         if args.warmup_only:
             if scope['runtime_profile'] != 'pr3011':
                 raise RuntimeError('Compile artifact collection requires the PR3011 engine')

@@ -111,6 +111,11 @@ if [[ -n "$pr3011_warmup_client" ]]; then
   [[ -n "$pr3011_run_stage" && "$pr3011_warmup_client" == "$pr3011_run_stage/"* && -s "$pr3011_warmup_client" ]]
   [[ ${#profiles[@]} == 1 && -z "$pr3011_triton_seed" ]]
 fi
+kv_cache_budget=6442450944
+if [[ ${TASK18_XLLM_PR3011_KV_HEADROOM:-0} == 1 ]]; then
+  [[ -n "$pr3011_run_stage" && ${#profiles[@]} == 1 && "${profiles[0]}" =~ ^(131072|262144)$ ]]
+  kv_cache_budget=5905580032
+fi
 if [[ "$runtime_profile" == current ]]; then
   build_phase=xllm-a3-current-package-received
 elif [[ "$runtime_profile" == pr2844 ]]; then
@@ -332,7 +337,7 @@ docker run -d --name "$name" --label task=TASK-18 --label "task18.run=$name" \
   -e "XLLM_V41_DSPARK_EAGER_TRIAL=$eager_trial" \
   -e "XLLM_V41_DSPARK_ACL_TRIAL=$acl_trial" \
   -e "XLLM_ENGRAM_HASH_STATE=$engram_hash_state" \
-  -e XLLM_MAX_CACHE_SIZE=6442450944 -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
+  -e "XLLM_MAX_CACHE_SIZE=$kv_cache_budget" -e XLLM_ENGRAM_EAGER_GATE_ROWS=512 \
   -e XLLM_API_ADMISSION_LIMIT=32 "${legacy_env[@]}" \
   -e PYTHONDONTWRITEBYTECODE=1 --entrypoint /bin/bash "$image" -lc '
     set -e
@@ -449,6 +454,9 @@ campaign_args=(--campaign-seconds 10800)
 benchmark_client="$root/run_xllm_aisbench.py"
 if [[ -n "$pr3011_mega_moe_overlay" ]]; then
   benchmark_client="$pr3011_mega_moe_client"
+fi
+if [[ "$kv_cache_budget" != 6442450944 ]]; then
+  benchmark_client="$pr3011_run_stage/run_xllm_aisbench.py"
 fi
 if [[ "$runtime_profile" == pr3011 ]]; then
   campaign_args=(--campaign-seconds 43200 --phase-seconds 5400)
