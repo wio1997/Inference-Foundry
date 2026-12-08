@@ -1,0 +1,92 @@
+{
+  "scope": "同一 910C、独立干净编译缓存的冷 32K 和冷 128K 单次成对结果。",
+  "model": "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8",
+  "option": "--prefill-decode-interval",
+  "control_interval": 1,
+  "candidate_interval": 2,
+  "both_arms_reuse_previous_serving_compiler_cache": false,
+  "peak_concurrency": 16,
+  "output_tokens": 1024,
+  "dspark_proposals": 4,
+  "warmup_requests_each_tier": 16,
+  "formal_requests_each_tier": 32,
+  "fixed_answers_each_tier_per_arm": 16,
+  "short_positive_controls_each_tier_per_arm": 2,
+  "all_fixed_answers_exact": true,
+  "raw_receipts_sha256": {
+    "cold32-cold128-interval1-sqlite.json": "0d6300f254162d1d585bad3278bae5d7c640a046b41896c31ca18f4133cccf4a",
+    "cold32-cold128-interval2-sqlite.json": "f059813a396a32fb67b222af3fc0d633b3a3f587e2e2d6f82d360d05c01e5505",
+    "cold32-cold128-interval-pair-stream-gaps.json": "61f6981de615b9f164e649323990554cc34e3037796da042f5c46af6a41d04f2"
+  },
+  "paired_results": [
+    {
+      "input_tokens": 32768,
+      "control": {
+        "aggregate_output_tokens_per_s": 472.5216,
+        "duration_s": 69.3470987,
+        "ttft_mean_ms": 5574.0,
+        "ttft_p99_ms": 11208.4,
+        "tpot_mean_ms": 25.8,
+        "tpot_p99_ms": 43.0,
+        "waiting_only_s": 2.390458,
+        "mixed_s": 40.610252,
+        "streaming_only_s": 26.346389
+      },
+      "candidate": {
+        "aggregate_output_tokens_per_s": 457.1498,
+        "duration_s": 71.6789047,
+        "ttft_mean_ms": 5698.1,
+        "ttft_p99_ms": 10559.3,
+        "tpot_mean_ms": 25.3,
+        "tpot_p99_ms": 41.0,
+        "waiting_only_s": 2.499789,
+        "mixed_s": 41.392787,
+        "streaming_only_s": 27.786328
+      },
+      "candidate_vs_control_percent": {
+        "aggregate_output_tokens_per_s": -3.253142,
+        "duration_s": 3.362514,
+        "ttft_mean_ms": 2.226408,
+        "ttft_p99_ms": -5.791192,
+        "tpot_mean_ms": -1.937984,
+        "tpot_p99_ms": -4.651163
+      },
+      "both_fixed_answer_receipts_sha256": "2b9651c460013c3a52e0a506dec34af00fa8e11891fb88c126c120179517d7f5"
+    },
+    {
+      "input_tokens": 131072,
+      "control": {
+        "aggregate_output_tokens_per_s": 216.7838,
+        "duration_s": 151.1551908,
+        "ttft_mean_ms": 19544.2,
+        "ttft_p99_ms": 40120.7,
+        "tpot_mean_ms": 49.9,
+        "tpot_p99_ms": 94.6,
+        "waiting_only_s": 9.262093,
+        "mixed_s": 114.372085,
+        "streaming_only_s": 27.521013
+      },
+      "candidate": {
+        "aggregate_output_tokens_per_s": 204.8422,
+        "duration_s": 159.9670754,
+        "ttft_mean_ms": 20859.3,
+        "ttft_p99_ms": 42874.8,
+        "tpot_mean_ms": 44.8,
+        "tpot_p99_ms": 91.1,
+        "waiting_only_s": 9.421062,
+        "mixed_s": 108.652372,
+        "streaming_only_s": 41.893641
+      },
+      "candidate_vs_control_percent": {
+        "aggregate_output_tokens_per_s": -5.50853,
+        "duration_s": 5.829694,
+        "ttft_mean_ms": 6.728851,
+        "ttft_p99_ms": 6.864536,
+        "tpot_mean_ms": -10.220441,
+        "tpot_p99_ms": -3.699789
+      },
+      "both_fixed_answer_receipts_sha256": "a4e3ff1eaa16779c2bb71fd99268de66117af849acd5528439996d7604216f0a"
+    }
+  ],
+  "interpretation": "间隔 2 降低了两档吞吐。32K 的首词尾延迟改善，128K 的首词尾延迟上升且 TPOT 改善。两档均不支持全负载直接采用间隔 2。"
+}
