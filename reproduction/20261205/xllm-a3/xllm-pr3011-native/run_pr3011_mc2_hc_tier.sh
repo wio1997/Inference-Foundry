@@ -12,6 +12,8 @@ legacy=$(realpath -- "$7")
 engram=$(realpath -- "$8")
 mc2_oom_stage=${9:-}
 replay_oom_stage=${10:-}
+profile=${11:-262144}
+[[ "$profile" == 131072 || "$profile" == 262144 ]]
 [[ "$stage" == "$root/pr3011-cold-tier."* && "$failed" == "$root/pr3011-cold-tier."* ]]
 [[ "$seed" == "$root/pr3011-cold-tier."* && "$engram" == "$root/"* ]]
 [[ $(cat "$failed/tier.exit") == 1 && -s "$seed/triton-seed/seed-manifest.json" ]]
@@ -70,4 +72,4 @@ export TASK18_XLLM_PR3011_ENGRAM_GATE_OVERLAY="$engram" TASK18_XLLM_PR3011_TRITO
 export TASK18_XLLM_PR3011_MC2_LAUNCHER="$stage/launch_mc2_ranks.sh"
 export TASK18_XLLM_PR3011_MC2_PREFILL_MODEL="$dispatch_model"
 export TASK18_XLLM_PR3011_HC_POST_OVERLAY="$stage/deepseek_v41.py"
-bash "$runner" "$model" "$pool" "$root/log/cold32-benchmark.lock" 262144
+bash "$runner" "$model" "$pool" "$root/log/cold32-benchmark.lock" "$profile"

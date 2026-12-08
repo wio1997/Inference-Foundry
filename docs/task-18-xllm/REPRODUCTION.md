@@ -59,3 +59,5 @@ MC2 正式失败定位到 eager `DispatchFFNCombine`。新的[512 行复测入�
 FFN 残差复用候选通过稳态预热，正式在 MC2 派发申请 738 MiB 时失败。复测时将该失败阶段作为 [mHC 入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_mc2_hc_tier.sh) 的第九个参数，并在新阶段放入 [MC2 覆盖生成脚本](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/prepare_pr3011_mc2_prefill_tiles.py)。只将 eager 派发上限由 512 调为 256，per-rank 接收行数上界由 49152 降至 24576。真实峰值和正式吞吐待测。 [失败和复测回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-mc2-256-row-recovery.json)
 
 256 行 MC2 的正式失败移到尾段回放 KV 准备。将该失败阶段作为同一入口的第十个参数，启动器会在固定源码中把回放 eager `hc_pre` 限制为 512 行一段，分段仍执行原算式。图内和小批继续走原调用。7 个行数、设备和图的夹具通过，真机候选进入冷 256K 预热。 [回放失败与重启](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-replay-hc-pre-recovery.json)
+
+[128K 接续入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_128_after_256.sh)先核对 256K 同一候选的正式窗口与固定答案，待其退出并释放整机后，以相同 MC2 和回放配置执行冷 128K。接续阶段用独立目录保存父回执哈希和客户端记录。
