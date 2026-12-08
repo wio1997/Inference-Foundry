@@ -12,6 +12,7 @@ legacy=$(realpath -- "$7")
 audit=$(realpath -- "$8")
 receipt_tools=$(realpath -- "$9")
 packed_manifest=$(realpath -- "${10}")
+eligibility=${11:-}
 cd -- "$stage"
 exec {guard}>pacing.lock
 flock -n "$guard"
@@ -67,7 +68,23 @@ until [[ -s "$trace/trace.exit" ]]; do
     (( SECONDS < deadline )) || exit 75
     sleep 30
 done
-[[ $(cat "$trace/trace.exit") == 0 ]]
+if [[ $(cat "$trace/trace.exit") != 0 ]]; then
+    eligibility=$(realpath -- "${eligibility:?Expected a successful independent formal diagnostic review}")
+    [[ $(cat "$eligibility/collect.exit") == 0 ]]
+    trace_stage=$(cat "$trace/cold256-stage.path")
+    trace_run=$(cat "$trace_stage/run.path")
+    python3 -B - "$eligibility" "$trace_run/aisbench/formal_262144_validated.json" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+import json, sys
+
+review, formal = map(Path, sys.argv[1:])
+decision = json.loads((review / "recovery.json").read_bytes())
+assert decision["outcome"] == "clean_formal_diagnostic_only"
+result = json.loads((review / "cold256-prefill-decisions.json").read_bytes())
+assert result["qualification_sha256"] == sha256(formal.read_bytes()).hexdigest()
+PY
+fi
 
 export TASK18_DEEPINFER_TASK_ROOT="$deepinfer" TASK18_DEEPINFER_PACKED_PREFILL_DIR="$stage/arm"
 export TASK18_DEEPINFER_PHYSICAL_CA_SEED="$deepinfer/deepinfer-pr285/single-run.BBogNF"
