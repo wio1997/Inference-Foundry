@@ -49,7 +49,19 @@ def pack(stage):
     (stage / "relocation-inputs.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
-def rebind(stage):
+def verify_model_controls(model, manifest):
+    lines = manifest.read_text().splitlines()
+    if not lines:
+        raise ValueError("Checkpoint controls manifest is empty")
+    for line in lines:
+        expected, name = line.split(maxsplit=1)
+        asset = (model / name).resolve(strict=True)
+        asset.relative_to(model)
+        if digest(asset) != expected:
+            raise ValueError(f"The relocated model checkpoint differs: {name}")
+
+
+def rebind(stage, model_root=None, model_controls=None):
     args, review = checked_launch(stage)
     record = json.loads((stage / "relocation-inputs.json").read_bytes())
     if record["launch_sha256"] != review["formal_launch_sha256"]:
@@ -60,6 +72,9 @@ def rebind(stage):
     relocated = 0
     used_external = set()
     serving_flags = args[-1]
+    recorded_model = Path((stage / "model.path").read_text().strip())
+    if model_root is not None:
+        verify_model_controls(model_root, model_controls)
     for i in range(1, len(args)):
         if args[i - 1] != "-v":
             continue
@@ -80,8 +95,12 @@ def rebind(stage):
             args[i] = f"{local}:{suffix}"
             used_external.add(spec)
         elif suffix == "/model:ro":
-            if source.resolve(strict=True) != Path((stage / "model.path").read_text().strip()).resolve(strict=True):
+            if model_root is None and source.resolve(strict=True) != recorded_model.resolve(strict=True):
                 raise ValueError("The model mount differs from the scored checkpoint")
+            if model_root is not None:
+                if source != recorded_model:
+                    raise ValueError("The frozen mount and model path disagree")
+                args[i] = f"{model_root}:{suffix}"
             model_mounts += 1
         elif source.is_relative_to(source_stage.parent):
             raise ValueError(f"Missing relocated mount for {suffix}")
@@ -96,6 +115,8 @@ def rebind(stage):
     launch = stage / "launch.sh"
     launch.write_text(shlex.join(args) + "\n")
     (stage / "name").write_text(name + "\n")
+    if model_root is not None:
+        (stage / "model.path").write_text(str(model_root) + "\n")
     review["formal_launch_sha256"] = digest(launch)
     (stage / "launch-review.json").write_text(json.dumps(review, indent=2) + "\n")
     print(json.dumps({
@@ -110,5 +131,14 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("operation", choices=("pack", "rebind"))
     cli.add_argument("stage", type=Path)
+    cli.add_argument("--model-root", type=Path)
+    cli.add_argument("--model-controls", type=Path)
     args = cli.parse_args()
-    (pack if args.operation == "pack" else rebind)(args.stage.resolve(strict=True))
+    if bool(args.model_root) != bool(args.model_controls) or (args.operation == "pack" and args.model_root):
+        cli.error("Model-root relocation requires both the target directory and controls manifest")
+    stage = args.stage.resolve(strict=True)
+    if args.operation == "pack":
+        pack(stage)
+    else:
+        model = args.model_root.resolve(strict=True) if args.model_root else None
+        rebind(stage, model, args.model_controls)

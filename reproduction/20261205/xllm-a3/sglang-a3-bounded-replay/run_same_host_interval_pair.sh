@@ -7,6 +7,17 @@ control=$(realpath -- "$2")
 candidate=$(realpath -- "$3")
 pool=$(realpath -- "$4")
 legacy=$(realpath -- "$5")
+profiles=("${@:6}")
+if ((${#profiles[@]} == 0)); then
+    profiles=(262144)
+fi
+for profile in "${profiles[@]}"; do
+    [[ "$profile" =~ ^(32768|65536|131072|262144)$ ]] || exit 64
+done
+profile_label=selected-tiers
+if ((${#profiles[@]} == 1)); then
+    profile_label="cold$((profiles[0] / 1024))"
+fi
 [[ "$control" == "$pair/"* && "$candidate" == "$pair/"* && "$candidate" != "$control" ]]
 cd -- "$pair"
 exec {guard}>pair.lock
@@ -42,20 +53,24 @@ PY
 run_arm() {
     local stage=$1 previous=$2
     bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$stage/smoke-reference" "$pool" "$legacy" \
-        "$stage/peer-support/recipe" "$previous" 262144 >"$stage/formal-controller.log" 2>&1 &
+        "$stage/peer-support/recipe" "$previous" "${profiles[@]}" >"$stage/formal-controller.log" 2>&1 &
     local runner=$!
     printf '%s\n' "$runner" >"$stage/formal.pid"
     wait "$runner"
-    [[ $(cat "$stage/formal.exit") == 0 && -s "$stage/fixed-answer-262144.json" ]]
+    [[ $(cat "$stage/formal.exit") == 0 ]]
+    local profile
+    for profile in "${profiles[@]}"; do
+        [[ -s "$stage/fixed-answer-$profile.json" ]]
+    done
     local report
     report=$(find "$stage/runtime/results/sglang" -type f -name accepted_phases.json -printf '%h\n' -quit)
-    python3 -B "$pair/export_sglang_receipt.py" "$report" --reference-tools "$stage/runtime" --profiles 262144 \
-        >"$stage/independent-cold256.json.next"
-    mv -f -- "$stage/independent-cold256.json.next" "$stage/independent-cold256.json"
+    python3 -B "$pair/export_sglang_receipt.py" "$report" --reference-tools "$stage/runtime" --profiles "${profiles[@]}" \
+        >"$stage/independent-$profile_label.json.next"
+    mv -f -- "$stage/independent-$profile_label.json.next" "$stage/independent-$profile_label.json"
 }
 
-printf 'running-cold256-interval-1\n' >pair.phase
+printf 'running-%s-interval-1\n' "$profile_label" >pair.phase
 run_arm "$control" ''
-printf 'running-cold256-interval-2\n' >pair.phase
+printf 'running-%s-interval-2\n' "$profile_label" >pair.phase
 run_arm "$candidate" "$control"
-printf 'both-cold256-arms-independently-verified\n' >pair.phase
+printf 'both-%s-arms-independently-verified\n' "$profile_label" >pair.phase
