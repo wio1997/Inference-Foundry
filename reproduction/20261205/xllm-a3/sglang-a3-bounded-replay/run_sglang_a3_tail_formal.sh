@@ -9,11 +9,19 @@ export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -- "$4")
 recipe=$(realpath -- "$5")
 previous=${6:-}
-profile=${7:-262144}
-case "$profile" in
-    32768|65536|131072|262144) ;;
-    *) exit 64 ;;
-esac
+profiles=("${@:7}")
+if ((${#profiles[@]} == 0)); then
+    profiles=(262144)
+fi
+declare -A profile_seen=()
+for profile in "${profiles[@]}"; do
+    case "$profile" in
+        32768|65536|131072|262144) ;;
+        *) exit 64 ;;
+    esac
+    [[ -z ${profile_seen[$profile]+seen} ]] || exit 64
+    profile_seen[$profile]=1
+done
 cd "$stage"
 exec {guard}>formal.lock
 flock -n "$guard"
@@ -128,17 +136,18 @@ until curl --fail --silent --noproxy '*' --max-time 8 http://127.0.0.1:18167/hea
     sleep 15
 done
 python3 -B "$recipe/check_ready.py" --engine sglang --container "$name" >ready.json
-printf 'cold-%sk-aisbench\n' "$((profile / 1024))" >formal.phase
+printf 'cold-%s-aisbench\n' "${profiles[*]}" >formal.phase
 timeout --kill-after=40 4500 python3 -B "$runtime/run_benchmark.py" --engine sglang \
     --runtime-root "$runtime" --model-path "$model" --server-container "$name" \
-    --benchmark-lock "$stage/aisbench.lock" --profiles "$profile" --execute >aisbench.log 2>&1
-printf '%sk-fixed-answers\n' "$((profile / 1024))" >formal.phase
-receipt="fixed-answer-$profile.json"
-timeout --kill-after=20 1500 docker exec -i -e no_proxy=127.0.0.1,localhost "$name" \
-    python3 -B - a3-bounded-replay --input-tokens "$profile" --url http://127.0.0.1:18167/v1/completions \
-    <probe_deepinfer_head32_quality.py >"$receipt.next"
-mv -- "$receipt.next" "$receipt"
-python3 -B - "$receipt" "$profile" <<'PY'
+    --benchmark-lock "$stage/aisbench.lock" --profiles "${profiles[@]}" --execute >aisbench.log 2>&1
+for profile in "${profiles[@]}"; do
+    printf '%sk-fixed-answers\n' "$((profile / 1024))" >formal.phase
+    receipt="fixed-answer-$profile.json"
+    timeout --kill-after=20 1500 docker exec -i -e no_proxy=127.0.0.1,localhost "$name" \
+        python3 -B - a3-bounded-replay --input-tokens "$profile" --url http://127.0.0.1:18167/v1/completions \
+        <probe_deepinfer_head32_quality.py >"$receipt.next"
+    mv -- "$receipt.next" "$receipt"
+    python3 -B - "$receipt" "$profile" <<'PY'
 import json
 from pathlib import Path
 import sys
@@ -148,3 +157,4 @@ assert result["input_tokens"] == int(sys.argv[2])
 assert len(result["cases"]) == 16 and len(result["short_controls"]) == 2
 assert all(row["exact_rendered_answer"] for group in ("cases", "short_controls") for row in result[group])
 PY
+done
