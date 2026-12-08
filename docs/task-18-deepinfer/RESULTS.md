@@ -74,6 +74,8 @@
 
 冷 128K 候选的正式窗口完成 32 条满长请求，零编译。独立复算 **73.1791 token/s**，相对同机原组 65.7144 token/s 高 11.36%，同机 vLLM 为 151.9800 token/s。预热仍改变 113 个编译产物，整轮退出 1。本批仅保留正式窗口观测，已启动复用同节点 Triton 编译文件的新进程，正式计时结束后复验固定答案。[正式窗口及偏差](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-packed-schedule-formal-observed.json)
 
+复用同机编译文件后，128K 预热和正式均零编译，32 条请求满长。设备调度候选为 **67.7055 token/s**，相较原组 **65.7144** 高 **3.03%**，首字均值和 P99 分别为 77.53 秒和 158.30 秒。计时后客户端缺失，质量验证已迁到另一授权节点。两次吞吐增幅存在差异，当前零编译复测结果采用 3.03% 这一观测值。[零编译复测及迁移回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-packed-schedule-seeded-formal.json)
+
 ## 5 缺陷及未完成事项
 
 表 06-5 缺陷与复测
