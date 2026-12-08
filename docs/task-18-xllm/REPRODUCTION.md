@@ -61,3 +61,5 @@ FFN 残差复用候选通过稳态预热，正式在 MC2 派发申请 738 MiB �
 256 行 MC2 的正式失败移到尾段回放 KV 准备。将该失败阶段作为同一入口的第十个参数，启动器会在固定源码中把回放 eager `hc_pre` 限制为 512 行一段，分段仍执行原算式。图内和小批继续走原调用。7 个行数、设备和图的夹具通过，真机候选进入冷 256K 预热。 [回放失败与重启](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-replay-hc-pre-recovery.json)
 
 [128K 接续入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_128_after_256.sh)先核对 256K 同一候选的正式窗口与固定答案，待其退出并释放整机后，以相同 MC2 和回放配置执行冷 128K。接续阶段用独立目录保存父回执哈希和客户端记录。
+
+MC2 冷 256K 正式取得 4 条满长后按时间上界中止。SQLite 部分回执使用单调时钟，复算按保留的启动锚点换算为墙钟。切换到原生 MegaMoE，保留两处 mHC 修复，eager 单次调用上限 512 行。冷 128K 的 512 行候选在 vendor 工作区申请 1000 MiB 时退出，256 行候选复用该几何和原 KV 预算，在同节点其他正式工作结束后接续。 [部分窗口与两档记录](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold256-mc2-retirement-mega-replacement.json) · [同机入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_bounded_mega_tier.sh)
