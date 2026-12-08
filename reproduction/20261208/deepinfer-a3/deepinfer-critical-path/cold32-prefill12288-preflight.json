@@ -1,0 +1,21 @@
+{
+  "scope": "主验收机 DeepInfer 冷 32K、C16、四提案、ANY4，对照已经合格的 8192-token 配方。",
+  "selection": {
+    "qualified_control_tps": 267.043962385,
+    "earliest_first_token_s": 7.998949080007151,
+    "native_periodic_logging_first_in_scope_sample_s": 25.121249675750732,
+    "boundary": "现有周期统计第一条在首词之后，可用于判断采样覆盖，无法拆分首词前的时间。",
+    "hypothesis": "用 12288-token 预算将孤立的 32768-token 请求从四个逻辑块减到三个，尝试减少调度和设备轮间开销。",
+    "unverified": "真实 DP 组批可能保留四轮。更长的单轮可能增加首词后停顿或显存峰值。用实际稳态正式和固定答案决定取舍。"
+  },
+  "launch": {
+    "single_flag": "--max-num-batched-tokens",
+    "control_value": 8192,
+    "candidate_value": 12288,
+    "control_launcher_sha256": "3a5dab1affbd35fcf09d2c490525905a737d3fb1ef0ff6efd531f94e73dea5b4",
+    "candidate_launcher_sha256": "f0395a194eef529fa30dd00b11d3d7c7c21f80cfb434ce17c52c12c1ed489de5",
+    "entrypoint": "queue_deepinfer_cold32_prefill12288.sh",
+    "entrypoint_sha256": "95966e5cdb73958d1c3c098cdd82cd1800075ec00a1847b9c433b093558b9e37",
+    "preflight": "已核验模型和负载、原控制组、实际复制的覆盖文件与单一启动差异。等待 xLLM 冷 64K 配对终态。"
+  }
+}
