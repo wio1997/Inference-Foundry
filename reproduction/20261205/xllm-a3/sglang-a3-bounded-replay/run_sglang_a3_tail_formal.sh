@@ -139,6 +139,9 @@ until curl --fail --silent --noproxy '*' --max-time 8 http://127.0.0.1:18167/hea
     sleep 15
 done
 python3 -B "$recipe/check_ready.py" --engine sglang --container "$name" >ready.json
+if [[ -s provider-check.json ]]; then
+    python3 -B verify_sglang_fuseep_mapped.py "$name" provider-check.json 5 >provider-mapped.json
+fi
 printf 'cold-%s-aisbench\n' "${profiles[*]}" >formal.phase
 timeout --kill-after=40 4500 python3 -B "$runtime/run_benchmark.py" --engine sglang \
     --runtime-root "$runtime" --model-path "$model" --server-container "$name" \
