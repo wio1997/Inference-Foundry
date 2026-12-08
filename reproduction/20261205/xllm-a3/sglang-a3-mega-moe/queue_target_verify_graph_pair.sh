@@ -23,6 +23,20 @@ sha256sum --check --strict --quiet upload.sha256
 order=${TASK18_MEGA_MOE_ARM_ORDER:-native-first}
 [[ "$order" == native-first || "$order" == candidate-first ]]
 printf '%s\n' "$order" >arm-order
+mhc_seed=${TASK18_MHC_POST_HOST_SEED:-}
+mhc_files=(build.ninja mhc_post.o mhc_post.so .ninja_deps .ninja_log)
+mhc_relative=runtime/compat/probe_g5/home/.cache/torch_extensions/py312_cpu/mhc_post
+if [[ -n "$mhc_seed" ]]; then
+    mhc_seed=$(realpath -- "$mhc_seed")
+    cat >mhc-host-seed.sha256 <<'EOF'
+d77943ed673e7cc470a448626b8ca0e07b393b3f49066d582d397f7cb715ea79  build.ninja
+dcc85efbc521e1716fb8ab453a947e6e1f0db7857dedcf0b758363854e33cf61  mhc_post.o
+f0110a258518ddc70916c056b50b917c28b33f423afe71767e2a5b1e4e320d97  mhc_post.so
+11fbc2ed9193bff4ff75559090b44defcaa423e3c83cefa449c84fba88810448  .ninja_deps
+53a1a47da8eb208a7ba08cf92806ae87e2443a8f8381d453a1929e4c266ad98a  .ninja_log
+EOF
+    (cd -- "$mhc_seed" && test ! -e lock && sha256sum --check --strict --quiet "$job/mhc-host-seed.sha256")
+fi
 printf 'waiting-for-prior-pair\n' >queue.phase
 predecessor=$(cat "$prior/pair.pid")
 deadline=$((SECONDS+7200))
@@ -66,6 +80,15 @@ for stage in "$control" "$candidate"; do
     python3 -B "$stage/relocate_sglang_bounded_replay.py" rebind "$stage" --model-root "$model" \
         --model-controls "$job/support/peer-support/model-controls.sha256" >"$stage/relocation.json"
     cp -a support/peer-support support/smoke-reference support/run_sglang_a3_tail_formal.sh "$stage/"
+    if [[ -n "$mhc_seed" ]]; then
+        extension="$stage/$mhc_relative"
+        mkdir -p "$extension"
+        for file in "${mhc_files[@]}"; do
+            [[ ! -e "$extension/$file" ]]
+            cp -a -- "$mhc_seed/$file" "$extension/$file"
+        done
+        (cd -- "$extension" && sha256sum --check --strict --quiet "$job/mhc-host-seed.sha256")
+    fi
 done
 python3 -B bind_target_verify_graph_pair.py stage "$control" "$candidate" "$job/graph-overlay" >launch-contrast.json
 for stage in "$control" "$candidate"; do
@@ -73,6 +96,9 @@ for stage in "$control" "$candidate"; do
         cd -- "$stage"
         { awk '{print $2}' ../support/inputs.sha256; printf '%s\n' runtime/assets-state.json launch.sh launch-review.json; } |
             sort -u | xargs sha256sum >inputs.sha256
+        if [[ -n "$mhc_seed" ]]; then
+            printf "%s\n" "${mhc_files[@]/#/$mhc_relative/}" | xargs sha256sum >>inputs.sha256
+        fi
         bash -n launch.sh
         python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$stage/runtime" \
             --model-path "$model" --profiles 32768 >aisbench-cold32-command-plan.json
@@ -106,6 +132,9 @@ PY
 bash -n run_target_verify_graph_pair.sh
 sha256sum run_target_verify_graph_pair.sh bind_target_verify_graph_pair.py prepare_target_verify_graph_mega_moe.py \
     export_sglang_receipt.py arm-order graph-overlay/* "$control/inputs.sha256" "$candidate/inputs.sha256" >pair-inputs.sha256
+if [[ -n "$mhc_seed" ]]; then
+    sha256sum mhc-host-seed.sha256 >>pair-inputs.sha256
+fi
 printf '%s\n' "$control" >control.path
 printf '%s\n' "$candidate" >candidate.path
 
