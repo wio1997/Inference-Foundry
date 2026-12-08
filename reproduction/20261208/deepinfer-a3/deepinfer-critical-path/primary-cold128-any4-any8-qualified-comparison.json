@@ -1,0 +1,118 @@
+{
+  "scope": "同一台 Ascend 910C，DeepSeek-V4.1-Flash-1017 W8A8，冷 128K，C16，四提案，1024 输出。DeepInfer 两臂均为 8192 Prefill 预算，仅切换 ANY 调度间隔 4→8。",
+  "any4": {
+    "tps": 101.37381921379534,
+    "wall_seconds": 323.23927671002457,
+    "latency_ms": {
+      "ttft_mean_ms": 54169.4,
+      "ttft_p99_ms": 99488.0,
+      "tpot_mean_ms": 87.9,
+      "tpot_p99_ms": 147.2
+    },
+    "wall_by_client_state_s": {
+      "waiting_only": 32.77009008999448,
+      "mixed": 233.287823199993,
+      "streaming_only": 57.18136342003709
+    },
+    "unchanged_post_first_span_wall_lower_bound_s": 179.80682001626337,
+    "sqlite_receipt_sha256": "a245800bae9cee4d0980537281fbea08b7d0f091266a835a2e4a1608c86f7f72"
+  },
+  "any8": {
+    "tps": 118.03646193699366,
+    "wall_seconds": 277.60913418000564,
+    "latency_ms": {
+      "ttft_mean_ms": 52357.6,
+      "ttft_p99_ms": 100278.5,
+      "tpot_mean_ms": 78.6,
+      "tpot_p99_ms": 134.2
+    },
+    "wall_by_client_state_s": {
+      "waiting_only": 31.599168149987236,
+      "mixed": 215.35440015001222,
+      "streaming_only": 30.65556588000618
+    },
+    "unchanged_post_first_span_wall_lower_bound_s": 160.7571809375113,
+    "sqlite_receipt_sha256": "8688b3b24552e95f622190c123de2293cf299531e9d555f476a64a861a794143"
+  },
+  "same_host_vllm": {
+    "tps": 131.04878132210175,
+    "wall_seconds": 250.0442939599743,
+    "latency_ms": {
+      "ttft_mean_ms": 37060.9,
+      "ttft_p99_ms": 101178.9,
+      "tpot_mean_ms": 77.5,
+      "tpot_p99_ms": 186.1
+    },
+    "wall_by_client_state_s": {
+      "waiting_only": 19.185585890023503,
+      "mixed": 208.4024098800146,
+      "streaming_only": 22.456298189936206
+    },
+    "unchanged_post_first_span_wall_lower_bound_s": 205.6610529400059,
+    "sqlite_receipt_sha256": "c794f89c967c93885472c54612535627dfc8473b7c94cbd7b27f2e07fcd5ba60"
+  },
+  "relative_tps_change_pct": 16.43683038917292,
+  "additional_candidate_tps_gain_pct_to_match_vllm": 11.023982904582397,
+  "candidate_wall_seconds_to_save_to_match_vllm": 27.56484022003133,
+  "any8_minus_any4_wall_by_client_state_seconds": {
+    "mixed": -17.933423049980775,
+    "streaming_only": -26.525797540030908,
+    "waiting_only": -1.170921940007247
+  },
+  "any8_minus_vllm_wall_by_client_state_seconds": {
+    "mixed": 6.951990269997623,
+    "streaming_only": 8.199267690069973,
+    "waiting_only": 12.413582259963732
+  },
+  "fixed_answers": {
+    "input_tokens": 131072,
+    "fixed_answer_exact": 16,
+    "short_positive_controls_exact": 2,
+    "receipt_sha256": "3624106837d2630fcb3e0d1a6be7eadd49e82af9b343721f8636385c546f5525"
+  },
+  "device_ownership": {
+    "samples": 18,
+    "own": 16,
+    "foreign": 0,
+    "receipt_sha256": "33c205382893f9abd91078e6badfc0376acc975dda01ce94605637dce01e79bb"
+  },
+  "decision": "将 ANY8 纳入主机冷 128K。输出吞吐仍低于同机 vLLM，融合版门槛维持 234.3735 TPS。",
+  "timing_scope": "客户端状态包含请求调度、设备执行、服务和流式传输，适于确定待测区间。",
+  "periodic_scheduler_audit": {
+    "arms": {
+      "any4": {
+        "receipt_file": "primary-cold128-any4-periodic-scheduler-samples.json",
+        "receipt_sha256": "5c8f50fda99faf559827b38d1d0a1900f7594c0c833c572f09f1d14ed71c59ca",
+        "ranks": [
+          0,
+          4,
+          8,
+          12
+        ],
+        "formal_rank_samples": 60,
+        "formal_rolling_median_draft_acceptance": 0.709,
+        "positive_gpu_prefix_rate_samples_by_phase": {
+          "warmup": 0,
+          "formal": 0
+        }
+      },
+      "any8": {
+        "receipt_file": "primary-cold128-any8-periodic-scheduler-samples.json",
+        "receipt_sha256": "d773e1632233ef434c2221a8d3d11701ca6dbfb2cc6c15a5802fa3d36d28ea06",
+        "ranks": [
+          0,
+          4,
+          8,
+          12
+        ],
+        "formal_rank_samples": 36,
+        "formal_rolling_median_draft_acceptance": 0.65,
+        "positive_gpu_prefix_rate_samples_by_phase": {
+          "warmup": 0,
+          "formal": 0
+        }
+      }
+    },
+    "scope": "四个 DP leader 的周期采样，速率为四舍五入后的滚动值。两个正式窗口的样本数不同，草稿接受率的抽样差异不能单独解释端到端收益。"
+  }
+}
