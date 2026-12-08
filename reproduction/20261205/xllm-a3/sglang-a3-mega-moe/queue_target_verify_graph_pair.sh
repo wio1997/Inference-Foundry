@@ -31,9 +31,13 @@ done
 [[ $(cat "$prior/pair.exit") == 0 ]]
 
 printf 'staging-cold32-pair\n' >queue.phase
+prior_control=$(realpath -- "$(cat "$prior/control.path")")
+[[ "$prior_control" == "$prior/"* ]]
+relocator="$prior_control/relocate_sglang_bounded_replay.py"
 printf '%s\n' \
     "e4473c448c2959647c77be79e494f9b65916588a37b50662489f3fa0e7375247  $prior/payload.tar.gz" \
-    "65ec0e5faf83ed6b67393b77342be204dd472a15371885b5a89e8d1e0d7f2d28  $prior/support.tar.gz" |
+    "65ec0e5faf83ed6b67393b77342be204dd472a15371885b5a89e8d1e0d7f2d28  $prior/support.tar.gz" \
+    "70edab4268aa829e8580afc27b513bbd173c32ed165394f069a91639d6fa4b38  $relocator" |
     sha256sum --check --strict --quiet
 mkdir support
 tar --no-same-owner --touch -xzf "$prior/support.tar.gz" -C support
@@ -55,6 +59,7 @@ for stage in "$control" "$candidate"; do
     tar --no-same-owner --touch -xzf "$prior/payload.tar.gz" -C "$stage"
     (cd -- "$stage" && sha256sum --check --strict --quiet transfer-files.sha256)
     test ! -e "$stage/runtime/baseline/sglang/server.log"
+    cp -- "$relocator" "$stage/relocate_sglang_bounded_replay.py"
     python3 -B "$stage/relocate_sglang_bounded_replay.py" rebind "$stage" --model-root "$model" \
         --model-controls "$job/support/peer-support/model-controls.sha256" >"$stage/relocation.json"
     cp -a support/peer-support support/smoke-reference support/run_sglang_a3_tail_formal.sh "$stage/"
