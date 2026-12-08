@@ -1,0 +1,23 @@
+{
+  "scope": "Exact SGLang A3 benchmark provider, CANN 9.2.0, one leased 910C logical device. Local attention output versus an FP32 oracle. No full-model execution or throughput claim.",
+  "image_id": "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+  "op_api_sha256": "327bf0843aecc1cdea1633ac2131fcdd5ad9fe7e7a06bd7f985fbe1bcfd1d74a",
+  "torch_extension_sha256": "601ae0f13cc8f9326d0ac8c450d72cfdbc48d6b1074b28a4c61f101d46120b32",
+  "inputs_sha256": "ffefb308ce1e8069f408aca8ab49d7104533e8bce2dff90b68856cb0e8a23ad1",
+  "geometry": {"rows": 154, "heads": 32, "head_dimension": 512, "page_size": 128, "requests": 3,
+               "query_offsets": [0, 128, 135, 154], "unaligned_replay_floors": [255, 76, 0],
+               "aligned_replay_floors": [256, 128, 0], "noncontiguous_physical_pages": true,
+               "includes_short_extend_with_history": true, "includes_protected_full_extend": true},
+  "probe_exit": 0,
+  "first_attempt_findings": ["A3 SparseFlashMlaMetadata rejects nonzero ori_topk with compressed KV.",
+                              "A3 SparseFlashMlaMetadata rejects a populated cmp_topk_length tensor."],
+  "revision": "Use native band attention and rebase only SWA following the vLLM Ascend donor. Aligned floors preserve the original KV tensor and remap its table.",
+  "results": [
+    {"compression_ratio": 0, "status": 0, "unaligned_max_abs_difference": 0.0015090405941009521,
+      "aligned_max_abs_difference": 0.0014894604682922363, "device_result_sha256": "a3de2767014d9609a42fdd8dac541e50152ed150affe075f275a45a89b1477f9"},
+    {"compression_ratio": 1, "status": 0, "unaligned_max_abs_difference": 0.0006308257579803467,
+      "aligned_max_abs_difference": 0.0005582720041275024, "device_result_sha256": "5acadba55ea67f9bdd3d97d840f56294ae7086f5d631e5551f75b9bd8057004f"},
+    {"compression_ratio": 2, "status": 0, "unaligned_max_abs_difference": 0.0006308257579803467,
+      "aligned_max_abs_difference": 0.0005582720041275024, "device_result_sha256": "fd4d87c87c5831ad972c72e0b4ee116eb815c8311f239b4135516ca3b9a89d38"}
+  ]
+}
