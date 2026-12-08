@@ -1,0 +1,105 @@
+{
+  "scope": "同机 xLLM 冷 32K×16 首波的 Profiler 诊断，和上一轮 32 条 AISBench 使用同一诊断引擎。仅测首波，不纳入正式吞吐。",
+  "release_wall_epoch_ns": 1796766978040316800,
+  "profiler_stop": {
+    "http_start_status": 200,
+    "collector_samples": 16,
+    "stop_status": "180 秒 HTTP 等候超时",
+    "retained_device_ids": [
+      4,
+      8,
+      12
+    ],
+    "device_0_closed": false,
+    "scope": "只有已写完结束标记并成功导出的设备纳入。故障的服务由自有清理逻辑停止。"
+  },
+  "host_first_output_observations": {
+    "first_text_counts_over_16_samples": [
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      4,
+      5,
+      5,
+      5
+    ],
+    "scope": "客户端样本没有以服务器请求 ID 逐条绑定设备。选定 4 至 12 秒只有 1 条流收到首词。"
+  },
+  "device_window_4_to_12_seconds": {
+    "4": {
+      "device_task_union_ms": 7976.279627,
+      "mega_moe_by_output_rows": [
+        {
+          "output_rows": 4096,
+          "calls_intersecting_window": 26,
+          "full_call_median_ms": 28.9139425,
+          "full_call_max_ms": 3111.048681,
+          "clipped_union_ms": 6552.210987
+        },
+        {
+          "output_rows": 32,
+          "calls_intersecting_window": 20,
+          "full_call_median_ms": 3.0652985,
+          "full_call_max_ms": 779.898917,
+          "clipped_union_ms": 838.118895
+        }
+      ],
+      "explicit_communication_union_ms": 95.03918,
+      "host_sync_copy_api_union_ms": 7686.79284
+    },
+    "8": {
+      "device_task_union_ms": 7991.184994,
+      "mega_moe_by_output_rows": [
+        {
+          "output_rows": 4096,
+          "calls_intersecting_window": 26,
+          "full_call_median_ms": 44.818625,
+          "full_call_max_ms": 3146.550412,
+          "clipped_union_ms": 7094.647
+        },
+        {
+          "output_rows": 32,
+          "calls_intersecting_window": 20,
+          "full_call_median_ms": 3.4982805,
+          "full_call_max_ms": 794.737581,
+          "clipped_union_ms": 863.724064
+        }
+      ],
+      "explicit_communication_union_ms": 14.797679,
+      "host_sync_copy_api_union_ms": 7831.35169
+    },
+    "12": {
+      "device_task_union_ms": 5815.56676,
+      "mega_moe_by_output_rows": [
+        {
+          "output_rows": 4096,
+          "calls_intersecting_window": 26,
+          "full_call_median_ms": 11.97438,
+          "full_call_max_ms": 2636.574881,
+          "clipped_union_ms": 2946.429127
+        },
+        {
+          "output_rows": 32,
+          "calls_intersecting_window": 20,
+          "full_call_median_ms": 0.432742,
+          "full_call_max_ms": 0.48359,
+          "clipped_union_ms": 8.553628
+        }
+      ],
+      "explicit_communication_union_ms": 1919.54799,
+      "host_sync_copy_api_union_ms": 4655.87008
+    }
+  },
+  "device_summary_sha256": "6d5940a7a5a4d569087cab5d769f16667e818e374e111743ad9b0a1f41e26bdf",
+  "finding": "慢窗口集中在 MegaMoe 的 4096 输出行调用；设备 4、8 上分别覆盖 6552.21 和 7094.65 ms。各自最长完整调用超过 3 秒，已观测的 HCCL 事件覆盖小得多。MegaMoe 仍可包含内部等待。",
+  "next_verification": "保留 8192-token Prefill 分块与 32768 全局预算，限制每 DP 每轮最多 8192 token。核对 4096 行调用是否消失，以及真实冷 32K 混跑和整轮吞吐是否改善。"
+}
