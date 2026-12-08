@@ -61,4 +61,4 @@ bash "$PACKED_DIR/run_deepinfer_pr285_single.sh" "$MODEL" "$POOL" formal
 
 当前在原 BF16 组装配方上单独试验 YoCo compact，尾段保留 140 token。该候选保留四提案、冷 128K 和原模型，暂按诊断口径测量，计时后执行长上下文固定答案。 [尾段诊断入口](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/run_packed_yoco_140.sh)
 
-YoCo 140 的冷 128K 正式窗口为 23.7309 token/s，32 条均满长，正式无编译，预热有 160 个编译产物变化。TTFT 平均/P99 为 240.1684/471.1166 秒，TPOT 为 434.9/1028.8 ms/token。相对同节点原配方的正式窗口 73.7018 token/s，当前变化为 −67.80%。固定答案仍待收，吞吐候选保留原 BF16 组装方案。 [诊断回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-packed-yoco140-formal-window.json)
+YoCo 140 的冷 128K 正式窗口为 23.7309 token/s，32 条均满长，正式无编译，预热有 160 个编译产物变化。TTFT 平均/P99 为 240.1684/471.1166 秒，TPOT 为 434.9/1028.8 ms/token。相对同节点原配方的正式窗口 73.7018 token/s，当前变化为 −67.80%。固定答案 16/16，短正控 2/2。吞吐候选保留原 BF16 组装方案。 [诊断回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-packed-yoco140-formal-window.json)
