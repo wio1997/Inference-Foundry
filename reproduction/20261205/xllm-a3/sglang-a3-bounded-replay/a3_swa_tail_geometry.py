@@ -39,6 +39,8 @@ class TailGeometry:
             raise ValueError("Expected a positive window and a paged request table")
         if len(sequence_lengths) != len(self.query_lengths) or table.shape[0] != len(sequence_lengths):
             raise ValueError("Expected one original page table per tail request")
+        if any((sequence + page_size - 1) // page_size > table.shape[1] for sequence in sequence_lengths):
+            raise ValueError("The original page table does not cover the sequence")
         starts = [max(floor, sequence - rows - window + 1, 0)
                   for floor, sequence, rows in zip(self.replay_floors, sequence_lengths, self.query_lengths)]
         lengths = [sequence - start for sequence, start in zip(sequence_lengths, starts)]
@@ -62,7 +64,7 @@ class TailGeometry:
             result_table[request, :pages] = torch.arange(new_page, new_page + pages, device=table.device)
             new_page += pages
         return RebasedSwa(
-            result_table, table.new_tensor(lengths),
+            result_table, table.new_tensor(lengths), max(lengths),
             None if aligned else torch.cat(page_indices), None if aligned else torch.cat(offsets),
         )
 
@@ -71,6 +73,7 @@ class TailGeometry:
 class RebasedSwa:
     block_table: torch.Tensor
     sequence_lengths: torch.Tensor
+    max_sequence_length: int
     page_indices: torch.Tensor | None
     page_offsets: torch.Tensor | None
 

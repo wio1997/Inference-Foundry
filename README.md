@@ -6,6 +6,8 @@
 
 有界回放适配已在固定 A3 算子上验证 SWA 页表重排。C0/C1/C2 的对齐和非对齐页六组均通过独立 FP32 对照，对齐时可以复用原 KV 页。后续整模需要连接 Prefill 尾段的压缩 KV 全量写入、QLI 索引状态和 DSpark 隐状态输出。[A3 算子回执](reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/a3-swa-rebase-device.json)
 
+候选启动入口现已接入源层全量写入、尾段 QLI 和注意力元数据、还原全量状态。固定镜像的状态夹具通过，整模已启动，等待真实 Prefill、DSpark 和 32K 固定答案结果。[整模预检](reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/a3-tail-model-preflight.json) · [启动入口](reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/run_sglang_a3_tail_smoke.sh)
+
 | 分支 | 内容 |
 | --- | --- |
 | [xLLM 单框架](https://github.com/wio1997/Inference-Foundry/tree/xllm-dsv4.1flash1017-910c-261208) | A3 和 #3011 构建、有效参数、冷态回执及调优过程 |
