@@ -3,14 +3,6 @@ set -euo pipefail
 umask 077
 
 job=$(realpath -- "$1")
-root=$(realpath -- "$2")
-replays=$(realpath -- "$3")
-preceding=$(realpath -- "$4")
-model=$(realpath -- "$5")
-pool=$(realpath -- "$6")
-legacy=$(realpath -- "$7")
-executor=$(realpath -- "$8")
-receipt_tools=$(realpath -- "$9")
 cd -- "$job"
 exec {guard}>pair.lock
 flock -n "$guard"
@@ -21,6 +13,16 @@ finish() {
 }
 trap finish EXIT
 trap 'exit 143' TERM
+
+printf 'validating-queue-inputs\n' >pair.phase
+root=$(realpath -- "$2")
+replays=$(realpath -- "$3")
+preceding=$(realpath -- "$4")
+model=$(realpath -- "$5")
+pool=$(realpath -- "$6")
+legacy=$(realpath -- "$7")
+executor=$(realpath -- "$8")
+receipt_tools=$(realpath -- "$9")
 
 printf 'waiting-deepinfer-pacing-after-current-xllm-tiers\n' >pair.phase
 predecessor=$(cat "$preceding/pacing.pid")
