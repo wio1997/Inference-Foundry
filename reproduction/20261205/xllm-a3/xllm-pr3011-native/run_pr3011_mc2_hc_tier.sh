@@ -11,6 +11,7 @@ pool=$(realpath -- "$6")
 legacy=$(realpath -- "$7")
 engram=$(realpath -- "$8")
 mc2_oom_stage=${9:-}
+replay_oom_stage=${10:-}
 [[ "$stage" == "$root/pr3011-cold-tier."* && "$failed" == "$root/pr3011-cold-tier."* ]]
 [[ "$seed" == "$root/pr3011-cold-tier."* && "$engram" == "$root/"* ]]
 [[ $(cat "$failed/tier.exit") == 1 && -s "$seed/triton-seed/seed-manifest.json" ]]
@@ -46,9 +47,20 @@ if [[ -n "$mc2_oom_stage" ]]; then
         "$root/reference-images/xllm-a3-pr3011/package/xllm/python/models/deepseek_v4.py" "$dispatch_model" --tile-rows 256
 fi
 runner="$root/run-pr3011-hc-${stage##*.}.sh"
+pre_args=()
+if [[ -n "$replay_oom_stage" ]]; then
+    replay_oom_stage=$(realpath -- "$replay_oom_stage")
+    [[ "$replay_oom_stage" == "$root/pr3011-cold-tier."* && $(cat "$replay_oom_stage/tier.exit") == 1 ]]
+    replay_oom_run=$(realpath -- "$(cat "$replay_oom_stage/run.path")")
+    [[ "$replay_oom_run" == "$root/xllm-a3-pr3011-run."* ]]
+    grep -Fq 'NPU out of memory. Tried to allocate 1.88 GiB' "$replay_oom_run/rank-4.log"
+    grep -Fq 'prepare_decoder_replay_kv' "$replay_oom_run/rank-4.log"
+    [[ $(cat "$replay_oom_run/mc2-prefill-model.sha256") == d531c567748a24c7402bf6555f9e80f08e206ebc10171a368c5ac459b364cf79 ]]
+    pre_args+=(--replay-pre-tiles)
+fi
 python3 -B prepare_pr3011_hc_post_reuse.py \
     "$root/reference-images/xllm-a3-pr3011/package/xllm/python/models/deepseek_v41.py" \
-    "$failed/run_xllm_cann93_bench.sh" "$stage/deepseek_v41.py" "$runner"
+    "$failed/run_xllm_cann93_bench.sh" "$stage/deepseek_v41.py" "$runner" "${pre_args[@]}"
 bash -n "$runner"
 sha256sum "$stage/deepseek_v41.py" "$runner" "$dispatch_model" >candidate.sha256
 

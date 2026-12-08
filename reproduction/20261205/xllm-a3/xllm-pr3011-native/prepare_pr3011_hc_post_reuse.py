@@ -35,6 +35,21 @@ FFN_REUSE = """        # This residual is the attention epilogue's fresh output.
             hidden = self.hc.hc_post(x, residual, ffn_post, ffn_comb)
 """
 
+REPLAY_PRE = """    def hc_pre_replay(self, x: torch.Tensor, pre_mix: torch.Tensor) -> torch.Tensor:
+        tile_rows = 512
+        if x.size(0) <= tile_rows or x.device.type not in ("npu", "privateuseone") or in_acl_graph():
+            return self.hc_pre(x, pre_mix)
+        output = x.new_empty((x.size(0), x.size(-1)))
+        for start in range(0, x.size(0), tile_rows):
+            end = min(start + tile_rows, x.size(0))
+            output[start:end].copy_(self.hc_pre(x[start:end], pre_mix[start:end]))
+        return output
+
+"""
+REPLAY_CALL = """        x = self.input_layernorm(self.hc.hc_pre(hidden, pre_mix))
+        self.self_attn.prepare_decoder_replay_kv(x, positions, cos_sin_cache)
+"""
+
 MOUNT = """hc_model="$package/xllm/python/models/deepseek_v41.py"
 [[ $(sha256sum "$hc_model" | cut -d ' ' -f 1) == """ + MODEL_SHA + """ ]]
 hc_overlay=$(realpath -- "${TASK18_XLLM_PR3011_HC_POST_OVERLAY:?}")
@@ -61,11 +76,14 @@ def replace_once(code: str, text: str, updated: str) -> str:
     return code.replace(text, updated, 1)
 
 
-def prepare_model(source: Path) -> str:
+def prepare_model(source: Path, replay_pre_tiles: bool = False) -> str:
     code = pinned_text(source, MODEL_SHA)
     marker = "    @staticmethod\n    def make_identity_pre_mix"
     code = replace_once(code, marker, POST_METHOD + marker)
     code = replace_once(code, FFN_CALL, FFN_REUSE)
+    if replay_pre_tiles:
+        code = replace_once(code, marker, REPLAY_PRE + marker)
+        code = replace_once(code, REPLAY_CALL, REPLAY_CALL.replace("self.hc.hc_pre(", "self.hc.hc_pre_replay("))
     compile(code, source.name, "exec")
     return code
 
@@ -84,8 +102,9 @@ def main() -> None:
     parser.add_argument("source_runner", type=Path)
     parser.add_argument("candidate_model", type=Path)
     parser.add_argument("candidate_runner", type=Path)
+    parser.add_argument("--replay-pre-tiles", action="store_true")
     args = parser.parse_args()
-    model, runner = prepare_model(args.source_model), prepare_runner(args.source_runner)
+    model, runner = prepare_model(args.source_model, args.replay_pre_tiles), prepare_runner(args.source_runner)
     with args.candidate_model.open("x") as stream:
         stream.write(model)
     with args.candidate_runner.open("x") as stream:
