@@ -100,13 +100,16 @@ def main():
     parser.add_argument("stock", type=Path)
     parser.add_argument("fused", type=Path)
     parser.add_argument("--reference-tools", type=Path, required=True)
+    parser.add_argument("--profiles", type=int, nargs="+", choices=(32768, 65536, 131072, 262144), default=(32768, 65536))
+    parser.add_argument("--control-label", default="stock")
+    parser.add_argument("--candidate-label", default="fused")
     args = parser.parse_args()
     sys.path.insert(0, str(args.reference_tools.resolve(strict=True)))
     from analyze_stream_timeline import load_times
 
     records = []
-    for label, run in (("stock", args.stock), ("fused", args.fused)):
-        for input_tokens in (32768, 65536):
+    for label, run in ((args.control_label, args.stock), (args.candidate_label, args.fused)):
+        for input_tokens in args.profiles:
             requests, duration, digest = read_phase(run.resolve(strict=True), input_tokens, load_times)
             summary = summarize(requests)
             records.append({"variant": label, "input_tokens": input_tokens, "duration_s": duration,
