@@ -1,0 +1,68 @@
+{
+  "scope": "替代 910C 的冷 32K 和 64K 正式测量窗口，以及旧主机 64K 的 Decode 日志诊断",
+  "qualification": "预热和计分窗口已独立复算。固定答案、完整四档和同机 1.5 倍结论待验证。",
+  "model": "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8",
+  "image": "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+  "dspark_proposals": 4,
+  "independent_receipt_sha256": "94a4d23f8264642f08c8dbe45a1d808a8497fa28cad5174a1f2ee3b5f7e4f2ce",
+  "tiers": [
+    {
+      "input_tokens": 32768,
+      "warmup_requests": 16,
+      "formal_requests": 32,
+      "output_tokens_per_request": 1024,
+      "observed_peak_concurrency": 16,
+      "duration_s": 72.97998278000159,
+      "output_tps": 448.99983189608645,
+      "ttft_mean_ms": 5309.4,
+      "ttft_p99_ms": 9868.7,
+      "tpot_mean_ms": 26.5,
+      "tpot_p99_ms": 40.9,
+      "formal_sqlite_sha256": "67db77ca12f010d1b9800aebb44d21e7b97501e8f190ce86b71dc3f9d7c8b7f6",
+      "formal_request_details_sha256": "eb81e91ce8131804c105daf4361da6c0f8424e239b11143ea3a6b7cfb47c3d86"
+    },
+    {
+      "input_tokens": 65536,
+      "warmup_requests": 16,
+      "formal_requests": 32,
+      "output_tokens_per_request": 1024,
+      "observed_peak_concurrency": 16,
+      "duration_s": 115.57044129999122,
+      "output_tps": 283.53270638590607,
+      "ttft_mean_ms": 10358.3,
+      "ttft_p99_ms": 19810.8,
+      "tpot_mean_ms": 35.5,
+      "tpot_p99_ms": 63.5,
+      "formal_sqlite_sha256": "3a1ec9a9b70cf924f1c3227a4b5f5765feabd6450680f261aa4519677b8a3ea0",
+      "formal_request_details_sha256": "054e4ab8eb9382c039a23289389fd2e1d96b8cc976370a9c1ce8337fb681d4d0"
+    }
+  ],
+  "excluded_attempts": [
+    {"input_tokens": 32768, "phase": "warmup", "new_compile_files": 156},
+    {"input_tokens": 65536, "phase": "formal", "new_compile_files": 12}
+  ],
+  "same_recorded_configuration_for_64k_comparison": {
+    "server_args_sha256": "e38bd56f633d373453a759102eda5ae85740beb93b54395a4016eb40d1a3246a",
+    "driver_version": "25.5.0",
+    "driver_inner_version": "V100R001C23SPC005B219",
+    "kernel": "5.10.0-216.0.0.115.oe2203sp4.aarch64",
+    "previous_receipt": "a3-tail-cold32-cold64-formal-qualified.json"
+  },
+  "cross_host_64k_diagnostic": {
+    "old_host": {
+      "two_wave_median_ttft_s": [12.2718, 5.2356],
+      "two_wave_median_after_first_token_s": [28.5227, 27.4732],
+      "decode_log_rows_at_four_running_requests": 40,
+      "median_accept_length_at_four": 3.8,
+      "median_logged_tokens_per_second_at_four": 256.085
+    },
+    "replacement_host": {
+      "two_wave_median_ttft_s": [12.126, 5.01],
+      "two_wave_median_after_first_token_s": [36.417, 37.607],
+      "decode_log_rows_at_four_running_requests": 36,
+      "median_accept_length_at_four": 3.555,
+      "median_logged_tokens_per_second_at_four": 167.945
+    },
+    "interpretation": "时差主要出现在首词之后。生成日志中接受长度和吞吐均有变化，采样仅定位进一步排查的区间。跨主机对照的根因尚未确认。"
+  }
+}
