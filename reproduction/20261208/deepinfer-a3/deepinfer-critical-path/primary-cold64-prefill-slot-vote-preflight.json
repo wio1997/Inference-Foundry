@@ -1,0 +1,26 @@
+{
+  "scope": "主验收机 910C 冷 64K 两臂仅改变常规 Prefill 投票是否要求当前 DP 有空运行槽。四提案、C16、1024 输出、8192 Prefill token 上限、全组常规阈值和 ANY8 保持。",
+  "preceding_pair": {
+    "legacy_formal_tps": 190.27887679361373,
+    "three_ready_formal_tps": 166.9583053290932,
+    "legacy_periodic_sha256": "d661d97a00a5267722353ffbd3375aaaacf1b47715f6441bb763b45bc47859d5",
+    "three_ready_periodic_sha256": "092809938f99e356c4a9538ee28f2d0415942be1804e102b7ab8833f9d03091d",
+    "common_engine_steps": [699, 799, 899, 999, 1099, 1199, 1299],
+    "width_699_to_1099_seconds": [94, 114],
+    "width_1099_to_1299_seconds": [12, 12],
+    "decode_rows_at_step_699_per_rank": [20, 20, 20, 20],
+    "decode_rows_at_step_1399_in_three_ready": [0, 0, 5, 0],
+    "scope": "每 100 个引擎步的四个 DP leader 原日志，按服务端整秒对齐。两臂中段相同步数出现 20 秒差距，票型触发次数和具体等待归属仍待采集。"
+  },
+  "mechanism": "原常规票读取队列头和 KV 水位。即使当前运行槽已满，也可能贡献同意票，随后该组在实际 Prefill 调度时返回空。启用候选后常规票检查已有 max_num_prompts 槽位限制。无需新增 collective，保留 ANY8 和分派结果的二次非空确认。",
+  "checks": [
+    "四个 Gloo rank 核对同一满槽场景的原投票、零步常规票、正步常规票和 ANY8。",
+    "同一引擎扩展下绑定选项、输入、编译活动和固定答案，再比较混跑、首词和正式吞吐。"
+  ],
+  "native_build_manifest_sha256": "b6ad269d9b5c552b2eb7f3865735f0e4d86a26c1a6f0f2957778bede21fb7189",
+  "native_build_scope": "在 ARM64 构建节点使用已有 Ascend 9.2.1 镜像完成编译和四 rank CPU Gloo 的六项测试。整模两臂在主验收机等待 xLLM 配对完成。",
+  "native_extension_sha256": "c399830e166b837429d56d0f76cb6b4831bb8ec37205f0d19d8a98113e22b7b3",
+  "native_probe_sha256": "7099a2c6e7285e79b5eee128239bbe221ad57b08f44b6d7714c952ff7fa58fec",
+  "bundle_manifest_sha256": "d04bc924501e79d3ef833396a97d1ba1fac1abc0e9fbc718f2b836c6d68742db",
+  "pair_controller_sha256": "a63b4f8aa6e401755ea5030285bde82f0e4f160fd1a8743d69e0d88505c26e07"
+}
