@@ -1,0 +1,141 @@
+{
+  "input_tokens": 65536,
+  "output_tokens_per_request": 1024,
+  "formal_requests_per_engine": 32,
+  "concurrency": 16,
+  "scope": "Main Ascend 910C host. Client request-state windows include scheduler, model execution and SSE delivery.",
+  "results": {
+    "xllm": {
+      "output_tps": 171.07469438975522,
+      "latency_ms": {
+        "ttft_mean_ms": 22226.4,
+        "ttft_p99_ms": 69006.8,
+        "tpot_mean_ms": 68.8,
+        "tpot_p99_ms": 150.8
+      },
+      "client_wall_s": 191.54206364002312,
+      "client_states_s": {
+        "waiting_only": 5.245703880034853,
+        "streaming_only": 27.056600970041472,
+        "waiting_and_streaming": 159.2397587899468,
+        "idle": 0.0
+      }
+    },
+    "vllm": {
+      "output_tps": 222.2638891950152,
+      "latency_ms": {
+        "ttft_mean_ms": 16864.1,
+        "ttft_p99_ms": 35573.4,
+        "tpot_mean_ms": 47.4,
+        "tpot_p99_ms": 105.1
+      },
+      "client_wall_s": 147.42835697997361,
+      "client_states_s": {
+        "waiting_only": 9.340183449967299,
+        "streaming_only": 32.583518080064096,
+        "waiting_and_streaming": 105.50465544994222,
+        "idle": 0.0
+      }
+    },
+    "deepinfer": {
+      "output_tps": 138.17801131656384,
+      "latency_ms": {
+        "ttft_mean_ms": 26777.8,
+        "ttft_p99_ms": 52188.1,
+        "tpot_mean_ms": 83.6,
+        "tpot_p99_ms": 168.8
+      },
+      "client_wall_s": 237.14337533002254,
+      "client_states_s": {
+        "waiting_only": 16.768052920000628,
+        "streaming_only": 38.31805838999571,
+        "waiting_and_streaming": 182.0572640200262,
+        "idle": 0.0
+      }
+    },
+    "fused_sglang": {
+      "output_tps": 283.53270638590607,
+      "latency_ms": {
+        "ttft_mean_ms": 10358.3,
+        "ttft_p99_ms": 19810.8,
+        "tpot_mean_ms": 35.5,
+        "tpot_p99_ms": 63.5
+      },
+      "client_wall_s": 115.57044129999122,
+      "client_states_s": {
+        "waiting_only": 4.630543840001337,
+        "streaming_only": 44.154534360044636,
+        "waiting_and_streaming": 66.78536309994524,
+        "idle": 0.0
+      }
+    }
+  },
+  "source_receipts": {
+    "xllm": {
+      "sha256": "c634cd3cecce721879060bf5ceb5806f418ef37b57453b64fdb011c90de4343c",
+      "repository_path": "reproduction/20261205/xllm-a3/xllm-pr3011-native/main-host-xllm-cold64-sqlite.json"
+    },
+    "vllm": {
+      "sha256": "c794f89c967c93885472c54612535627dfc8473b7c94cbd7b27f2e07fcd5ba60",
+      "repository_path": "reproduction/20261205/xllm-a3/vllm-same-host-reference/spare-host-vllm-four-tier-sqlite.json",
+      "foundry_commit": "5575d2309d17e3eb82905237d4d406fe9ae927e5"
+    },
+    "deepinfer": {
+      "sha256": "89f5ee37dcb08b31b8ec0dadf957532651763f831390646dc7442444d3020d14",
+      "repository_path": "reproduction/20261208/deepinfer-a3/deepinfer-critical-path/main-host-deepinfer-four-tier-sqlite.json",
+      "foundry_commit": "aa6e61fee0ec6d8cdd2eaa29d6c3dc9133eab147"
+    },
+    "fused_sglang": {
+      "sha256": "cd4acfd920c938f6eee384f40f40191662dccc89ae7c7401304e9e6334f65b5e",
+      "repository_path": "reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/spare-host-four-tier-sqlite.json",
+      "foundry_commit": "382e2f21261f6084db042d25ddd00ae295b3067d"
+    }
+  },
+  "xllm_quality": {
+    "input_tokens": 65536,
+    "fixed_answer_exact": 16,
+    "short_positive_controls_exact": 2,
+    "receipt_sha256": "0eed35a8a8f7f1198a082d569aaf20d8a6965aa03631b1b3962c6d1981db2ab7"
+  },
+  "xllm_owned_device_samples": 13,
+  "xllm_off_task_device_samples": 0,
+  "xllm_api_completion_speculation": {
+    "accepted": 24409,
+    "proposed": 33576,
+    "verified_rounds": 8394,
+    "accepted_proposal_fraction": 0.7269776030497975,
+    "max_sorted_completion_clock_gap_s": 0.0012844743905588984
+  },
+  "xllm_minus_vllm_client_states_s": {
+    "waiting_only": -4.094479569932446,
+    "streaming_only": -5.526917110022623,
+    "waiting_and_streaming": 53.73510334000457,
+    "idle": 0.0
+  },
+  "historical_other_host_xllm_reference": {
+    "scope": "Historical evidence with its own vLLM control. Excluded from the present host comparison.",
+    "source_sha256": "c46edc2b64e2be71c30629ece82b9600aed0f474e293760b9de7cbc4351c9476",
+    "engine_sha256": "19105e29463a5cf698fc2b0e781b1fc27fa92e4cd9bc7ff36cbcd759f7e48cda",
+    "overlay_sha256": "621532fa99dbc5cf139023361f55cc11d27b42319a2cd34b10dfb106872d282b",
+    "xllm": {
+      "output_tokens_per_s": 262.62854412113813,
+      "ttft_mean_ms": 17238.1,
+      "ttft_p99_ms": 47313.7,
+      "tpot_mean_ms": 40.6,
+      "tpot_p99_ms": 76.2
+    },
+    "client_windows": {
+      "waiting_only_s": 5.270807230845094,
+      "streaming_only_s": 30.462094857357442,
+      "waiting_and_streaming_s": 89.03647554991767,
+      "initial_16_median_ttft_s": 30.15741034853272,
+      "refilled_16_median_ttft_s": 4.940817611059174
+    }
+  },
+  "effective_xllm_runtime": {
+    "engine_sha256": "19105e29463a5cf698fc2b0e781b1fc27fa92e4cd9bc7ff36cbcd759f7e48cda",
+    "overlay_sha256": "621532fa99dbc5cf139023361f55cc11d27b42319a2cd34b10dfb106872d282b",
+    "engram_overlay_sha256": "8b6a7d18e52cacff9e79c01a86e99e0ff992b04e5deb8fd2458171f00807d603"
+  },
+  "client_stream_gaps_sha256": "39e99098be19228d39fa713ed6e8a7af78d70b6b5401c3966c2368f0f1bc7b76"
+}
