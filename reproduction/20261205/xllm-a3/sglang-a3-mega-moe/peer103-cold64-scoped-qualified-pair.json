@@ -1,0 +1,52 @@
+{
+  "scope": "Same-host Ascend 910C cold 64K comparison of bounded SGLang native Target Verify and scoped graph MegaMoE, native first.",
+  "workload": {
+    "model": "Eco-Tech/DeepSeek-V4.1-Flash-1017-w8a8",
+    "input_tokens": 65536,
+    "output_tokens": 1024,
+    "concurrency": 16,
+    "draft_proposals": 4,
+    "warmup_requests_per_arm": 16,
+    "formal_requests_per_arm": 32
+  },
+  "native": {
+    "formal_sqlite_sha256": "919c037426fc70103d3bf3040bae6a5b599050f6cd7342ceb25551e552321333",
+    "output_tps": 312.7785820265957,
+    "ttft_mean_ms": 10448.6,
+    "ttft_p99_ms": 22074.1,
+    "tpot_mean_ms": 35.7,
+    "tpot_p99_ms": 66.3,
+    "ownership_samples": 10,
+    "excluded_compile_attempts": {"warmup_new_files": [144, 12], "formal_new_files": [12]}
+  },
+  "scoped": {
+    "formal_sqlite_sha256": "917fd50bbba7baef3397ad2f0b46452fa2791d28ed228aa0c55f6acea207e397",
+    "output_tps": 340.03072983515204,
+    "ttft_mean_ms": 10249.6,
+    "ttft_p99_ms": 20077.1,
+    "tpot_mean_ms": 33.6,
+    "tpot_p99_ms": 60.8,
+    "ownership_samples": 9,
+    "ownership_sha256": "e720837c7c9a1f23b6c56ef01955d3ed4223d4d3ccd58ec28765e6fa378626fa",
+    "excluded_compile_attempts": {"warmup_new_files": [156], "formal_new_files": [12]}
+  },
+  "accepted_score_checks": {
+    "both_arms_match_frozen_inputs": true,
+    "both_arms_steady": true,
+    "both_arms_task_pids_per_sample": 17,
+    "both_arms_foreign_pids_per_sample": 0,
+    "fixed_answer_exact_per_arm": 16,
+    "short_positive_controls_exact_per_arm": 2,
+    "same_fixed_answer_sha256": "bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057",
+    "verified_launch_contrast_sha256": "bd3fc5cf791d430b8c24ff88192d13a5edf20248113bdc57798bdf456f74246a",
+    "pair_exit_code": 0
+  },
+  "observations": {
+    "throughput_increase_pct": 8.712920057371164,
+    "mixed_wall_s_native_then_scoped": [70.07314, 62.84835],
+    "streaming_only_wall_s_native_then_scoped": [29.96628, 28.70404],
+    "stream_gap_audit_sha256": "15d3d166d75d9864b45566e57dc53330576db5392c601931bfad7ee8121d53c5",
+    "dp_batch_audit_sha256": "763c68d5bf2f0345c054d9a02514675c1593b6bb98e5d4f040e23efb7bc70b82"
+  },
+  "evidence_limits": "One accepted cold 64K pair. No same-length reverse run or device kernel latency measurement. The whole-second native DP log omits one prefill chunk at the formal-window boundary."
+}
