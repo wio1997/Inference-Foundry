@@ -8,6 +8,7 @@ reference=$(realpath -- "$3")
 model=$(realpath -- "$4")
 pool=$(realpath -- "$5")
 legacy=$(realpath -- "$6")
+recovery=${7:-}
 cd -- "$stage"
 exec {guard}>pair.lock
 flock -n "$guard"
@@ -33,6 +34,34 @@ printf '%s\n' \
     tee pair-inputs.sha256 | sha256sum --check --strict
 (cd -- "$model" && sha256sum --check --strict --quiet "$root/model-controls.sha256")
 
+compile_seed=
+if [[ -n "$recovery" ]]; then
+    recovery=$(realpath -- "$recovery")
+    [[ $(cat "$recovery/pair.exit") == 1 && $(cat "$recovery/pair.phase") == running-cold32-prefill-12288 ]]
+    compile_seed=$(realpath -- "$(cat "$recovery/arm-12288/active-run.path")")
+    [[ "$compile_seed" == "$root"/deepinfer-pr285/single-run.* ]]
+    [[ -z $(docker ps -aq --filter "name=task18-deepinfer285-${compile_seed##*.}") ]]
+    printf '%s\n' 'ac8bd2a76019df05c63189daffbc7e8ff16011b69cd41764cdc19f1736543843  seed_deepinfer_triton_cache.py' |
+        sha256sum --check --strict
+    python3 -B - "$compile_seed/aisbench" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+warmup, formal = (json.loads((path / f"{phase}_32768_validated.json").read_bytes())
+                  for phase in ("warmup", "formal"))
+for item, count in ((warmup, 16), (formal, 32)):
+    request = item["request"]
+    assert (request["input_tokens"], request["output_tokens"], request["successful"]) == (32768, 1024, count)
+    assert request["exact_actual_inputs_match_shared_dataset"]
+assert not warmup["steady_activity_passed"] and warmup["changed_compile_artifacts"]
+assert formal["steady_activity_passed"]
+rows = [json.loads(line) for line in (path / "ownership.jsonl").read_text().splitlines()]
+assert rows and all((row["task_pids"], row["foreign_processes"]) == (16, 0) for row in rows)
+PY
+fi
+
 overlay_files=(attention_backend.py attention_prefill_packed.py model-overlay.json moe_candidate.py
                packed-overlay.sha256 probe_deepinfer_head32_quality.py run_xllm_aisbench.py seed_physical_ca.py)
 (
@@ -50,8 +79,11 @@ for budget in 12288 8192; do
     cp -a --reflink=auto -- "$reference/packed-source" "$arm/"
     (cd -- "$arm" && sha256sum --check --strict --quiet "$stage/overlay-files.sha256")
     (cd -- "$arm/packed-source" && sha256sum --check --strict --quiet "$stage/packed-source.sha256")
+    if [[ -n "$compile_seed" ]]; then
+        cp -p -- seed_deepinfer_triton_cache.py "$arm/"
+    fi
 done
-python3 -B - "$original" <<'PY' >launcher-contrast.json
+python3 -B - "$original" "$compile_seed" <<'PY' >launcher-contrast.json
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -62,6 +94,14 @@ setting = b"    source /deepinfer-source/deploy/ascend_910c/performance.env\n"
 budget = b"--max-num-batched-tokens 8192"
 assert source.count(setting) == source.count(budget) == 1
 assert b"export DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL" not in source
+if sys.argv[2]:
+    helper = b'"$root/seed_deepinfer_triton_cache.py"'
+    original_seed, = (line for line in source.splitlines(keepends=True)
+                      if line.startswith(b'ionice ') and b'"$launcher_dir/seed_physical_ca.py"' in line)
+    assert source.count(helper) == 1
+    source = source.replace(helper, b'"$launcher_dir/seed_deepinfer_triton_cache.py"')
+    source = source.replace(original_seed, b'if [[ -z "${TASK18_DEEPINFER_SEED_RUN:-}" ]]; then\n    '
+                            + original_seed + b"fi\n")
 control = source.replace(setting, setting + b"    export DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL=4\n")
 candidate = control.replace(budget, b"--max-num-batched-tokens 12288")
 for name, body in ((8192, control), (12288, candidate)):
@@ -69,6 +109,7 @@ for name, body in ((8192, control), (12288, candidate)):
 print(json.dumps({"control_launcher_sha256": sha256(control).hexdigest(),
                   "candidate_launcher_sha256": sha256(candidate).hexdigest(),
                   "fixed_any_interval": 4, "order": [12288, 8192],
+                  "candidate_seeded_after_warmup_compiled": bool(sys.argv[2]),
                   "only_change": ["--max-num-batched-tokens", 8192, 12288]}, indent=2))
 PY
 
@@ -82,7 +123,12 @@ for budget in 12288 8192; do
     arm="$stage/arm-$budget"
     bash -n "$arm/launch.sh"
     printf 'running-cold32-prefill-%s\n' "$budget" >pair.phase
-    TASK18_DEEPINFER_PACKED_PREFILL_DIR="$arm" bash "$arm/launch.sh" "$model" "$pool" formal >"arm-$budget.log" 2>&1
+    seed=
+    if [[ "$budget" == 12288 ]]; then
+        seed=$compile_seed
+    fi
+    TASK18_DEEPINFER_PACKED_PREFILL_DIR="$arm" TASK18_DEEPINFER_SEED_RUN="$seed" \
+        bash "$arm/launch.sh" "$model" "$pool" formal >"arm-$budget.log" 2>&1
     run=$(realpath -- "$(cat "$arm/active-run.path")")
     [[ "$run" == "$root"/deepinfer-pr285/single-run.* ]]
     grep -F "max_num_batched_tokens=$budget" "$run/engine.log" >/dev/null
