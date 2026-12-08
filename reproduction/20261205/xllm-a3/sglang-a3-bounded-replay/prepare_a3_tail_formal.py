@@ -11,6 +11,23 @@ from prepare_a3_tail_smoke_launch import digest, with_bounded_replay
 from stage_sglang_two_donor_runtime import copy_verified, prepare_runtime_dirs
 
 
+def import_files(source, argv):
+    pythonpath, = [entry.partition("=")[2] for entry in argv if entry.startswith("PYTHONPATH=")]
+    files = set()
+    for entry in pythonpath.split(":"):
+        path = Path(entry)
+        if not path.is_relative_to("/task"):
+            continue
+        folder = source / path.relative_to("/task")
+        if not folder.is_dir():
+            continue
+        folder.resolve(strict=True).relative_to(source)
+        for file in folder.rglob("*"):
+            if file.is_file() and file.suffix in (".py", ".so") and "__pycache__" not in file.parts:
+                files.add(file.relative_to(source))
+    return files
+
+
 def prepare(base, stage, name):
     argv = shlex.split(base.read_text())
     base_mount, = [arg for flag, arg in zip(argv, argv[1:]) if flag == "-v" and arg.split(":")[1] == "/task"]
@@ -21,7 +38,8 @@ def prepare(base, stage, name):
     datasets = json.loads((source / "datasets/manifest.json").read_bytes())["profiles"]
     dataset_digests = {Path(entry["path"]).relative_to("/task"): entry["sha256"] for entry in datasets}
     source_digests = {}
-    for relative in sorted(set(files_for(source, base)) | dataset_digests.keys()):
+    import_sources = import_files(source, argv)
+    for relative in sorted(set(files_for(source, base)) | dataset_digests.keys() | import_sources):
         original, target = source / relative, runtime / relative
         if relative in dataset_digests:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -63,6 +81,7 @@ def prepare(base, stage, name):
     return {"baseline_launch_sha256": digest(base), "formal_launch_sha256": digest(launch),
             "input_manifest_sha256": digest(runtime / "datasets/manifest.json"),
             "measured_source_manifest_sha256": digest(manifest),
+            "python_import_sources_preserved": len(import_sources),
             "new_runtime_has_no_audit_freeze_records": True}
 
 
