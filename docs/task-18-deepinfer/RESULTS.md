@@ -76,6 +76,8 @@
 
 复用同机编译文件后，128K 预热和正式均零编译，32 条请求满长。设备调度候选为 **67.7055 token/s**，相较原组 **65.7144** 高 **3.03%**，首字均值和 P99 分别为 77.53 秒和 158.30 秒。计时后客户端缺失，质量验证已迁到另一授权节点。两次吞吐增幅存在差异，当前零编译复测结果采用 3.03% 这一观测值。[零编译复测及迁移回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-packed-schedule-seeded-formal.json)
 
+同一候选和权重在迁移节点完成 128K 固定答案，16/16 逐字正确，短正控 2/2。该节点的四提案 vLLM 参考已接续启动，后续同机性能仍待测。[迁移质量回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-packed-schedule-relocated-quality.json)
+
 ## 5 缺陷及未完成事项
 
 表 06-5 缺陷与复测
