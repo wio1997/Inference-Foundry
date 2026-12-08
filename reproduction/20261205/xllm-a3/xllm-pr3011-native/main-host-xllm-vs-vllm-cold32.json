@@ -1,0 +1,119 @@
+{
+  "input_tokens": 32768,
+  "output_tokens_per_request": 1024,
+  "formal_requests_each": 32,
+  "peak_client_concurrency": 16,
+  "scope": "One shared 910C host. Client request-state windows include scheduler, model execution and SSE delivery.",
+  "all_xllm_ownership_samples": 12,
+  "xllm_api_completion_speculation": {
+    "accepted": 23837,
+    "proposed": 35836,
+    "verified_rounds": 8959,
+    "accepted_proposal_fraction": 0.6651691036946088,
+    "max_sorted_completion_clock_gap_s": 0.0010192191111855209
+  },
+  "xllm_fixed_answer_quality": {
+    "input_tokens": 32768,
+    "fixed_answer_exact": 16,
+    "short_positive_controls_exact": 2,
+    "receipt_sha256": "82dc83f8e082a29b0cb705cfadaa899ee0a83ff2e6e5d668b780f2057f7b86fe"
+  },
+  "sources": {
+    "xllm": {
+      "sha256": "d1b15c079ff8494baa8590b5ba68acd34dd021e15e7b55ff86bef0161116e99e",
+      "repository_path": "reproduction/20261205/xllm-a3/xllm-pr3011-native/main-host-xllm-cold32-sqlite.json"
+    },
+    "vllm": {
+      "sha256": "c794f89c967c93885472c54612535627dfc8473b7c94cbd7b27f2e07fcd5ba60",
+      "repository_path": "reproduction/20261205/xllm-a3/vllm-same-host-reference/spare-host-vllm-four-tier-sqlite.json",
+      "foundry_commit": "5575d2309d17e3eb82905237d4d406fe9ae927e5"
+    },
+    "deepinfer": {
+      "sha256": "89f5ee37dcb08b31b8ec0dadf957532651763f831390646dc7442444d3020d14",
+      "repository_path": "reproduction/20261208/deepinfer-a3/deepinfer-critical-path/main-host-deepinfer-four-tier-sqlite.json",
+      "foundry_commit": "aa6e61fee0ec6d8cdd2eaa29d6c3dc9133eab147"
+    },
+    "fused_sglang": {
+      "sha256": "cd4acfd920c938f6eee384f40f40191662dccc89ae7c7401304e9e6334f65b5e",
+      "repository_path": "reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/spare-host-four-tier-sqlite.json",
+      "foundry_commit": "382e2f21261f6084db042d25ddd00ae295b3067d"
+    }
+  },
+  "results": {
+    "xllm": {
+      "tps": 294.5905154297029,
+      "latency_ms": {
+        "ttft_mean_ms": 16351.5,
+        "ttft_p99_ms": 48169.9,
+        "tpot_mean_ms": 36.0,
+        "tpot_p99_ms": 71.7
+      },
+      "client_wall_s": 111.23236588999862,
+      "wall_by_client_state_s": {
+        "waiting_only": 2.652536300010979,
+        "streaming_only": 27.166749709867872,
+        "waiting_and_streaming": 81.41307988011977,
+        "idle": 0.0
+      }
+    },
+    "vllm": {
+      "tps": 367.74565785364604,
+      "latency_ms": {
+        "ttft_mean_ms": 8701.4,
+        "ttft_p99_ms": 17858.0,
+        "tpot_mean_ms": 31.3,
+        "tpot_p99_ms": 59.9
+      },
+      "client_wall_s": 89.10506297001848,
+      "wall_by_client_state_s": {
+        "waiting_only": 4.885201719996985,
+        "streaming_only": 28.088427699985914,
+        "waiting_and_streaming": 56.13143355003558,
+        "idle": 0.0
+      }
+    },
+    "deepinfer": {
+      "tps": 240.72515863420432,
+      "latency_ms": {
+        "ttft_mean_ms": 14815.1,
+        "ttft_p99_ms": 30746.9,
+        "tpot_mean_ms": 46.9,
+        "tpot_p99_ms": 85.3
+      },
+      "client_wall_s": 136.12204136000946,
+      "wall_by_client_state_s": {
+        "waiting_only": 8.478305670025293,
+        "streaming_only": 38.2779634000035,
+        "waiting_and_streaming": 89.36577228998067,
+        "idle": 0.0
+      }
+    },
+    "fused_sglang": {
+      "tps": 448.99983189608645,
+      "latency_ms": {
+        "ttft_mean_ms": 5309.4,
+        "ttft_p99_ms": 9868.7,
+        "tpot_mean_ms": 26.5,
+        "tpot_p99_ms": 40.9
+      },
+      "client_wall_s": 72.97998278000159,
+      "wall_by_client_state_s": {
+        "waiting_only": 2.4822759199887514,
+        "streaming_only": 29.50793799001258,
+        "waiting_and_streaming": 40.98976887000026,
+        "idle": 0.0
+      }
+    }
+  },
+  "xllm_minus_vllm_wall_by_client_state_s": {
+    "waiting_only": -2.232665419986006,
+    "streaming_only": -0.9216779901180416,
+    "waiting_and_streaming": 25.281646330084186,
+    "idle": 0.0
+  },
+  "xllm_runtime": {
+    "engine_sha256": "19105e29463a5cf698fc2b0e781b1fc27fa92e4cd9bc7ff36cbcd759f7e48cda",
+    "package_manifest_sha256": "9c5ba7967051ca53fc46c1f59a7b1444d3af3a2510614499a1db2796fcba9bbf",
+    "engram_overlay_sha256": "8b6a7d18e52cacff9e79c01a86e99e0ff992b04e5deb8fd2458171f00807d603"
+  }
+}
