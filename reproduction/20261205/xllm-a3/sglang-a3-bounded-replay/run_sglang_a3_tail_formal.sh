@@ -22,6 +22,7 @@ for profile in "${profiles[@]}"; do
     [[ -z ${profile_seen[$profile]+seen} ]] || exit 64
     profile_seen[$profile]=1
 done
+mapfile -t profiles < <(printf '%s\n' "${profiles[@]}" | sort -n)
 cd "$stage"
 exec {guard}>formal.lock
 flock -n "$guard"
@@ -119,12 +120,14 @@ print(json.dumps({'files_sha256': copied, 'device_binaries': sum(p.endswith('.np
 PY
 fi
 
+runtime="$stage/runtime"
+model=$(cat model.path)
+python3 -B "$runtime/run_benchmark.py" --engine sglang --runtime-root "$runtime" \
+    --model-path "$model" --profiles "${profiles[@]}" >aisbench-command-plan.json
 printf 'acquiring-full-node\n' >formal.phase
 source ./acquire_910c_node.sh
 TASK18_MAX_IDLE_HBM_MIB=16384 acquire_910c_node "$pool" "$stage/npu-before.txt" 7200
 [[ -z $(ss -Hl 'sport = :18167') ]]
-runtime="$stage/runtime"
-model=$(cat model.path)
 log="$runtime/baseline/sglang/server.log"
 [[ ! -e "$log" ]]
 bash launch.sh >"$log" 2>&1 &

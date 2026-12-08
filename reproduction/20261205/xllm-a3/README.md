@@ -1355,4 +1355,4 @@ SGLang 冷 256K Engram 对照在原节点整机等待退出 73，两臂均未启
 
 同一候选在冷 128K、C16、四提案下正式达到 221.4634 token/s，32 条请求各输出 1024 token。均值及 P99 TTFT 为 19.8960、39.5672 秒，TPOT 为 48.9、101.8 ms/token。两阶段检查均满足冻结输入、冷前缀和零编译。固定答案 16/16，短正控 2/2。此前 128K 暂定参考 164.6111 token/s 的 1.5 倍为 246.9167 token/s，现差 25.45 token/s。最终分母仍需按同机要求冻结。 [128K 回执](sglang-a3-bounded-replay/a3-tail-cold128-formal-qualified.json) · [历史参考](single-node-contract.md)
 
-运行入口最后可传入多个冻结档位，依次清除请求缓存、完成预热和计分，再逐档检查固定答案。使用同一候选的短档验证先跑 64K 再跑 32K，两个档位共享启动后的运行环境。 [多档运行入口](sglang-a3-bounded-replay/run_sglang_a3_tail_formal.sh)
+运行入口最后可传入多个冻结档位。入口按计分程序要求从短到长排序，每档依次清除请求缓存、预热和计分，随后逐档检查固定答案。32K 与 64K 共用启动后的运行环境。 [多档运行入口](sglang-a3-bounded-replay/run_sglang_a3_tail_formal.sh)
