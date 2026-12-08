@@ -56,6 +56,14 @@ def prepare(base, stage, name):
     overlay = stage / "overlay"
     mount_args = ["-v", f"{output}:{OUTPUTS}", "-v", f"{overlay}:{OVERLAY}:ro",
                   "-v", f"{overlay / 'deepseek_v4_hook.py'}:{SRT}/arg_groups/deepseek_v4_hook.py:ro"]
+    # Earlier prefill audit modules use fixed directories instead of env vars.
+    for audit_dir in ("integration", "projection_hits", "smallHC_hits", "empty_sparse_hits", "vendor_hits"):
+        target = Path("sglang_penalty133") / audit_dir
+        if not (task_root / target).is_dir():
+            raise ValueError(f"Missing retained audit mount point: {target}")
+        local = output / target
+        local.mkdir(parents=True)
+        mount_args.extend(["-v", f"{local}:/task/{target}"])
     argv[argv.index("--entrypoint"):argv.index("--entrypoint")] = mount_args
     argv[argv.index("--name") + 1] = name
     label, = [i for i, token in enumerate(argv) if token.startswith("task18.run=")]
