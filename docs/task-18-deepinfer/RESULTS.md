@@ -68,6 +68,8 @@
 
 相对变化采用`（本次÷基线−1）×100%`。64K Engram 的独立正式窗口为 116.4834 对 115.4843 token/s，P99 TTFT 增长，预热仍有编译，保留对照配置。历史同机两轮 608.90/605.91 对 462.53/525.21 token/s，属于旧热负载。[Engram 正式窗口](../../reproduction/20261208/deepinfer-a3/deepinfer-engram-numa/cold64-model-formal-observed.json) · [历史原件](https://github.com/wio1997/Inference-Foundry/tree/ea3b18d3222259902d9c31957e635724f5ef5d3e/projects/deepinfer-dsv41-910c)
 
+冷 128K 的单 driver 诊断完整退出。8192 行 Prefill 的 rank 0 设备任务跨度为 2388.71 ms。`SparseFlashMlaMetadata` 发生 1216 次，去重时间并集 225.66 ms。同切片 `SparseFlashMla` 也发生 1216 次，并集 155.76 ms。20 行 Decode 的设备任务跨度为 74.18 ms，其中 `SparseFlashMlaPacked` 发生 43 次，并集 9.28 ms。各类别间时间可能重叠，采样只覆盖各一步及单 driver。实际 Prefill 源码每个分块依据有效键数生成元数据，后续候选需要保留该依赖。[采集回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/phase-capture-complete.json) · [设备归因](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/phase-attribution.json)
+
 ## 5 缺陷及未完成事项
 
 表 06-5 缺陷与复测

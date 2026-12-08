@@ -36,3 +36,5 @@ bash "$PACKED_DIR/run_deepinfer_pr285_single.sh" "$MODEL" "$POOL" formal
 保持原候选数据和服务护栏。发生 OOM、取卡失败或测量窗口编译时保留原件，再从项目已有锁入口恢复。已接受的配置和设备探针不互相外推。
 
 需要分辨 Prefill、Decode 的真实设备时间时，使用[定点诊断入口](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/run_deepinfer_phase_window.sh)。它从冻结冷 128K 输入发送 16 条诊断请求，每条输出 128 token，在一个 driver 采一个实际 Prefill 和一个 Decode step。探针显式同步 NPU，窗口仅用于归因。启用条件和当前状态见[预检](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/trace-preflight.json)。
+
+采集成功后，将实际运行目录的 `phase-windows` 传给[复算脚本](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/summarize_phase_windows.py)。脚本检查 CPU marker、逻辑设备及任务唯一性，并按设备时间并集合并重叠区间。[已完成采集](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/phase-capture-complete.json) · [可复核结果](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/phase-attribution.json)
