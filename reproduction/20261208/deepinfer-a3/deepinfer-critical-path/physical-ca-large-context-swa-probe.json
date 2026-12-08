@@ -1,0 +1,118 @@
+{
+  "scope": "One 910C logical device, synthetic 2048-query shape with physical FP8 CA extent close to the observed 53K–57K long-context rows. Three paths timed on each generated case.",
+  "result": {
+    "exit": 0,
+    "sha256": "0a0076bdf70a754bc98ea8073d651cccd593b232e164fa51a71d26ea22c3877a",
+    "cases": [
+      {
+        "rows": 2048,
+        "heads": 64,
+        "dimension": 512,
+        "ca_topk": 512,
+        "swa_tokens": 128,
+        "ca_tokens": 53374,
+        "page_tokens": 128,
+        "packed_record_bytes": 528,
+        "virtual_zero_rows": true,
+        "fused_merge": true,
+        "checks": {
+          "direct": {
+            "output_max_abs": 0.01171875,
+            "lse_max_abs": 9.5367431640625e-7,
+            "accepted": true
+          },
+          "direct_native_swa": {
+            "output_max_abs": 0.00390625,
+            "lse_max_abs": 9.5367431640625e-7,
+            "accepted": true
+          }
+        },
+        "accepted": true,
+        "samples_ms": {
+          "gathered": [
+            41.23912048339844,
+            41.01422119140625,
+            40.98649978637695,
+            41.0417594909668,
+            41.217098236083984
+          ],
+          "direct": [
+            30.284879684448242,
+            30.241060256958008,
+            30.248239517211914,
+            30.23233985900879,
+            30.16383934020996
+          ],
+          "direct_native_swa": [
+            37.33251953125,
+            37.019859313964844,
+            36.98543930053711,
+            37.00178146362305,
+            36.89393997192383
+          ]
+        },
+        "median_ms": {
+          "gathered": 41.0417594909668,
+          "direct": 30.241060256958008,
+          "direct_native_swa": 37.00178146362305
+        }
+      },
+      {
+        "rows": 2048,
+        "heads": 64,
+        "dimension": 512,
+        "ca_topk": 512,
+        "swa_tokens": 128,
+        "ca_tokens": 57470,
+        "page_tokens": 128,
+        "packed_record_bytes": 528,
+        "virtual_zero_rows": true,
+        "fused_merge": true,
+        "checks": {
+          "direct": {
+            "output_max_abs": 0.005859375,
+            "lse_max_abs": 9.5367431640625e-7,
+            "accepted": true
+          },
+          "direct_native_swa": {
+            "output_max_abs": 0.00390625,
+            "lse_max_abs": 9.5367431640625e-7,
+            "accepted": true
+          }
+        },
+        "accepted": true,
+        "samples_ms": {
+          "gathered": [
+            41.81166076660156,
+            41.71503829956055,
+            41.82073974609375,
+            41.768558502197266,
+            41.81809997558594
+          ],
+          "direct": [
+            30.13282012939453,
+            30.225759506225586,
+            30.228879928588867,
+            30.23933982849121,
+            30.22364044189453
+          ],
+          "direct_native_swa": [
+            36.653499603271484,
+            36.89739990234375,
+            36.72101974487305,
+            36.749481201171875,
+            36.73699951171875
+          ]
+        },
+        "median_ms": {
+          "gathered": 41.81166076660156,
+          "direct": 30.225759506225586,
+          "direct_native_swa": 36.73699951171875
+        }
+      }
+    ]
+  },
+  "probe_inputs_sha256": "2dc159479c84d64c8688ca7c283302c7fe017068c20c7e37d0c6f17360ab476b",
+  "model_performance_receipt": "cold128-physical-ca-formal-qualified.json",
+  "decision": "Native SWA is slower than the existing split path in the two matched shapes. The device probe does not locate the mixed-batch runtime regression."
+}

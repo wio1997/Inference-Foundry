@@ -60,9 +60,10 @@ def merge_lse(swa, ca, sink, swa_present, ca_present, zero_count=None, fused=Fal
     return output, lse.masked_fill(~present[:, None], torch.inf)
 
 
-def run_case(rows, compressed_tokens, block_size, layout, logical_zero, fused_merge):
+def run_case(rows, compressed_tokens, block_size, layout, logical_zero, fused_merge, compare_native_swa):
     import torch
     from deepinfer.ascend_910c.ops.attention_decode import decode_mla_mqa_sparse
+    from deepinfer.ascend_910c.ops.attention_prefill_packed import packed_dense_attention
     from deepinfer.model_executor.layers.attention_backend import prefill_attn_varlen_sparse
     from deepinfer.model_executor.layers.tilelang_ops.cache_common import alloc_kv_cache
     from deepinfer.model_executor.layers.tilelang_ops.load_paged_kv_cache import load_paged_kv_cache
@@ -116,7 +117,7 @@ def run_case(rows, compressed_tokens, block_size, layout, logical_zero, fused_me
         load_paged_kv_cache(packed, load_plan, total, out=gathered[swa.shape[0]:], layout=layout)
         return prefill_attn_varlen_sparse(q, gathered, combined, scale, attn_sink=sink)
 
-    def direct():
+    def direct(use_native_swa=False):
         physical = mapping.index_select(0, ca_slots.clamp_min(0).reshape(-1)).view_as(ca_slots)
         physical.masked_fill_(ca_slots < 0, -1)
         zero_count = None
@@ -125,7 +126,10 @@ def run_case(rows, compressed_tokens, block_size, layout, logical_zero, fused_me
             zero_count = (physical == -2).sum(dim=-1, dtype=torch.int32)
             real_ca_present = (physical >= 0).any(dim=-1)
             physical.clamp_min_(-1)
-        swa_output, swa_lse = prefill_attn_varlen_sparse(q, swa, swa_slots, scale)
+        if use_native_swa:
+            swa_output, swa_lse = packed_dense_attention(q, swa, swa_slots, scale, None, None)
+        else:
+            swa_output, swa_lse = prefill_attn_varlen_sparse(q, swa, swa_slots, scale)
         ca_output, ca_lse = decode_mla_mqa_sparse(
             q, packed, dimension, physical, None, scale, no_sink, backend_metadata=native_metadata,
         )
@@ -133,24 +137,34 @@ def run_case(rows, compressed_tokens, block_size, layout, logical_zero, fused_me
                          swa_present, real_ca_present, zero_count, fused_merge)
 
     expected, expected_lse = baseline()
-    actual, actual_lse = direct()
-    out_error = (expected.float() - actual.float()).abs()
-    lse_error = (expected_lse - actual_lse).abs()
+    tests = {"direct": direct}
+    if compare_native_swa:
+        tests["direct_native_swa"] = lambda: direct(use_native_swa=True)
+    checks = {}
+    arms = [("gathered", baseline)]
+    for name, run in tests.items():
+        actual, actual_lse = run()
+        checks[name] = {
+            "output_max_abs": (expected.float() - actual.float()).abs().max().item(),
+            "lse_max_abs": (expected_lse - actual_lse).abs().max().item(),
+            "accepted": (torch.allclose(actual, expected, atol=2e-3, rtol=2e-2)
+                         and torch.allclose(actual_lse, expected_lse, atol=1e-3, rtol=1e-4)),
+        }
+        if checks[name]["accepted"]:
+            arms.append((name, run))
+        del actual, actual_lse
     summary = {"rows": rows, "heads": heads, "dimension": dimension, "ca_topk": topk,
                "swa_tokens": window, "ca_tokens": total, "page_tokens": block_size,
                "packed_record_bytes": layout.bytes_per_token, "virtual_zero_rows": logical_zero,
-               "fused_merge": fused_merge,
-               "output_max_abs": out_error.max().item(), "lse_max_abs": lse_error.max().item()}
-    summary["accepted"] = (torch.allclose(actual, expected, atol=2e-3, rtol=2e-2)
-                           and torch.allclose(actual_lse, expected_lse, atol=1e-3, rtol=1e-4))
-    if not summary["accepted"]:
+               "fused_merge": fused_merge, "checks": checks,
+               "accepted": all(check["accepted"] for check in checks.values())}
+    if len(arms) == 1:
         print(json.dumps(summary), flush=True)
         return False
-    del expected, expected_lse, actual, actual_lse, out_error, lse_error
+    del expected, expected_lse
 
-    samples = {"gathered": [], "direct": []}
+    samples = {name: [] for name, _ in arms}
     for iteration in range(5):
-        arms = (("gathered", baseline), ("direct", direct))
         for name, run in (arms if iteration % 2 == 0 else arms[::-1]):
             start = torch.npu.Event(enable_timing=True)
             stop = torch.npu.Event(enable_timing=True)
@@ -163,7 +177,7 @@ def run_case(rows, compressed_tokens, block_size, layout, logical_zero, fused_me
     summary["samples_ms"] = samples
     summary["median_ms"] = {name: statistics.median(values) for name, values in samples.items()}
     print(json.dumps(summary), flush=True)
-    return True
+    return summary["accepted"]
 
 
 def main():
@@ -175,16 +189,26 @@ def main():
     parser.add_argument("--rows", type=int, nargs="+", default=[515, 2048], choices=[515, 2048, 8192])
     parser.add_argument("--logical-zero", action="store_true")
     parser.add_argument("--fused-merge", action="store_true")
+    parser.add_argument("--ca-tokens", type=int, nargs="+")
+    parser.add_argument("--layout", choices=("fp8", "fp4", "all"), default="all")
+    parser.add_argument("--compare-native-swa", action="store_true")
     args = parser.parse_args()
     torch.npu.set_device(0)
     torch.manual_seed(1612026)
     torch.npu.manual_seed(1612026)
     passes = []
     with torch.inference_mode():
-        for layout, block_size in ((V41_FORMAT, 128), (V41_FP4_FORMAT, 64)):
+        layouts = (("fp8", V41_FORMAT, 128), ("fp4", V41_FP4_FORMAT, 64))
+        for name, layout, block_size in layouts:
+            if args.layout not in ("all", name):
+                continue
             for rows in args.rows:
-                passes.append(run_case(rows, 16384 if rows < 8192 else 32768, block_size, layout,
-                                       args.logical_zero, args.fused_merge))
+                contexts = args.ca_tokens or [16384 if rows < 8192 else 32768]
+                for context in contexts:
+                    if context <= 512 or context % block_size:
+                        parser.error("CA context must exceed 512 and align to the selected page size")
+                    passes.append(run_case(rows, context, block_size, layout, args.logical_zero,
+                                           args.fused_merge, args.compare_native_swa))
     if not all(passes):
         raise SystemExit(65)
 
