@@ -209,6 +209,9 @@ def main() -> None:
                 raise RuntimeError('Compile artifact collection requires the PR3011 engine')
             scope['warmup_only'] = True
             scope['diagnostic_only'] = True
+        mega_moe_overlay = run / 'mega-moe-eager-overlay.sha256'
+        if mega_moe_overlay.is_file():
+            scope['pr3011_mega_moe_eager_overlay_sha256'] = mega_moe_overlay.read_text().strip()
         package_location = server_env.get('XLLM_PACKAGE_DIR')
         if scope['runtime_profile'] in ('current', 'pr3011') and package_location:
             package = Path(package_location).resolve()

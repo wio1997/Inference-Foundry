@@ -42,5 +42,8 @@ bash ./run_xllm_cann93_bench.sh "$MODEL" "$POOL" "$TASK_ROOT/log/benchmark.lock"
 | 旧原生包冷 256K 为 1.57 token/s | 保留为旧引擎结果，#3011 同档继续待测 | [旧正式回执](../../reproduction/20261205/xllm-a3/xllm-cold256-current-formal-qualified.json) |
 | #3011 32K 首次长预热遇到约 1.25 GiB Engram 临时申请 | 只限制每段门控为 512 行，保持原投影和图内执行，验证 16 rank 后接续计分 | [故障和分块回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-engram-workspace-recovery.json) |
 | 重复预热受到 JIT 和 KV 前缀命中影响 | 仅复用 15 个 Triton 对象到新进程，复核冷输入和计时后质量 | [实际比较](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json) |
+| 冷 64K 正式的 eager MegaMoE 工作区 OOM | 只限制 eager 的单次调用容量，保留 ACLGraph、服务预算和 KV 上限 | [当前候选](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold64-eager-mega-moe-cap-started.json) |
+
+eager 容量候选的[启动入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_eager_mega_moe_tier.sh)要求先准备同一节点的已校验 Triton 种子。该入口由原模型源码生成只读覆盖，在容器内校验覆盖摘要，并在测量范围记录该摘要。[覆盖生成脚本](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/prepare_pr3011_eager_mega_moe.py)
 
 出现新的 OOM、编译干扰或输入身份不符时保留最近一次结果目录，在有授权的计算卡上以干净进程复测。门控覆盖由环境变量选择，移除该变量可恢复原包源码。相对指针里的内部机时、缓存或许可来源需要按相同环境重新准备。
