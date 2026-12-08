@@ -33,6 +33,10 @@ bash ./run_xllm_cann93_bench.sh "$MODEL" "$POOL" "$TASK_ROOT/log/benchmark.lock"
 
 ## 调优路线和回退
 
+冷 128K 接续使用[两进程入口](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/run_pr3011_cold_tier.sh)。第一个进程使用同一冻结预热输入执行一次 C16×16，核对零前缀命中后结束。第二个进程只接收该轮产生的 Triton 编译文件，再执行正常预热、32 条正式测试和计时后质量检查。两个阶段的实际运行目录由 `warmup/run.path` 和 `formal/run.path` 记录，`tier.exit` 记录整体退出码。[启动回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold128-two-process-started.json)
+
+调用入口前，在任务根下创建 `pr3011-cold-tier.*` 目录，并创建其 `warmup` 子目录。将新版 `run_xllm_aisbench.py` 放入 `warmup`，将已有的 `stage_triton_warmup_seed.py` 和输入 SHA 清单放入阶段目录。按顺序向入口传入任务根、阶段目录、位于任务根的新版正式启动脚本、模型、设备锁、兼容锁、Engram 门控覆盖文件及输入长度。正式进程使用任务根的原 AISBench 客户端。[编译缓存封存入口](../../reproduction/20261205/xllm-a3/xllm-colocated-dp-budget/dp-prefill-deferral/grouped-qli-measured-acl/prefill-diagnostic/stage_triton_warmup_seed.py)
+
 | 现象 | 处理和确认 | 依据 |
 | --- | --- | --- |
 | 旧原生包冷 256K 为 1.57 token/s | 保留为旧引擎结果，#3011 同档继续待测 | [旧正式回执](../../reproduction/20261205/xllm-a3/xllm-cold256-current-formal-qualified.json) |

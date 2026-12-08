@@ -49,7 +49,8 @@
 | --- | --- | --- | --- | --- |
 | #3011 冷 32K | 满长、零前缀、正式无编译，质量跟随计时 | 16 预热、32 正式完成，固定答案 16/16、短正控 2/2 | 实测通过 | [合格回执](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold32-seeded-qualified.json) |
 | #3011 冷 64K | 同机对照后提交正式与质量 | 首次冷预热 16/16，重复预热遇到 MegaMoE 显存峰值，尚无正式窗口 | 在途 | [预热与恢复](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold64-mega-moe-warmup-recovery.json) |
-| #3011 冷 128K、256K | 两档分别提交同口径正式与质量 | 旧原生包 256K 已测；#3011 尚待 | 未完成 | [旧引擎记录](../../reproduction/20261205/xllm-a3/xllm-cold256-current-formal-qualified.json) |
+| #3011 冷 128K | 同机对照后提交正式与质量 | 同机 vLLM 132.2746 token/s，xLLM 专用冷预热进程已启动 | 在途 | [双进程启动](../../reproduction/20261205/xllm-a3/xllm-pr3011-native/cold128-two-process-started.json) |
+| #3011 冷 256K | 同口径正式与质量 | 旧原生包已有成绩，#3011 待启动 | 未完成 | [旧引擎记录](../../reproduction/20261205/xllm-a3/xllm-cold256-current-formal-qualified.json) |
 
 四档均适用。已提交完整 #3011 整轮证据一档，其余三档还缺正式成套回执。
 

@@ -169,11 +169,14 @@ def main() -> None:
     parser.add_argument('--deepinfer-revision', choices=('pr267', 'pr285'))
     parser.add_argument('--campaign-seconds', type=int, default=3600)
     parser.add_argument('--phase-seconds', type=int, default=1200)
+    parser.add_argument('--warmup-only', action='store_true', help='Run one cold xLLM PR3011 warmup to collect compile artifacts')
     args = parser.parse_args()
     if min(args.campaign_seconds, args.phase_seconds) <= 0:
         parser.error('Campaign and phase durations must be positive')
     if args.deepinfer_revision is not None and args.engine != 'deepinfer':
         parser.error('--deepinfer-revision requires --engine deepinfer')
+    if args.warmup_only and (args.engine != 'xllm' or len(args.profiles) != 1):
+        parser.error('--warmup-only requires xLLM and exactly one input length')
     sys.path.insert(0, str(args.reference_tools.resolve()))
     from analyze_aisbench_results import analyze
     from steady_activity import COMPILE_LINE
@@ -201,6 +204,11 @@ def main() -> None:
     }
     if args.engine == 'xllm':
         scope['runtime_profile'] = server_env.get('XLLM_RUNTIME_PROFILE', 'pr2844')
+        if args.warmup_only:
+            if scope['runtime_profile'] != 'pr3011':
+                raise RuntimeError('Compile artifact collection requires the PR3011 engine')
+            scope['warmup_only'] = True
+            scope['diagnostic_only'] = True
         package_location = server_env.get('XLLM_PACKAGE_DIR')
         if scope['runtime_profile'] in ('current', 'pr3011') and package_location:
             package = Path(package_location).resolve()
@@ -278,10 +286,14 @@ def main() -> None:
         deadline = time.monotonic() + args.campaign_seconds
         compile_affected = []
         cold_unverified = []
+        phases = [('warmup', 16)]
+        if not args.warmup_only:
+            phases.append(('formal', 32))
+        retry_compile = not args.warmup_only and scope.get('runtime_profile') in ('current', 'pr3011')
+        max_attempts = 2 if retry_compile else 1
         for length in args.profiles:
-            for phase, count in (('warmup', 16), ('formal', 32)):
+            for phase, count in phases:
                 tag = f'{phase}_{length}'
-                max_attempts = 2 if scope.get('runtime_profile') in ('current', 'pr3011') else 1
                 for attempt in range(1, max_attempts + 1):
                     if time.monotonic() >= deadline:
                         raise TimeoutError('The configured campaign window has ended')
@@ -364,7 +376,7 @@ def main() -> None:
                         status += ', cold prefix verified' if tag not in cold_unverified else ', cold prefix unverified'
                     print(f'{tag}: request data and timing passed, {status}', flush=True)
                     break
-        if compile_affected:
+        if compile_affected and not args.warmup_only:
             raise RuntimeError('Phases with compilation excluded from steady-state scoring: ' + ', '.join(compile_affected))
         if cold_unverified:
             raise RuntimeError('Phases without verified cold-prefix admissions: ' + ', '.join(cold_unverified))

@@ -91,6 +91,18 @@ fi
 for profile in "${profiles[@]}"; do
   [[ "$profile" =~ ^(32768|65536|131072|262144)$ ]] || exit 64
 done
+pr3011_run_stage=${TASK18_XLLM_PR3011_RUN_STAGE:-}
+if [[ -n "$pr3011_run_stage" ]]; then
+  pr3011_run_stage=$(realpath -- "$pr3011_run_stage")
+  [[ "$runtime_profile" == pr3011 && "$pr3011_run_stage" == "$root/pr3011-cold-tier."* && -d "$pr3011_run_stage" ]]
+  [[ ! -e "$pr3011_run_stage/run.path" ]]
+fi
+pr3011_warmup_client=${TASK18_XLLM_PR3011_WARMUP_CLIENT:-}
+if [[ -n "$pr3011_warmup_client" ]]; then
+  pr3011_warmup_client=$(realpath -- "$pr3011_warmup_client")
+  [[ -n "$pr3011_run_stage" && "$pr3011_warmup_client" == "$pr3011_run_stage/"* && -s "$pr3011_warmup_client" ]]
+  [[ ${#profiles[@]} == 1 && -z "$pr3011_triton_seed" ]]
+fi
 if [[ "$runtime_profile" == current ]]; then
   build_phase=xllm-a3-current-package-received
 elif [[ "$runtime_profile" == pr2844 ]]; then
@@ -232,6 +244,9 @@ elif [[ -n "$local_smoke_stage" ]]; then
 elif [[ "$runtime_profile" == pr3011 ]]; then
   run=$(mktemp -d -- "$root/xllm-a3-pr3011-run.XXXXXX")
   pointer=log/active-xllm-a3-pr3011-run.txt
+  if [[ -n "$pr3011_run_stage" ]]; then
+    pointer="$pr3011_run_stage/run.path"
+  fi
   sha256sum "$staged/package-files.sha256" >"$run/package-manifest.sha256"
 elif [[ "$runtime_profile" == current ]]; then
   run=$(mktemp -d -- "$root/xllm-a3-current-run.XXXXXX")
@@ -412,11 +427,16 @@ PY
 date -Iseconds >"$run/smoke-passed"
 [[ -z "$local_smoke_stage" || "$local_acl_bench" == 1 ]] || exit 0
 campaign_args=(--campaign-seconds 10800)
+benchmark_client="$root/run_xllm_aisbench.py"
 if [[ "$runtime_profile" == pr3011 ]]; then
   campaign_args=(--campaign-seconds 43200 --phase-seconds 5400)
 fi
+if [[ -n "$pr3011_warmup_client" ]]; then
+  benchmark_client="$pr3011_warmup_client"
+  campaign_args=(--campaign-seconds 5500 --phase-seconds 5400 --warmup-only)
+fi
 benchmark_status=0
-python3 "$root/run_xllm_aisbench.py" --engine xllm --run "$run" --model "$model" \
+python3 "$benchmark_client" --task-root "$root" --engine xllm --run "$run" --model "$model" \
   --reference-tools "$root/aisbench-tools" "${campaign_args[@]}" --profiles "${profiles[@]}" || benchmark_status=$?
 if [[ "$runtime_profile" == pr3011 ]]; then
   # Score the frozen performance windows before submitting retrieval probes.
