@@ -22,7 +22,11 @@ trap 'exit 143' TERM
 sha256sum --check --strict --quiet upload.sha256
 order=${TASK18_MEGA_MOE_ARM_ORDER:-native-first}
 [[ "$order" == native-first || "$order" == candidate-first ]]
+profile=${TASK18_MEGA_MOE_PROFILE:-32768}
+[[ "$profile" =~ ^(32768|65536|131072|262144)$ ]]
+profile_label="cold$((profile / 1024))"
 printf '%s\n' "$order" >arm-order
+printf '%s\n' "$profile" >input-profile
 mhc_seed=${TASK18_MHC_POST_HOST_SEED:-}
 mhc_files=(build.ninja mhc_post.o mhc_post.so .ninja_deps .ninja_log)
 mhc_relative=runtime/compat/probe_g5/home/.cache/torch_extensions/py312_cpu/mhc_post
@@ -47,7 +51,7 @@ until [[ -s "$prior/pair.exit" ]]; do
 done
 [[ $(cat "$prior/pair.exit") == 0 ]]
 
-printf 'staging-cold32-pair\n' >queue.phase
+printf 'staging-%s-pair\n' "$profile_label" >queue.phase
 prior_control=$(realpath -- "$(cat "$prior/control.path")")
 [[ "$prior_control" == "$prior/"* ]]
 relocator="$prior_control/relocate_sglang_bounded_replay.py"
@@ -101,7 +105,7 @@ for stage in "$control" "$candidate"; do
         fi
         bash -n launch.sh
         python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$stage/runtime" \
-            --model-path "$model" --profiles 32768 >aisbench-cold32-command-plan.json
+            --model-path "$model" --profiles "$profile" >"aisbench-$profile_label-command-plan.json"
     )
 done
 
@@ -131,7 +135,7 @@ Path("run_target_verify_graph_pair.sh").write_text(source[:start] + "".join(comm
 PY
 bash -n run_target_verify_graph_pair.sh
 sha256sum run_target_verify_graph_pair.sh bind_target_verify_graph_pair.py prepare_target_verify_graph_mega_moe.py \
-    export_sglang_receipt.py arm-order graph-overlay/* "$control/inputs.sha256" "$candidate/inputs.sha256" >pair-inputs.sha256
+    export_sglang_receipt.py arm-order input-profile graph-overlay/* "$control/inputs.sha256" "$candidate/inputs.sha256" >pair-inputs.sha256
 if [[ -n "$mhc_seed" ]]; then
     sha256sum mhc-host-seed.sha256 >>pair-inputs.sha256
 fi
@@ -145,11 +149,11 @@ until timeout 10 npu-smi info >npu-prelaunch.txt && task18_910c_node_idle npu-pr
     ((SECONDS < deadline)) || exit 75
     sleep 30
 done
-printf 'running-cold32-provider-pair\n' >queue.phase
+printf 'running-%s-provider-pair\n' "$profile_label" >queue.phase
 TASK18_PAIR_CLEAN_START=1 bash run_target_verify_graph_pair.sh "$job" "$control" "$candidate" "$pool" "$legacy" \
-    32768 >pair-controller.log 2>&1 &
+    "$profile" >pair-controller.log 2>&1 &
 pair_pid=$!
 printf '%s\n' "$pair_pid" >pair.pid
 wait "$pair_pid"
 [[ $(cat pair.exit) == 0 ]]
-printf 'cold32-provider-pair-complete\n' >queue.phase
+printf '%s-provider-pair-complete\n' "$profile_label" >queue.phase
