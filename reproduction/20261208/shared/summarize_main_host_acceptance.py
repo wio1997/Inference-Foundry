@@ -114,29 +114,28 @@ def summarize(inputs, replacements=None):
         records[role], sources[role], spans[role] = read_profiles(paths, engine)
     selected = []
     for role, paths in (replacements or {}).items():
-        if not paths:
-            continue
         if role not in REPLACEMENT_ROLES:
             raise ValueError(f"Unexpected replacement role: {role}")
         engine = "sglang" if role == "fused_sglang" else role
-        candidates, candidate_sources, candidate_spans = read_profiles(paths, engine)
-        for length, measurement in candidates.items():
-            previous = records[role][length]
-            if measurement["fixed_answer_quality"] is None:
-                raise ValueError(f"{role} replacement at {length} lacks fixed-answer quality")
-            if measurement["output_tps"] <= previous["output_tps"]:
-                raise ValueError(f"{role} replacement at {length} does not improve throughput")
-            selected.append({
-                "engine": role,
-                "input_tokens": length,
-                "previous_receipt_file": previous["formal_receipt_file"],
-                "selected_receipt_file": measurement["formal_receipt_file"],
-                "previous_output_tps": previous["output_tps"],
-                "selected_output_tps": measurement["output_tps"],
-            })
-            records[role][length] = measurement
-            spans[role][length] = candidate_spans[length]
-        sources[role].extend(candidate_sources)
+        for path in paths:
+            candidates, candidate_sources, candidate_spans = read_profiles([path], engine)
+            for length, measurement in candidates.items():
+                previous = records[role][length]
+                if measurement["fixed_answer_quality"] is None:
+                    raise ValueError(f"{role} replacement at {length} lacks fixed-answer quality")
+                if measurement["output_tps"] <= previous["output_tps"]:
+                    raise ValueError(f"{role} replacement at {length} does not improve throughput")
+                selected.append({
+                    "engine": role,
+                    "input_tokens": length,
+                    "previous_receipt_file": previous["formal_receipt_file"],
+                    "selected_receipt_file": measurement["formal_receipt_file"],
+                    "previous_output_tps": previous["output_tps"],
+                    "selected_output_tps": measurement["output_tps"],
+                })
+                records[role][length] = measurement
+                spans[role][length] = candidate_spans[length]
+            sources[role].extend(candidate_sources)
     rows = []
     for length in PROFILES:
         available = {role: data[length] for role, data in records.items() if length in data}
