@@ -8,13 +8,13 @@ from runpy import run_path
 from statistics import mean, quantiles
 
 
-def inspect(root, receipt, reader, gaps, timing):
+def inspect(root, receipt, reader, gaps, timing, input_tokens):
     raw = receipt.read_bytes()
     document = json.loads(raw)
     if document["engine"] != "deepinfer":
         raise ValueError("Expected a DeepInfer receipt")
-    phase, = (p for p in document["phases"] if p["input_tokens"] == 65536 and p["phase"] == "formal")
-    quality, = (p for p in document["fixed_answer_quality"] if p["input_tokens"] == 65536)
+    phase, = (p for p in document["phases"] if p["input_tokens"] == input_tokens and p["phase"] == "formal")
+    quality, = (p for p in document["fixed_answer_quality"] if p["input_tokens"] == input_tokens)
     if (quality["fixed_answer_exact"], quality["short_positive_controls_exact"]) != (16, 2):
         raise ValueError("The arm failed fixed-answer quality")
     streams, _ = reader(root.resolve(strict=True), phase)
@@ -44,14 +44,15 @@ def audit(args):
     def reader(root, phase):
         return accepted_streams(root, phase, load_times)
 
-    base = inspect(args.control_root, args.control_receipt, reader, gaps, timing)
-    candidate = inspect(args.candidate_root, args.candidate_receipt, reader, gaps, timing)
+    base = inspect(args.control_root, args.control_receipt, reader, gaps, timing, args.input_tokens)
+    candidate = inspect(args.candidate_root, args.candidate_receipt, reader, gaps, timing, args.input_tokens)
     control = args.control_interval
     interval = args.candidate_interval
     if control < 1 or interval < 1 or control == interval:
         raise ValueError("Expected two different positive interval values")
     return {
-        "scope": "Same-host DeepInfer cold 64K/C16, 32 scored 1024-token requests and 16+2 fixed output checks per arm.",
+        "scope": (f"Same-host DeepInfer cold {args.input_tokens // 1024}K/C16,"
+                  " 32 scored 1024-token requests and 16+2 fixed output checks per arm."),
         "change": f"DEEPINFER_PREFILL_ANY_ATTEMPT_INTERVAL from {control} to {interval} during chunked mixed prefill and decode.",
         f"any_{control}": base,
         f"any_{interval}": candidate,
@@ -70,4 +71,5 @@ if __name__ == "__main__":
         p.add_argument(name, type=Path)
     p.add_argument("--control-interval", type=int, default=1)
     p.add_argument("--candidate-interval", type=int, default=2)
+    p.add_argument("--input-tokens", type=int, choices=(32768, 65536, 131072, 262144), default=65536)
     print(json.dumps(audit(p.parse_args()), indent=2))
