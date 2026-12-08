@@ -72,6 +72,8 @@
 
 通过同设备、stream、task ID 和两端时间匹配，Prefill 的 1504 条未命名 MIX_AIC 任务中识别出 1502 条，主要是 SparseFlashMla、GroupedMatmul 和 QLI。设备任务和逻辑调用的计数口径不同。候选复用单页调度元数据，计算入口继续传实际有效长度。同卡两组混合长度输入的 BF16 输出和 LSE 完全相同，515 行 10.739→9.473 ms，2048 行 44.430→38.889 ms。冷 128K 整模已排队，准备复用同机原组和四提案 vLLM 回执。[任务绑定](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/phase-native-bindings.json) · [单卡对照](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/conservative-packed-schedule-device.json)
 
+冷 128K 候选的正式窗口完成 32 条满长请求，零编译。独立复算 **73.1791 token/s**，相对同机原组 65.7144 token/s 高 11.36%，同机 vLLM 为 151.9800 token/s。预热仍改变 113 个编译产物，整轮退出 1。本批仅保留正式窗口观测，已启动复用同节点 Triton 编译文件的新进程，正式计时结束后复验固定答案。[正式窗口及偏差](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-packed-schedule-formal-observed.json)
+
 ## 5 缺陷及未完成事项
 
 表 06-5 缺陷与复测
