@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+job=$(realpath -- "$1")
+prior=$(realpath -- "$2")
+model=$(realpath -- "$3")
+pool=$(realpath -- "$4")
+legacy=$(realpath -- "$5")
+[[ "$job" != "$prior" ]]
+cd -- "$job"
+exec {guard}>queue.lock
+flock -n "$guard"
+finish() {
+    local status=$?
+    printf '%s\n' "$status" >queue.exit.next
+    mv -f -- queue.exit.next queue.exit
+}
+trap finish EXIT
+trap 'exit 143' TERM
+
+sha256sum --check --strict --quiet upload.sha256
+printf 'waiting-for-prior-pair\n' >queue.phase
+predecessor=$(cat "$prior/pair.pid")
+deadline=$((SECONDS+7200))
+until [[ -s "$prior/pair.exit" ]]; do
+    kill -0 "$predecessor" 2>/dev/null || [[ -s "$prior/pair.exit" ]] || exit 76
+    ((SECONDS < deadline)) || exit 75
+    sleep 30
+done
+[[ $(cat "$prior/pair.exit") == 0 ]]
+
+printf 'staging-cold32-pair\n' >queue.phase
+printf '%s\n' \
+    "e4473c448c2959647c77be79e494f9b65916588a37b50662489f3fa0e7375247  $prior/payload.tar.gz" \
+    "65ec0e5faf83ed6b67393b77342be204dd472a15371885b5a89e8d1e0d7f2d28  $prior/support.tar.gz" |
+    sha256sum --check --strict --quiet
+mkdir support
+tar --no-same-owner --touch -xzf "$prior/support.tar.gz" -C support
+(cd -- "$model" && sha256sum --check --strict --quiet "$job/support/peer-support/model-controls.sha256")
+python3 -B - "$model" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+model = Path(sys.argv[1])
+mapping = json.loads((model / "quant_model_weights.safetensors.index.json").read_bytes())["weight_map"]
+shards = set(mapping.values())
+assert len(shards) == 142 and all((model / name).is_file() for name in shards)
+PY
+
+control=$(mktemp -d "$job/control.XXXXXX")
+candidate=$(mktemp -d "$job/candidate.XXXXXX")
+for stage in "$control" "$candidate"; do
+    tar --no-same-owner --touch -xzf "$prior/payload.tar.gz" -C "$stage"
+    (cd -- "$stage" && sha256sum --check --strict --quiet transfer-files.sha256)
+    test ! -e "$stage/runtime/baseline/sglang/server.log"
+    python3 -B "$stage/relocate_sglang_bounded_replay.py" rebind "$stage" --model-root "$model" \
+        --model-controls "$job/support/peer-support/model-controls.sha256" >"$stage/relocation.json"
+    cp -a support/peer-support support/smoke-reference support/run_sglang_a3_tail_formal.sh "$stage/"
+done
+python3 -B bind_target_verify_graph_pair.py stage "$control" "$candidate" "$job/graph-overlay" >launch-contrast.json
+for stage in "$control" "$candidate"; do
+    (
+        cd -- "$stage"
+        { awk '{print $2}' ../support/inputs.sha256; printf '%s\n' runtime/assets-state.json launch.sh launch-review.json; } |
+            sort -u | xargs sha256sum >inputs.sha256
+        bash -n launch.sh
+        python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$stage/runtime" \
+            --model-path "$model" --profiles 32768 >aisbench-cold32-command-plan.json
+    )
+done
+
+cp support/independent-sqlite.R5CPCz/export_sglang_receipt.py .
+python3 -B - "$prior/run_same_host_interval_pair.sh" <<'PY'
+from pathlib import Path
+import sys
+
+source = Path(sys.argv[1]).read_text()
+start = source.index("python3 -B - \"$control\" \"$candidate\" <<'PY'\n")
+end = source.index("\nPY\n\nrun_arm()", start) + len("\nPY")
+check = ('python3 -B "$pair/bind_target_verify_graph_pair.py" verify "$control" "$candidate" '
+         '"$pair/graph-overlay" >"$pair/launch-contrast-live.json"')
+source = source[:start] + check + source[end:]
+Path("run_target_verify_graph_pair.sh").write_text(
+    source.replace("interval-1", "native-provider").replace("interval-2", "scoped-mega-moe")
+)
+PY
+bash -n run_target_verify_graph_pair.sh
+sha256sum run_target_verify_graph_pair.sh bind_target_verify_graph_pair.py prepare_target_verify_graph_mega_moe.py \
+    export_sglang_receipt.py graph-overlay/* "$control/inputs.sha256" "$candidate/inputs.sha256" >pair-inputs.sha256
+printf '%s\n' "$control" >control.path
+printf '%s\n' "$candidate" >candidate.path
+
+source "$control/acquire_910c_node.sh"
+printf 'waiting-for-idle-eight-card-host\n' >queue.phase
+deadline=$((SECONDS+2700))
+until timeout 10 npu-smi info >npu-prelaunch.txt && task18_910c_node_idle npu-prelaunch.txt 16384; do
+    ((SECONDS < deadline)) || exit 75
+    sleep 30
+done
+printf 'running-cold32-provider-pair\n' >queue.phase
+TASK18_PAIR_CLEAN_START=1 bash run_target_verify_graph_pair.sh "$job" "$control" "$candidate" "$pool" "$legacy" \
+    32768 >pair-controller.log 2>&1 &
+pair_pid=$!
+printf '%s\n' "$pair_pid" >pair.pid
+wait "$pair_pid"
+[[ $(cat pair.exit) == 0 ]]
+printf 'cold32-provider-pair-complete\n' >queue.phase
