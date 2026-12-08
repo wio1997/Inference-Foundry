@@ -14,7 +14,7 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def prepare(stage, control):
+def prepare(stage, control, candidate=0):
     launch = stage / "launch.sh"
     control_launch = control / "launch.sh"
     review = stage / "launch-review.json"
@@ -38,16 +38,16 @@ def prepare(stage, control):
     anchor = f"{SETTING} 1"
     if command[-1].count(anchor) != 1:
         raise ValueError("Expected one interval setting in the container command")
-    command[-1] = command[-1].replace(anchor, f"{SETTING} 0", 1)
+    command[-1] = command[-1].replace(anchor, f"{SETTING} {candidate}", 1)
     after = shlex.split(command[-1])
-    before[index + 1] = "0"
+    before[index + 1] = str(candidate)
     if before != after:
         raise ValueError("Unexpected difference beyond the interval value")
     launch.write_text(shlex.join(command) + "\n")
     report["formal_launch_sha256"] = digest(launch)
     review.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({
-        "option": SETTING, "control": 1, "candidate": 0,
+        "option": SETTING, "control": 1, "candidate": candidate,
         "control_measured_launch_sha256": digest(control_launch),
         "candidate_before_sha256": old_digest, "candidate_launch_sha256": digest(launch),
     }, indent=2))
@@ -57,5 +57,6 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("stage", type=Path)
     cli.add_argument("control", type=Path)
+    cli.add_argument("--candidate", choices=(0, 2), type=int, default=0)
     args = cli.parse_args()
-    prepare(args.stage.resolve(strict=True), args.control.resolve(strict=True))
+    prepare(args.stage.resolve(strict=True), args.control.resolve(strict=True), args.candidate)
