@@ -6,6 +6,12 @@ stage=$(realpath -- "$1")
 job=$(realpath -- "$2")
 gaps=$(realpath -- "$3")
 batches=$(realpath -- "$4")
+profile=${5:-262144}
+case "$profile" in
+    32768|65536|131072|262144) ;;
+    *) exit 64 ;;
+esac
+label="cold$((profile / 1024))"
 cd -- "$stage"
 exec {guard}>collect.lock
 flock -n "$guard"
@@ -19,9 +25,6 @@ trap 'exit 143' TERM
 
 control=$(realpath -- "$(cat "$job/control.path")")
 candidate=$(realpath -- "$(cat "$job/candidate.path")")
-[[ $(cat "$control/formal.exit") == 0 ]]
-cp -- "$control/independent-cold256.json" control-cold256-sqlite.json
-sha256sum control-cold256-sqlite.json >control.sha256
 printf 'waiting-for-rotated-engram-pair\n' >collect.phase
 pid=$(cat "$job/queue.pid")
 deadline=$((SECONDS + 10800))
@@ -30,18 +33,21 @@ until [[ -s "$job/pair.exit" ]]; do
     ((SECONDS < deadline)) || exit 75
     sleep 20
 done
-[[ $(cat "$job/pair.exit") == 0 && $(cat "$candidate/formal.exit") == 0 ]]
+[[ $(cat "$job/pair.exit") == 0 && $(cat "$candidate/formal.exit") == 0 && $(cat "$control/formal.exit") == 0 ]]
 printf 'auditing-rotated-engram-pair\n' >collect.phase
+cp -- "$control/independent-$label.json" "control-$label-sqlite.json"
+sha256sum "control-$label-sqlite.json" >control.sha256
+cmp -- "$control/fixed-answer-$profile.json" "$candidate/fixed-answer-$profile.json"
 
 mapfile -t control_results < <(find "$control/runtime/results/sglang" -name accepted_phases.json -printf '%h\n')
 mapfile -t candidate_results < <(find "$candidate/runtime/results/sglang" -name accepted_phases.json -printf '%h\n')
 [[ ${#control_results[@]} == 1 && ${#candidate_results[@]} == 1 ]]
 python3 -B "$gaps" "${control_results[0]}" "${candidate_results[0]}" \
-    --reference-tools "$candidate/runtime" --profiles 262144 --control-label native-rotated-gate \
-    --candidate-label fused-rotated-epilogue >cold256-rotated-engram-stream-gaps.json
+    --reference-tools "$candidate/runtime" --profiles "$profile" --control-label native-rotated-gate \
+    --candidate-label fused-rotated-epilogue >"$label-rotated-engram-stream-gaps.json"
 python3 -B "$batches" "$control" "$candidate" \
-    --input-tokens 262144 >cold256-rotated-engram-prefill-batches.json
-cp -- "$candidate/independent-cold256.json" candidate-cold256-sqlite.json
+    --input-tokens "$profile" >"$label-rotated-engram-prefill-batches.json"
+cp -- "$candidate/independent-$label.json" "candidate-$label-sqlite.json"
 
 marker=V41_A3_FUSED_ROTATED_ENGRAM_EPILOGUE_ACTIVE
 for arm in "$control" "$candidate"; do
