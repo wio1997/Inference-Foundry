@@ -44,3 +44,5 @@ bash "$PACKED_DIR/run_deepinfer_pr285_single.sh" "$MODEL" "$POOL" formal
 首轮若在预热发生编译且正式窗口完成，使用[同机编译文件复验入口](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/run_deepinfer_metadata_seeded.sh)。按顺序传入任务根、新阶段目录、前一候选阶段目录、模型路径、设备锁和兼容锁。复验仅复制已验证同源运行的 Triton 文件，在合格正式结束后提交 128K 固定答案。[首轮快照](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-packed-schedule-formal-observed.json)
 
 迁移到另一授权节点后，使用[质量入口](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/run_relocated_metadata_quality.sh)核对同一候选的 128K 固定答案。先准备归档的 ARM64 运行包、六项模型控制摘要及质量客户端。入口重定位并校验 provider 和 W8A8 布局文件，构建完整的私有源目录再只读挂载。质量结果记录实际节点，与原同机性能数字分别核查。[运行包重定位](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/prepare_relocated_metadata_quality.py) · [迁移回执](../../reproduction/20261208/deepinfer-a3/deepinfer-critical-path/cold128-packed-schedule-seeded-formal.json)
+
+迁移后的 128K 正式对照先在同一节点补四提案 vLLM 参考。已核对冻结数据、客户端和权重控制摘要，待 DeepInfer 固定答案进程退出后再申请设备。此前节点上的 vLLM 只用于对应的历史同机对照。[新节点参考预检](../../reproduction/20261208/deepinfer-a3/vllm-same-host-reference/cold128-replacement-host-reference-preflight.json)
