@@ -1,0 +1,89 @@
+{
+  "scope": "DeepInfer ANY4 冷 32K，保存 32 条客户端首词后跨度。C16 单机混部，同机 vLLM 计分墙时作为约束。",
+  "sources": {
+    "main-host-deepinfer-cold32-any4-sqlite.json": "c1c54944052b76b2c3086ff33f641ba2c5bfba07e751a61346c124b4783d648a",
+    "main-host-deepinfer-vs-vllm-four-tier.json": "de88dd46254582436d12cb576730e7810b8e18894ae8fa50fa2364c29923af64"
+  },
+  "vllm_wall_s": 89.10506297001848,
+  "instant_first_token": {
+    "assumption": "每条请求均可即时得到首 token，并占一条流直至完成，允许任意顺序。",
+    "slot_requests_zero_based_in_source_timestamps": [
+      [
+        21,
+        27
+      ],
+      [
+        29,
+        31
+      ],
+      [
+        13,
+        19
+      ],
+      [
+        26,
+        0
+      ],
+      [
+        7,
+        1
+      ],
+      [
+        11,
+        30
+      ],
+      [
+        2,
+        4,
+        16
+      ],
+      [
+        14
+      ],
+      [
+        23,
+        5
+      ],
+      [
+        28,
+        25
+      ],
+      [
+        15
+      ],
+      [
+        17,
+        10
+      ],
+      [
+        22,
+        18
+      ],
+      [
+        8,
+        9
+      ],
+      [
+        6,
+        24,
+        3
+      ],
+      [
+        20,
+        12
+      ]
+    ],
+    "verified_wall_s": 88.78812363999896,
+    "comparison": "提供一个在 vLLM 目标内的排布，证明仅从现有首词后跨度无法排除达到该墙时。"
+  },
+  "existing_first_token": {
+    "assumption": "保留该轮最早首词时刻与每条首词后跨度，允许任意排布，并用流式工作量除以 16 作墙时下界。",
+    "earliest_first_token_s": 7.998949080007151,
+    "post_first_work_divided_by_concurrency_s": 85.50041429188423,
+    "minimum_possible_wall_s": 93.49936337189138,
+    "maximum_possible_output_tokens_per_s": 350.4622792955937,
+    "needed_earliest_first_token_advance_s_at_fixed_stream_spans": 4.394300401872897,
+    "maximum_earliest_first_token_s_at_fixed_stream_spans": 3.6046486781342537,
+    "comparison": "需加快首轮 Prefill 或缩短首词后跨度。给定的最早首词时刻和流式工作量本身足以排除达到 vLLM 墙时。"
+  }
+}
