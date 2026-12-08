@@ -1,0 +1,69 @@
+{
+  "scope": "同一 910C 节点，冷 32K/64K/128K/256K、C16、四提案、32×1024 正式窗口。",
+  "boundary": "三个客户端时段互斥。时段差含重叠方式与客户端输出，不能直接解释为某个设备算子可减少的时间。",
+  "source_sha256": {
+    "main-host-deepinfer-vs-vllm-four-tier.json": "de88dd46254582436d12cb576730e7810b8e18894ae8fa50fa2364c29923af64",
+    "main-host-deepinfer-cold64-any2-any4.json": "c1d4318011a2ea970c80cccd9a0ee7b310b60796f6c21f7f7c3b233315b33d30",
+    "main-host-deepinfer-cold128-any1-any4.json": "d6f0c44c42a93ce76cffe1ad0087673f26f448972b16d371f3307539b082903b",
+    "main-host-deepinfer-cold256-any1-any4.json": "3d582987a3a1a2d7e82efaf5e034b9fbe36b0e26ef7fcc684444d0ace06a268c"
+  },
+  "current_wall_gap": [
+    {
+      "input_tokens": 32768,
+      "deepinfer_any_interval": 1,
+      "deepinfer_tps": 240.72515863420432,
+      "vllm_tps": 367.74565785364604,
+      "extra_wall_seconds": 47.01697838999098,
+      "extra_seconds_by_client_state": {
+        "waiting_only": 3.5931039500283077,
+        "mixed": 33.23433873994509,
+        "streaming_only": 10.189535700017586
+      }
+    },
+    {
+      "input_tokens": 65536,
+      "deepinfer_any_interval": 4,
+      "deepinfer_tps": 173.377833368748,
+      "vllm_tps": 222.2638891950152,
+      "extra_wall_seconds": 41.569275320041925,
+      "extra_seconds_by_client_state": {
+        "waiting_only": 6.495849900064059,
+        "mixed": 25.544495210051537,
+        "streaming_only": 9.52893020992633
+      }
+    },
+    {
+      "input_tokens": 131072,
+      "deepinfer_any_interval": 4,
+      "deepinfer_tps": 101.37381921379534,
+      "vllm_tps": 131.04878132210175,
+      "extra_wall_seconds": 73.19498275005026,
+      "extra_seconds_by_client_state": {
+        "waiting_only": 13.58450419997098,
+        "mixed": 24.885413319978397,
+        "streaming_only": 34.72506523010088
+      }
+    },
+    {
+      "input_tokens": 262144,
+      "deepinfer_any_interval": 4,
+      "deepinfer_tps": 60.793147181954005,
+      "vllm_tps": 80.05904708303996,
+      "extra_wall_seconds": 129.7102185600088,
+      "extra_seconds_by_client_state": {
+        "waiting_only": 27.02692079002736,
+        "mixed": 91.50461989000905,
+        "streaming_only": 11.178677879972383
+      }
+    }
+  ],
+  "selected_experiment": {
+    "profile": 32768,
+    "change": "DeepInfer Prefill ANY 准入间隔 1→4",
+    "entrypoint": "queue_deepinfer_any4_cold32.sh",
+    "entrypoint_sha256": "cdb900c6ac9ca2ecc5b48d764306bf199d11ef6b0486f83c7fb10495c75e5b78",
+    "test": "核对同机吞吐、等待和流式阶段变化，并单独复核 16 条固定答案及 2 条短正控。",
+    "reason": "冷 32K 相差 47.02 秒，其中混跑 33.23 秒。保持全部现有首词后跨度时，即使理想安排，原组上限也仅 341.63 TPS，低于同机 vLLM 367.75 TPS。候选需验证能否减少流式阻塞。",
+    "status": "控制器通过输入校验，排队等待此前 xLLM 作业终态，尚无候选设备和性能结果。"
+  }
+}
