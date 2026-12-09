@@ -29,8 +29,12 @@ def mounts(argv):
             if token in {"-v", "--volume"}]
 
 
-def bind(stage, profile):
+def bind(stage, profile, scoped_128=False):
     expected_source, interval = PROFILES[profile]
+    if scoped_128:
+        if profile != 131072:
+            raise ValueError("The alternate scoped recipe is only verified for cold128K")
+        expected_source = SCOPED_SOURCE
     path = stage / "launch.sh"
     original = path.read_text()
     args = shlex.split(original)
@@ -59,9 +63,9 @@ def bind(stage, profile):
 
     candidate = stage / "owner-count-overlay/fuseep_dsv41.py"
     helper = stage / "owner-count-overlay/fuseep_owner_counts.py"
-    if profile != 65536 and digest(candidate) != PREPARED_BASE:
+    if expected_source == BASE_SOURCE and digest(candidate) != PREPARED_BASE:
         raise ValueError("Expected the device-probe wrapper")
-    if profile == 65536:
+    if expected_source == SCOPED_SOURCE:
         # The scoped-MegaMoE wrapper contains a distinct verified activation branch.
         # Require a byte-for-byte replay of the pinned transformation.
         from tempfile import TemporaryDirectory
@@ -93,5 +97,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", type=Path)
     parser.add_argument("profile", type=int, choices=tuple(PROFILES))
+    parser.add_argument("--scoped-128", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(bind(args.stage.resolve(strict=True), args.profile), indent=2))
+    print(json.dumps(bind(args.stage.resolve(strict=True), args.profile, args.scoped_128), indent=2))
