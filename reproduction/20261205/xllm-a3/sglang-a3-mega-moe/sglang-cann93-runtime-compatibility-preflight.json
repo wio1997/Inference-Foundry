@@ -1,0 +1,30 @@
+{
+  "scope": "CPU 验证。基于已用的 SGLang 镜像保留 PyTorch 2.13 和 TorchNPU 2.13，在隔离衍生镜像中装入已完成合成共享专家诊断的 CANN 9.3.0.P256 工具链。",
+  "sglang_image": {
+    "image_sha256": "08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517",
+    "sglang_source": "d0e354bb7a0a75f2bd72f3724431198abcd9304b",
+    "torch": "2.13.0+cpu",
+    "torch_npu": "2.13.0",
+    "sgl_kernel_npu": "2026.9.0"
+  },
+  "cann93_donor_image_sha256": "344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c",
+  "public_build_inputs": {
+    "sglang_dockerfile": "https://github.com/sgl-project/sglang/blob/main/docker/npu.Dockerfile",
+    "sgl_kernel_npu_pr": "https://github.com/sgl-project/sgl-kernel-npu/pull/1151",
+    "sgl_kernel_npu_pr_head": "d53a51fe27f864a85c957c4b023ff2bf58dcbf6a",
+    "sgl_kernel_npu_pr_status_at_check": "open",
+    "pr_tested_toolchain": "CANN 9.3.0-beta.1、PyTorch 2.13.0+cpu、torch_npu 2.13.0、arch22",
+    "cann_beta_arm64_manifest_sha256": "5748a8661899a5fa3d8675705adf65ce6b4f1994cca9c5230143ef6d9501fad9",
+    "official_sglang_registry_tags": {
+      "main-cann9.3.0-a3": [],
+      "cann9.3.0-a3-B060": [],
+      "main-cann9.2.0-a3": ["sha256:1db35f5538f89e24fb17ed05ea0f72224eaa039c6fb610f57ce78d28a408edc2"]
+    },
+    "architecture_boundary": "公开共享专家整模案例使用 950DT 的 MXFP4/MXFP8 路径，不能用于 910C W8A8 性能验收。"
+  },
+  "preflight_checks": [
+    "两个父镜像在本机逐个校验 SHA-256 和 ARM64。",
+    "仅切换候选进程加载的工具链路径，保持旧 SGLang/PyTorch 包。验证 2.13 运行时的 CPU 导入、CANN 9.3 绑定摘要与共享量化参数。",
+    "在 SGLang 整模运行前另行核对 arch22 的 INT8 QLI、SWA/CSA2 缓存、DSpark 图和端到端正确性。"
+  ]
+}
