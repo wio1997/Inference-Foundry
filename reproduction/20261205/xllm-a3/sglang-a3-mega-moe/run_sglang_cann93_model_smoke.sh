@@ -31,6 +31,10 @@ trap finish EXIT
 trap 'exit 143' TERM
 
 sha256sum --check --strict upload.sha256
+if [[ "$mode" == native-shared && -n "${SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS:-}" ]]; then
+    printf '%s\n' '6a8786f25310cb7cae3bbaae9b0303144320ba4396bff22f66c90e15050de661  sglang_shared_mega_moe.py' |
+        sha256sum --check --strict
+fi
 [[ $(cat "$reference/formal.exit") == 0 && $(cat "$prepared/preflight.exit") == 0 ]]
 read -r image arch <"$prepared/candidate-image.txt"
 [[ "$image" =~ ^sha256:[a-f0-9]{64}$ && "$arch" == arm64 ]]
