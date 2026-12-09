@@ -10,10 +10,10 @@ import statistics
 import sys
 
 
-def formal(accepted, load_times):
+def formal(accepted, load_times, input_tokens=32768):
     raw = accepted.read_bytes()
     bundle = json.loads(raw)
-    phase, = (v for v in bundle["phase_checks"] if v["phase"] == "formal" and v["input_tokens"] == 32768)
+    phase, = (v for v in bundle["phase_checks"] if v["phase"] == "formal" and v["input_tokens"] == input_tokens)
     assert (phase["successful"], phase["output_tokens"], phase["max_concurrency"]) == (32, 1024, 16)
     assert phase["exact_actual_inputs_match_shared_dataset"] and not phase["steady_activity"]["observed_activity"]
     details = (accepted.parent / phase["details"]).resolve(strict=True)
@@ -25,7 +25,7 @@ def formal(accepted, load_times):
         databases = {}
         for line in source.splitlines():
             row = json.loads(line)
-            assert (row["success"], row["input_tokens"], row["output_tokens"]) == (True, 32768, 1024)
+            assert (row["success"], row["input_tokens"], row["output_tokens"]) == (True, input_tokens, 1024)
             dbpath = (details.parent / "db_data" / row["db_name"]).resolve(strict=True)
             dbpath.relative_to(details.parent)
             if dbpath not in databases:
