@@ -1,0 +1,53 @@
+--- a/sglang_scheduler_trace.py
++++ b/sglang_scheduler_trace.py
+@@ -327,6 +327,7 @@
+         self.current = ()
+         self.latest_submission = None
+         self.following_worker_calls = None
++        self.following_profile = None
+         self.exports = SimpleQueue()
+         threading.Thread(target=self.write, name="request-trace-writer", daemon=True).start()
+ 
+@@ -499,12 +500,17 @@
+         return invoke
+     current = registry.current
+     following_calls = registry.following_worker_calls
++    following_profile = registry.following_profile
+     if not current and following_calls is None:
+         return invoke
+ 
+     def measured(*args, **kwargs):
+         start = CLOCK()
+-        result = invoke(*args, **kwargs)
++        if following_profile is None:
++            result = invoke(*args, **kwargs)
++        else:
++            from profile_following_prefill import capture, target
++            result = capture(scheduler, target(registry, *following_profile), invoke, args, kwargs)
+         end = CLOCK()
+         if following_calls is not None:
+             following_calls.append((start, end, source))
+@@ -713,11 +719,15 @@
+                     states.append(begin_run(trace, batch, match))
+         outer = registry.current
+         outer_following = registry.following_worker_calls
++        outer_profile = registry.following_profile
+         previous = probe_previous_decode_copy(self, registry) if role == "mixed" else None
+         before_copy = copy_readiness(previous) if previous is not None else None
+         following_calls = [] if previous is not None else None
+         registry.current = tuple((trace, fields) for trace, _, fields, _, _ in states)
+         registry.following_worker_calls = following_calls
++        registry.following_profile = (previous, batch) if (
++            previous is not None and os.environ.get("SGLANG_TASK18_PROFILE_FOLLOWING") == "1"
++        ) else None
+         try:
+             if not states and previous is None:
+                 return run(self, batch, *args, **kwargs)
+@@ -727,6 +737,7 @@
+         finally:
+             registry.current = outer
+             registry.following_worker_calls = outer_following
++            registry.following_profile = outer_profile
+         if previous is not None:
+             native_step = getattr(batch, "forward_iter", getattr(self, "forward_ct", None))
+             global_extend = getattr(batch, "is_extend_in_batch", None)
