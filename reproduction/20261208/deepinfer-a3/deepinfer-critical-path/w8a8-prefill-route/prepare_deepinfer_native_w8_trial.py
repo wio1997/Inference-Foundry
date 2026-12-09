@@ -4,7 +4,7 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
-from shutil import copy2
+from shutil import copy2, copytree
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -31,6 +31,7 @@ def prepare(reference, destination, patch):
     if (reference / "packed-source" / NATIVE).exists():
         raise ValueError("The reference arm already contains a native adapter")
     destination.mkdir()
+    copytree(reference / "packed-source", destination / "packed-source", symlinks=True)
     with TemporaryDirectory(dir=destination) as temp:
         checkout = Path(temp)
         for source, target in ((reference / "moe_candidate.py", MLP),
@@ -39,22 +40,19 @@ def prepare(reference, destination, patch):
             copy2(source, checkout / target)
         subprocess.run(["patch", "--batch", "-F0", "-p1", "-i", str(patch)],
                        cwd=checkout, check=True, capture_output=True)
-        for source, target in ((MLP, "moe_candidate.py"), (BUFFER, "userbuffer.py"),
-                               (NATIVE, "moe_native_w8_prefill.py")):
+        for source, target in ((MLP, Path("moe_candidate.py")), (BUFFER, Path("packed-source") / BUFFER),
+                               (NATIVE, Path("packed-source") / NATIVE)):
             path = checkout / source
             compile(path.read_bytes(), str(source), "exec")
-            copy2(path, destination / target)
+            output = destination / target
+            if output.is_symlink() or not output.parent.resolve().is_relative_to(destination.resolve()):
+                raise ValueError("Patched source would escape the private runtime tree")
+            copy2(path, output)
 
     for filename in REUSE:
         copy2(reference / filename, destination / filename)
-    (destination / "packed-source").symlink_to((reference / "packed-source").resolve(strict=True),
-                                               target_is_directory=True)
     old = '    -e DEEPINFER_TASK18_YOCO_COMMUNITY_ALLTOALL=1\n'
-    binding = (
-        old + "    -e DEEPINFER_NATIVE_W8A8_PREFILL=1\n"
-        '    -v "$launcher_dir/userbuffer.py:/deepinfer-source/' + str(BUFFER) + ':ro"\n'
-        '    -v "$launcher_dir/moe_native_w8_prefill.py:/deepinfer-source/' + str(NATIVE) + ':ro"\n'
-    )
+    binding = old + "    -e DEEPINFER_NATIVE_W8A8_PREFILL=1\n"
     launcher = (reference / "launch.sh").read_text()
     check = '    sha256sum --check --quiet packed-overlay.sha256\n'
     archive = '  cp "$packed_overlay/packed-overlay.sha256" "$out/packed-overlay.sha256"\n'
@@ -72,14 +70,15 @@ def prepare(reference, destination, patch):
     record.update(
         candidate_launcher_sha256=digest(start), rendered_moe_sha256=digest(destination / "moe_candidate.py"),
         native_w8_eager_prefill=True, native_w8_runtime_patch_sha256=digest(patch),
-        native_w8_userbuffer_sha256=digest(destination / "userbuffer.py"),
-        native_w8_operator_module_sha256=digest(destination / "moe_native_w8_prefill.py"),
+        native_w8_userbuffer_sha256=digest(destination / "packed-source" / BUFFER),
+        native_w8_operator_module_sha256=digest(destination / "packed-source" / NATIVE),
     )
     output = destination / "model-overlay.json"
     output.write_text(json.dumps(record, indent=2) + "\n")
     (destination / "native-w8-prefill.sha256").write_text(
         "".join(f"{digest(destination / filename)}  {filename}\n" for filename in
-                ("launch.sh", "moe_candidate.py", "userbuffer.py", "moe_native_w8_prefill.py", "model-overlay.json"))
+                ("launch.sh", "moe_candidate.py", Path("packed-source") / BUFFER,
+                 Path("packed-source") / NATIVE, "model-overlay.json"))
     )
     return {"reference_launcher": LAUNCH_SHA, "private_candidate_launcher": digest(start),
             "model_overlay": digest(output), "manifest": digest(destination / "native-w8-prefill.sha256")}
