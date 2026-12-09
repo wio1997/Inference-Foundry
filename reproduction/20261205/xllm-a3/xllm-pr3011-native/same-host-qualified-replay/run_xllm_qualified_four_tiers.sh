@@ -7,7 +7,8 @@ model=$(realpath -e -- "$2")
 pool=$(realpath -e -- "$3")
 preceding=$(realpath -e -- "$4")
 mode=${5:-preflight}
-[[ "$mode" == preflight || "$mode" == run ]]
+[[ "$mode" == preflight || "$mode" == run || "$mode" == resume-cold64-oom ]]
+external_tools=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd -- "$root"
 (cd -- "$model" && sha256sum --strict --quiet -c "$root/model-controls.sha256")
 sha256sum --strict --quiet -c workload.sha256
@@ -23,22 +24,68 @@ export TASK18_LEGACY_NPU_LOCK_DIR=${TASK18_LEGACY_NPU_LOCK_DIR:-}
 export TASK18_MAX_IDLE_HBM_MIB=${TASK18_MAX_IDLE_HBM_MIB:-16384}
 touch -- log/cold32-benchmark.lock
 
-if [[ "$mode" == run ]]; then
+exit_file=four-tiers.exit
+if [[ "$mode" == resume-cold64-oom ]]; then
+    exit_file=four-tiers-resume.exit
+fi
+if [[ "$mode" != preflight ]]; then
     exec {guard}>four-tiers.lock
     flock -n "$guard"
     finish() {
         local code=$?
-        printf '%s\n' "$code" >four-tiers.exit.next
-        mv -f -- four-tiers.exit.next four-tiers.exit
+        printf '%s\n' "$code" >"$exit_file.next"
+        mv -f -- "$exit_file.next" "$exit_file"
     }
     trap finish EXIT
     trap 'exit 143' TERM
     [[ $(cat "$preceding/vllm-reference.exit") == 0 ]]
 fi
 
+if [[ "$mode" == resume-cold64-oom ]]; then
+    [[ $(cat four-tiers.exit) == 1 && -s replay-qualified-32768.json && ! -e replay-qualified-65536.json ]]
+    failed_stage=$(realpath -e -- "$(cat stage-65536.path)")
+    failed_run=$(realpath -e -- "$(cat "$failed_stage/run.path")")
+    [[ "$failed_run" == "$root"/xllm-a3-pr3011-run.* ]]
+    [[ -s "$failed_run/aisbench/warmup_65536_validated.json" && ! -e "$failed_run/aisbench/formal_65536_validated.json" ]]
+    grep -qF 'Tried to allocate 1.96 GiB' "$failed_run/rank-12.log"
+    grep -qF 'Tried to allocate 1.96 GiB' "$failed_run/rank-14.log"
+    [[ -z $(docker ps -aq --filter "name=task18-xllm-${failed_run##*/}") ]]
+    cp -p -- stage-65536.path stage-65536-oom.path
+    cp -p -- score-65536.log score-65536-oom.log
+    recovered_runner=$(mktemp -p "$root" run-replay-65536-5gib.XXXXXX.sh)
+    python3 -B - "$root/run-replay-65536.sh" "$recovered_runner" >cold64-oom-recovery-launch.json <<'PY'
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+source, output = map(Path, sys.argv[1:])
+original = source.read_bytes()
+before = b'  kv_cache_budget=5905580032\n'
+after = b'  kv_cache_budget=5368709120\n'
+if original.count(before) != 1 or after in original:
+    raise ValueError('Expected the pinned 5.5 GiB cold 64K runner')
+updated = original.replace(before, after)
+output.write_bytes(updated)
+print(json.dumps({'baseline_sha256': sha256(original).hexdigest(),
+                  'recovery_sha256': sha256(updated).hexdigest(),
+                  'kv_cache_bytes': [5905580032, 5368709120]}, indent=2))
+PY
+fi
+
 for profile in 32768 65536 131072 262144; do
     source_stage="$root/replay/$profile"
     runner="$root/run-replay-$profile.sh"
+    verifier="$root/verify_xllm_replay_result.py"
+    verification_args=()
+    if [[ "$mode" == resume-cold64-oom ]]; then
+        [[ ! -s "replay-qualified-$profile.json" ]] || continue
+        if [[ "$profile" == 65536 ]]; then
+            runner=$recovered_runner
+            verifier="$external_tools/verify_xllm_replay_result.py"
+            verification_args+=(--kv-budget-bytes 5368709120)
+        fi
+    fi
     bash -n "$runner"
     [[ -x "$source_stage/xllm" && -s "$source_stage/run_xllm_aisbench.py" ]]
     [[ -s "$source_stage/deepseek_v41.py" && -s "$source_stage/deepseek_v41_engram.py" ]]
@@ -75,6 +122,6 @@ for profile in 32768 65536 131072 262144; do
     )
     run=$(realpath -e -- "$(cat "$stage/run.path")")
     cmp -- "$source_stage/fixed-answer.json" "$run/fixed-answer-$profile.json"
-    python3 -B "$root/verify_xllm_replay_result.py" "$source_stage" "$run" "$profile" >"replay-qualified-$profile.json.next"
+    python3 -B "$verifier" "$source_stage" "$run" "$profile" "${verification_args[@]}" >"replay-qualified-$profile.json.next"
     mv -- "replay-qualified-$profile.json.next" "replay-qualified-$profile.json"
 done

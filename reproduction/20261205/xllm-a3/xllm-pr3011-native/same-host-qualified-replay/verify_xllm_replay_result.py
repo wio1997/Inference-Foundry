@@ -7,7 +7,7 @@ from pathlib import Path
 import shlex
 
 
-def rank_fingerprints(run):
+def rank_fingerprints(run, kv_budget=None):
     by_rank = {}
     for rank in range(16):
         argv = shlex.split((run / f"rank-{rank}.argv").read_text())
@@ -17,6 +17,11 @@ def rank_fingerprints(run):
         engine_index = argv.index(executable)
         command = [*argv[:engine_index], "<xllm>"]
         names = set()
+        if kv_budget is not None:
+            actual_budget = f"--max_cache_size={kv_budget}"
+            if argv.count(actual_budget) != 1:
+                raise ValueError(f"Unexpected recovered KV budget on rank {rank}")
+            argv[argv.index(actual_budget)] = "--max_cache_size=5905580032"
         for arg in argv[engine_index + 1:]:
             flag, separator, value = arg.partition("=")
             if flag in {"--model", "--draft_model"}:
@@ -45,17 +50,20 @@ def check_window(run, phase, profile, count):
     return {"evidence_sha256": sha256(raw).hexdigest(), "timing": score["timing"]}
 
 
-def verify(source, run, profile):
+def verify(source, run, profile, kv_budget=None):
     expected = json.loads((source / "rank-command-sha256.json").read_text())
-    if expected != rank_fingerprints(run):
+    if expected != rank_fingerprints(run, kv_budget):
         raise ValueError("One or more rank commands differ from the donor")
     quality = (run / f"fixed-answer-{profile}.json").read_bytes()
     if quality != (source / "fixed-answer.json").read_bytes():
         raise ValueError("Fixed answers differ from the selected configuration")
-    return {"input_tokens": profile, "rank_count": len(expected),
-            "fixed_answer_sha256": sha256(quality).hexdigest(),
-            "warmup": check_window(run, "warmup", profile, 16),
-            "formal": check_window(run, "formal", profile, 32)}
+    result = {"input_tokens": profile, "rank_count": len(expected),
+              "fixed_answer_sha256": sha256(quality).hexdigest(),
+              "warmup": check_window(run, "warmup", profile, 16),
+              "formal": check_window(run, "formal", profile, 32)}
+    if kv_budget is not None:
+        result["kv_budget_bytes"] = kv_budget
+    return result
 
 
 if __name__ == "__main__":
@@ -63,9 +71,10 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("run", type=Path, nargs="?")
     parser.add_argument("profile", type=int, nargs="?")
+    parser.add_argument("--kv-budget-bytes", type=int, choices=(5368709120,))
     args = parser.parse_args()
     if args.run is None:
-        result = rank_fingerprints(args.source.resolve(strict=True))
+        result = rank_fingerprints(args.source.resolve(strict=True), args.kv_budget_bytes)
     else:
-        result = verify(args.source, args.run.resolve(strict=True), args.profile)
+        result = verify(args.source, args.run.resolve(strict=True), args.profile, args.kv_budget_bytes)
     print(json.dumps(result, indent=2))

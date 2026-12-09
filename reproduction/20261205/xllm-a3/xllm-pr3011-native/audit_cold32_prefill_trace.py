@@ -19,7 +19,7 @@ DECISION = re.compile(
 )
 
 
-def collect_requests(lines, completion, timestamp, start, end, timezone):
+def collect_requests(lines, completion, timestamp, start, end, timezone, count=32):
     requests = {}
     for line in lines:
         m = completion.search(line)
@@ -32,24 +32,27 @@ def collect_requests(lines, completion, timestamp, start, end, timezone):
             raise ValueError("Repeated completion for a diagnostic request")
         arrival = finish - float(m["total"]) / 1000
         requests[m["id"]] = arrival, arrival + float(m["ttft"]) / 1000, finish
-    if len(requests) != 32:
-        raise ValueError("Expected 32 cold full-length server completions")
+    if len(requests) != count:
+        raise ValueError(f"Expected {count} cold full-length server completions")
     return requests
 
 
-def audit(run, parser256, completion_auditor, timezone):
-    validation = (run / "aisbench/formal_32768_validated.json").read_bytes()
+def audit(run, parser256, completion_auditor, timezone, phase="formal"):
+    validation = (run / f"aisbench/{phase}_32768_validated.json").read_bytes()
     receipt = json.loads(validation)
+    count = 16 if phase == "warmup" else 32
     if (not receipt["steady_activity_passed"]
             or not receipt["xllm_counters"]["zero_prefix_hits_with_expected_admissions"]):
         raise ValueError("The diagnostic requires a cold, steady window")
+    if (receipt["request"]["successful"], receipt["request"]["max_concurrency"]) != (count, 16):
+        raise ValueError("Unexpected request volume or concurrency for the selected phase")
     timing=receipt["timing"]
     start, end = timing["SQLite_first_request_wall"], timing["SQLite_last_request_wall"]
     log=(run / "rank-0.log").read_bytes()
     lines=log.decode(errors="replace").splitlines()
     helper=run_path(str(parser256))
     completion=run_path(str(completion_auditor))["COMPLETION"]
-    completions=collect_requests(lines,completion,helper["timestamp"],start,end,timezone)
+    completions=collect_requests(lines,completion,helper["timestamp"],start,end,timezone,count)
     decisions=defaultdict(list)
     at_budget=Counter()
     for line in lines:
@@ -81,6 +84,7 @@ def audit(run, parser256, completion_auditor, timezone):
         requests.append(row)
     return {
         "scope":"Primary 910C cold 32K C16 host trace. This is a diagnostic window, not a performance score. Scheduler timestamps are not device intervals.",
+        "phase":phase,
         "qualification_sha256":sha256(validation).hexdigest(),
         "server_log_sha256":sha256(log).hexdigest(),
         "round_budget_denial_samples":dict(at_budget),"requests":requests,
@@ -92,5 +96,6 @@ if __name__=="__main__":
     for name in ("run","parser256","completion_auditor"):
         parser.add_argument(name,type=Path)
     parser.add_argument("--server-timezone",required=True)
+    parser.add_argument("--phase",choices=("warmup","formal"),default="formal")
     args=parser.parse_args()
-    print(json.dumps(audit(args.run,args.parser256,args.completion_auditor,ZoneInfo(args.server_timezone)),indent=2))
+    print(json.dumps(audit(args.run,args.parser256,args.completion_auditor,ZoneInfo(args.server_timezone),args.phase),indent=2))

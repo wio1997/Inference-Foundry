@@ -71,6 +71,8 @@ def compare(work, reference_path, reference_sha, expected_host):
                        xllm_replay_receipt_sha256=digest(proof_path),
                        fixed_answer_sha256=proof['fixed_answer_sha256'],
                        xllm_above_vllm=metrics[score] > reference_metrics[score])
+            if 'kv_budget_bytes' in proof:
+                row['xllm_recovered_kv_budget_bytes'] = proof['kv_budget_bytes']
         result.append(row)
     return {'reference_receipt_sha256': reference_sha, 'input_tokens_by_tier': list(LENGTHS),
             'qualified_xllm_tiers': sum('xllm' in row for row in result), 'tiers': result}
