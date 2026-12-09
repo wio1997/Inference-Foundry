@@ -4,6 +4,8 @@
 
 主验收机冷 32K 的串行有效行方案为 360.59 输出 token/s，同机 vLLM 为 367.75。复用派发缓冲后固定答案一致，吞吐降至 293.13（−18.71%），32 条正式请求的验词轮数从 9,272 增至 10,197。原串行复测为 308.27，固定答案一致。两次串行结果相差 52.31 TPS，验收矩阵仍列最高合格观测 360.59。 [串行复测](reproduction/20261205/xllm-a3/xllm-pr3011-native/primary-cold32-serial-shared-repeat-qualified.json) [派发缓冲对照](reproduction/20261205/xllm-a3/xllm-pr3011-native/primary-cold32-reuse-dispatch-qualified.json) · [服务端验词计数](reproduction/20261205/xllm-a3/xllm-pr3011-native/primary-cold32-reuse-dispatch-speculation-counts.json)
 
+两次串行冷 32K 正式的 32 条输入逐字节相同，服务端温度均为 0，32 条长输出均有差异，共同前缀中位数为 2 字符。现已接续短输出 C1/C16 对照。 [真实输入及输出复算](reproduction/20261205/xllm-a3/xllm-pr3011-native/primary-cold32-payload-repeat-qualified.json)
+
 | 入口 | 内容 |
 | --- | --- |
 | [复现环境与启动步骤](docs/task-18-xllm/REPRODUCTION.md) | 官方 A3 镜像、精确源码与运行包、512 行 Engram 门控、冷负载和核查命令 |

@@ -1,0 +1,22 @@
+{
+  "scope": "同一主验收机三次合格冷 32K 正式窗口，C16、四提案、1024 输出。对照第一次串行、相同配置复测、复用派发缓冲。",
+  "server_temperatures": {"original": {"0": 32}, "repeat": {"0": 32}, "reuse_dispatch": {"0": 32}},
+  "all_32_actual_payloads_match": true,
+  "exact_full_output_matches": {"repeat_vs_original": 0, "reuse_dispatch_vs_original": 0},
+  "common_prefix_chars_median": {"repeat_vs_original": 2, "reuse_dispatch_vs_original": 5},
+  "clock_matching": {
+    "join": "在同一单调时钟投影的正式段内，完成墙时差不超过 5 毫秒且只容许唯一对应。密集完成造成歧义的请求未配验词计数，照常计入输出内容比较。",
+    "unique_completion_counts": {"original": 28, "repeat": 30, "reuse_dispatch": 30},
+    "payloads_with_counters_on_both_arms": {"repeat_vs_original": 26, "reuse_dispatch_vs_original": 27}
+  },
+  "independent_frozen_fixed_answers": "两次串行和缓冲复用的 16 个固定答案与 2 个短正控摘要一致。长输出观察比较自由生成内容。",
+  "source": "primary-cold32-payload-repeat-audit.json",
+  "source_sha256": "5ebbc0f0e21e4fd2b592eb1b070bde2c88d399b20a592e08401c392c91a9ba9f",
+  "interpretation": "两个名义相同的温度零窗口，生成内容在开头即出现差异，验词工作量因此不可视为常数。当前证据不能定位输入相同的首次差异发生在 Prefill、目标模型数值还是 Verify。先用固定请求 ID 的短前缀复验区分 C1 与 C16。",
+  "controlled_diagnostic": {
+    "scope": "保留原模型、调度与锁；四条冻结输入执行两轮 C1，十六条冻结输入执行两轮 C16，并复用其中四条跨并发比较。固定温度 0、16 输出，不计入吞吐矩阵。",
+    "files": ["queue_cold32_qualified_engine_repeat.sh", "probe_xllm_cold32_prefix_repeat.py"],
+    "upload_manifest_sha256": "e1ba398ce24c95073f4c068a8c101d872c7785b3ca4faebada3b5f93fbbe0f4b",
+    "status": "主验收机沿用串行有效行配置起服，短输出结果待收。"
+  }
+}

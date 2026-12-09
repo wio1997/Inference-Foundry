@@ -17,6 +17,7 @@ case "$mode" in
     mc2-cold32) predecessor_kind=pacing ;;
     separate-shared-prefill) predecessor_kind=pair ;;
     repeat-serial-shared-prefill) predecessor_kind=primary ;;
+    prefix-diagnostic-shared-prefill) predecessor_kind=repeat ;;
     overlap-shared-prefill) predecessor_kind=pair ;;
     reuse-dispatch-shared-prefill) predecessor_kind=primary ;;
     *) exit 64 ;;
@@ -103,6 +104,27 @@ PY
     sha256sum "$ranks" "$revised_runner" >mc2-launchers.sha256
     runner=$revised_runner
 fi
+if [[ "$mode" == prefix-diagnostic-shared-prefill ]]; then
+    diagnostic_runner=$(mktemp -- "$root/run-pr3011-cold32-prefix-diagnostic.XXXXXX.sh")
+    python3 -B - "$runner" "$diagnostic_runner" <<'PY'
+from pathlib import Path
+import sys
+
+original, diagnostic = map(Path, sys.argv[1:])
+source = original.read_text()
+anchor = 'date -Iseconds >"$run/smoke-passed"\n'
+if source.count(anchor) != 1:
+    raise ValueError("Expected the pinned launcher readiness boundary")
+extra = """python3 -B "$TASK18_PREFIX_DIAGNOSTIC" "$TASK18_PREFIX_SOURCE_RUN" "$run" >"$run/prefix-diagnostic.json.next"
+mv -f -- "$run/prefix-diagnostic.json.next" "$run/prefix-diagnostic.json"
+exit 0
+"""
+diagnostic.write_text(source.replace(anchor, anchor + extra, 1))
+PY
+    bash -n "$diagnostic_runner"
+    runner=$diagnostic_runner
+    export TASK18_PREFIX_DIAGNOSTIC="$job/probe_xllm_cold32_prefix_repeat.py"
+fi
 
 printf 'waiting-for-predecessor-%s\n' "$mode" >repeat.phase
 pid=$(cat "$predecessor/$predecessor_kind.pid")
@@ -113,6 +135,10 @@ until [[ -s "$predecessor/$predecessor_kind.exit" ]]; do
     sleep 30
 done
 [[ $(cat "$predecessor/$predecessor_kind.exit") == 0 ]] || exit 77
+if [[ "$mode" == prefix-diagnostic-shared-prefill ]]; then
+    export TASK18_PREFIX_SOURCE_RUN
+    TASK18_PREFIX_SOURCE_RUN=$(realpath -e -- "$(cat "$predecessor/repeat-run.path")")
+fi
 
 export XLLM_RUNTIME_PROFILE=pr3011 TASK18_LEGACY_NPU_LOCK_DIR="$legacy"
 export TASK18_XLLM_DEVICE_WAIT_SECONDS=2700 TASK18_XLLM_PR3011_SCHEDULER_SHA="$engine_sha"
@@ -127,6 +153,12 @@ TASK18_XLLM_PR3011_RUN_STAGE="$arm" TASK18_XLLM_PR3011_SCHEDULER_ENGINE="$arm/xl
 run=$(realpath -- "$(cat "$arm/run.path")")
 [[ "$run" == "$root"/xllm-a3-pr3011-run.* ]]
 [[ $(cat "$run/exclusive-decode-opportunity.txt") == 0 ]]
+if [[ "$mode" == prefix-diagnostic-shared-prefill ]]; then
+    [[ -s "$run/prefix-diagnostic.json" ]]
+    printf '%s\n' "$run" >repeat-run.path
+    printf 'primary-cold32-prefix-diagnostic-complete\n' >repeat.phase
+    exit 0
+fi
 cmp -- "$original/fixed-answer-32768.json" "$run/fixed-answer-32768.json"
 printf '%s\n' "$run" >repeat-run.path
 if [[ "$mode" == eager-cap2048 ]]; then
