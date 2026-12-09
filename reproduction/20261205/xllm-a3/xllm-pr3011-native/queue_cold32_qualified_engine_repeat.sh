@@ -16,6 +16,7 @@ case "$mode" in
     eager-cap2048) predecessor_kind=queue ;;
     mc2-cold32) predecessor_kind=pacing ;;
     separate-shared-prefill) predecessor_kind=pair ;;
+    overlap-shared-prefill) predecessor_kind=pair ;;
     *) exit 64 ;;
 esac
 cd -- "$job"
@@ -60,10 +61,14 @@ if [[ "$mode" == eager-cap2048 ]]; then
     printf '%s\n' "$overlay" >eager-overlay.path
     export TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY="$overlay/deepseek_v41.py"
 fi
-if [[ "$mode" == separate-shared-prefill ]]; then
+if [[ "$mode" == *-shared-prefill ]]; then
     overlay=$(mktemp -d -- "$root/cold32-separate-shared-prefill.XXXXXX")
     base_model="$root/reference-images/xllm-a3-pr3011/package/xllm/python/models/deepseek_v41.py"
-    python3 -B "$job/prepare_cold32_prefill_shared_expert.py" "$base_model" "$overlay/deepseek_v41.py"
+    prepare_args=()
+    if [[ "$mode" == overlap-shared-prefill ]]; then
+        prepare_args+=(--overlap)
+    fi
+    python3 -B "$job/prepare_cold32_prefill_shared_expert.py" "$base_model" "$overlay/deepseek_v41.py" "${prepare_args[@]}"
     printf '%s\n' "9b5a121dd9ec4810a8ed861e101115a6468de4a2ea8a97714076fa55209ef3a2  $root/run_xllm_aisbench.py" |
         sha256sum --check --strict
     cp -p -- "$root/run_xllm_aisbench.py" "$overlay/"
@@ -138,7 +143,7 @@ for rank in range(16):
 print(json.dumps({"verified_rank_configs": 16, "enable_mega_moe": False, "enable_fused_mc2": 1}))
 PY
 fi
-if [[ "$mode" == separate-shared-prefill ]]; then
+if [[ "$mode" == *-shared-prefill ]]; then
     [[ $(cat "$run/mega-moe-eager-overlay.sha256") == "$(cut -d ' ' -f1 prefill-shared-overlay.sha256)" ]]
     grep -H -m1 -F TASK18_PREFILL_SHARED_EXPERT "$run"/rank-*.log >prefill-shared-expert-observed.log
 fi
