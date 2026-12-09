@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+stage=$(realpath -e -- "$1")
+reference=$(realpath -e -- "$2")
+prepared=$(realpath -e -- "$3")
+pool=$(realpath -e -- "$4")
+export TASK18_LEGACY_NPU_LOCK_DIR
+TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e -- "$5")
+cd "$stage"
+exec {guard}>smoke.lock
+flock -n "$guard"
+name="task18-sglang-cann93-model-${stage##*.}"
+image=
+finish() {
+    local status=$?
+    if [[ -n "$image" && $(docker inspect --format '{{index .Config.Labels "task18.run"}} {{.Image}}' "$name" 2>/dev/null || true) == "$name $image" ]]; then
+        docker stop --time 30 "$name" >/dev/null 2>&1 || true
+        docker logs "$name" >docker.log 2>&1 || true
+        docker rm "$name" >/dev/null 2>&1 || true
+    fi
+    printf '%s\n' "$status" >smoke.exit.next
+    mv -f smoke.exit.next smoke.exit
+}
+trap finish EXIT
+trap 'exit 143' TERM
+
+sha256sum --check --strict upload.sha256
+[[ $(cat "$reference/formal.exit") == 0 && $(cat "$prepared/preflight.exit") == 0 ]]
+read -r image arch <"$prepared/candidate-image.txt"
+[[ "$image" =~ ^sha256:[a-f0-9]{64}$ && "$arch" == arm64 ]]
+printf '%s\n' \
+    "7267c3b4b8db1c9aad6e773088798b6adbe5d986a3fb3219980be4657e67fd92  $reference/launch.sh" \
+    "cfb52895212cac5bcf38de5eb6db13c4fc32a8ec0e6034b9f9eca59134165bbc  $reference/inputs.sha256" \
+    "e3d3b6757ecc179d66ccba33e25b97d38262fb0c13d7d52c5f83a0257ec3303a  $reference/probe_deepinfer_head32_quality.py" |
+    sha256sum --check --strict
+(cd "$reference" && sha256sum --check --strict --quiet inputs.sha256)
+cp -a --reflink=auto "$reference"/{runtime,overlay,external-inputs,peer-support,probe_deepinfer_head32_quality.py} .
+while read -r _ file; do
+    if [[ ! -f "$stage/$file" ]]; then
+        mkdir -p -- "$(dirname -- "$stage/$file")"
+        cp -p -- "$reference/$file" "$stage/$file"
+    fi
+done <"$reference/inputs.sha256"
+(cd "$stage" && sha256sum --check --strict --quiet "$reference/inputs.sha256")
+cp -p inspect_shared_model.py probe_deepinfer_head32_quality.py overlay/
+model=$(realpath -e -- "$(cat "$reference/model.path")")
+(cd "$model" && sha256sum --check --strict --quiet "$stage/peer-support/model-controls.sha256")
+python3 -B - "$reference" "$stage" "$name" "$image" <<'PY' >launch-review.json
+from hashlib import sha256
+import json
+from pathlib import Path
+import shlex
+import sys
+
+old, stage = map(Path, sys.argv[1:3])
+name, image = sys.argv[3:]
+args = shlex.split((old / "launch.sh").read_text())
+assert args[:2] == ["docker", "run"] and " --enable-decoder-swa-bounded-replay" in args[-1]
+base = "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517"
+assert args.count(base) == 1
+args = [part.replace(str(old), str(stage)) for part in args]
+args[args.index(base)] = image
+args[args.index("--name") + 1] = name
+run_label, = (i for i, value in enumerate(args) if value.startswith("task18.run="))
+args[run_label] = "task18.run=" + name
+old_toolkit, new_toolkit = "/usr/local/Ascend/cann-9.2.0", "/usr/local/Ascend/cann-9.3.0.P256"
+assert args[-1].count(old_toolkit) == 3
+args[-1] = args[-1].replace(old_toolkit, new_toolkit)
+overlay = stage / "external-inputs/1-a3_fuseep_startup.py"
+raw = overlay.read_bytes()
+assert sha256(raw).hexdigest() == "1edf0efd4debd22d7ffba9fb9210a38a7d9814730383d0a0e5fe3e0090288789"
+anchor = "            assert out.shape == x.shape and torch.isfinite(out).all().item()\n"
+source = raw.decode()
+assert source.count(anchor) == 1
+source = source.replace(anchor, anchor + """            from inspect_shared_model import inspect_shared_model
+            inspect_shared_model(model_runner.model)
+""", 1)
+compile(source, str(overlay), "exec")
+overlay.write_text(source)
+output = stage / "cann93-output"
+output.mkdir()
+for key in ("TRITON_CACHE_DIR", "TORCH_EXTENSIONS_DIR", "XDG_CACHE_HOME"):
+    at, = (i for i, value in enumerate(args) if value.startswith(key + "="))
+    (output / key.lower()).mkdir()
+    args[at] = f"{key}=/cann93-output/{key.lower()}"
+at = args.index("--entrypoint")
+args[at:at] = [
+    "--tmpfs", old_toolkit + ":ro",
+    "-v", f"{output}:/cann93-output",
+]
+for i in range(1, len(args)):
+    if args[i - 1] == "-v":
+        mount, _, destination = args[i].partition(":")
+        if not Path(mount).exists():
+            raise ValueError(f"Missing launch mount {destination}")
+launch = shlex.join(args) + "\n"
+(stage / "launch.sh").write_text(launch)
+print(json.dumps({
+    "image": image, "baseline_launch_sha256": sha256((old / "launch.sh").read_bytes()).hexdigest(),
+    "candidate_launch_sha256": sha256(launch.encode()).hexdigest(),
+    "startup_overlay_sha256": sha256(source.encode()).hexdigest(),
+}, indent=2))
+PY
+bash -n launch.sh
+printf '%s\n' "$name" >name
+printf 'acquiring-full-node\n' >smoke.phase
+source ./acquire_910c_node.sh
+acquire_910c_node "$pool" "$stage/device-ownership-before.txt" 1200 full
+[[ -z $(ss -Hl 'sport = :18167') ]]
+[[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
+
+printf 'starting-cann93-model\n' >smoke.phase
+bash launch.sh >server.log 2>&1 &
+pid=$!
+deadline=$((SECONDS + 1800))
+until curl --fail --silent --noproxy '*' --max-time 8 http://127.0.0.1:18167/health >health.txt; do
+    kill -0 "$pid" && ((SECONDS < deadline)) || exit 76
+    sleep 15
+done
+timeout --kill-after=10 240 docker exec -i -e no_proxy=127.0.0.1,localhost "$name" python3 -B - >short-controls.json <<'PY'
+import json
+from runpy import run_path
+from tokenizers import Tokenizer
+
+fixtures = run_path("/tail-code/probe_deepinfer_head32_quality.py")
+tokenizer = Tokenizer.from_file("/model/tokenizer.json")
+results = fixtures["evaluate"](
+    fixtures["short_controls"](tokenizer), "http://127.0.0.1:18167/v1/completions"
+)
+assert len(results) == 2 and all(case["exact_rendered_answer"] for case in results)
+print(json.dumps(results, indent=2))
+PY
+grep -F TASK18_SHARED_MODEL_LAYOUT server.log >shared-model-layout.jsonl
+printf 'cann93-model-short-controls-verified\n' >smoke.phase
