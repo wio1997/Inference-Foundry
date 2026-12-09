@@ -1,0 +1,28 @@
+{
+  "scope": "同一主验收机冷 256K，C16、四提案、1024 输出，DeepInfer 开启空槽票。硬件、模型、扩展及其余启动参数相同，仅 Prefill 批处理 token 上限从 8192 改为 12288。",
+  "output_tps": {"qualified_8192": 68.96130805670063, "diagnostic_12288": 59.07903917697789},
+  "wall_seconds": {"qualified_8192": 475.16500082999937, "diagnostic_12288": 554.6467995500025},
+  "diagnostic_minus_qualified_client_wall_state_seconds": {
+    "waiting_only": -2.96369573999709,
+    "mixed": 89.3178094399991,
+    "streaming_only": -6.87231498099892
+  },
+  "latency_ms": {
+    "qualified_8192": {"ttft_mean": 105840.2, "ttft_p99": 211052.9, "tpot_mean": 124.3, "tpot_p99": 308.8},
+    "diagnostic_12288": {"ttft_mean": 170582.5, "ttft_p99": 259954.0, "tpot_mean": 73.7, "tpot_p99": 157.8}
+  },
+  "diagnostic_gates": {
+    "warmup": {"successful_requests": 16, "new_compile_files": 384, "new_npu_binaries": 48},
+    "formal": {"successful_requests": 32, "new_compile_files": 0},
+    "fixed_answers_equal_sha256": "de95a97ae3dd720967aaa22c0742bfbc99ccaf8433c73fe16df116fd51ea533b",
+    "periodic_formal_prefill_samples": 0,
+    "formal_configured_batch_token_budget": 12288
+  },
+  "evidence": {
+    "qualified_8192": "primary-cold256-slot-vote-on-sqlite.json",
+    "qualified_8192_sha256": "9546f21c5aa7fa8ebd61834bc80a6e83be25679e520f69c6fcda3035f618ce89",
+    "diagnostic_12288": "primary-cold256-prefill12288-formal-diagnostic.json",
+    "diagnostic_12288_sha256": "ea113ae79f579135c7a3e228ea0ecb859e80b017d9e04d0d244cc18b5de79bb1"
+  },
+  "decision": "12K 诊断的整轮吞吐偏低且首字回退。暂保留 8K。未以这次非稳态预热的结果替换正式矩阵。周期样本没有覆盖 Prefill，不能将配置上限当作实测组批大小。"
+}
