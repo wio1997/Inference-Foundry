@@ -15,8 +15,8 @@ trap finish EXIT
 trap 'exit 143' TERM
 
 sha256sum --check --strict upload.sha256
-sglang=quay.io/ascend/sglang:cann9.2.0-a3-20261111
-cann=task18-xllm-a3-current:44f3ca5ed6fd
+sglang=${TASK18_SGLANG_BASE:-quay.io/ascend/sglang:cann9.2.0-a3-20261111}
+cann=${TASK18_CANN_BASE:-task18-xllm-a3-current:44f3ca5ed6fd}
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$sglang") == \
    'sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517 arm64' ]]
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$cann") == \
@@ -25,14 +25,16 @@ candidate="task18-sglang-cann93-runtime:${stage##*.}"
 
 printf 'building-isolated-sglang-cann93-runtime\n' >preflight.phase
 timeout --kill-after=30 1800 docker build --pull=false --network=none \
+    --build-arg "SGLANG_BASE=$sglang" --build-arg "CANN_BASE=$cann" \
     --file Dockerfile.cann93-runtime-check --tag "$candidate" . >build.log 2>&1
 docker image inspect --format '{{.Id}} {{.Architecture}}' "$candidate" >candidate-image.txt
 
 printf 'checking-torch-and-cann93-provider-on-cpu\n' >preflight.phase
-timeout --kill-after=20 360 docker run --rm --runtime runc --network none \
+timeout --kill-after=20 360 docker run -i --rm --runtime runc --network none \
     --cpus 4 --memory 24g --label task=TASK-18 --cap-drop ALL \
     --security-opt no-new-privileges --security-opt seccomp=unconfined \
     -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro \
+    --tmpfs /usr/local/Ascend/cann-9.2.0:ro \
     -v "$stage:/task" -w /task -e ASCEND_VISIBLE_DEVICES=void \
     -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 -e OMP_NUM_THREADS=1 \
     -e MAX_JOBS=2 -e TORCH_EXTENSIONS_DIR=/task/extension-cache \
@@ -71,7 +73,9 @@ source = Path(module.__file__).resolve()
 assert sha256(source.read_bytes()).hexdigest() == "13820e696876bc955c1bc09932264b06eae6fbb29c953347143040599fb05473"
 assert "shared_expert_quant_out_dtype" in signature(module.mega_moe).parameters
 maps = Path("/proc/self/maps").read_text()
-assert "/cann-9.2.0/" not in maps
+old_libraries = sorted({Path(line.split()[-1]).name for line in maps.splitlines()
+                        if "/cann-9.2.0/" in line})
+assert not old_libraries, f"Unexpected old toolkit libraries: {old_libraries}"
 assert torch.__version__ == "2.13.0+cpu"
 assert version("torch_npu") == "2.13.0"
 record = {

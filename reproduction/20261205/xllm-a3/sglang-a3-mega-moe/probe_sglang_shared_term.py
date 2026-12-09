@@ -77,10 +77,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--world", type=int, choices=[4], required=True)
     parser.add_argument("--provider", choices=PROVIDER_SHA256, default="cann92")
+    parser.add_argument("--model", type=Path, help="also compare the checkpoint's layer 0 W8A8 shared expert")
     args = parser.parse_args()
+    if args.model is not None and args.provider != "cann93":
+        parser.error("--model requires the CANN 9.3 shared expert provider")
     provider = Path(import_module("cann_ops_transformer.ops.mc2.mega_moe.mega_moe").__file__)
     binding = provider.parents[3] / "csrc/mc2/mega_moe.cpp"
     assert tuple(sha256(path.read_bytes()).hexdigest() for path in (provider, binding)) == PROVIDER_SHA256[args.provider]
+    if args.model is not None:
+        from importlib.metadata import version
+
+        assert torch.__version__ == "2.13.0+cpu" and version("torch_npu") == "2.13.0"
+        assert "/cann-9.2.0/" not in Path("/proc/self/maps").read_text()
     rank = int(os.environ["LOCAL_RANK"])
     torch.npu.set_device(rank)
     torch.set_num_threads(1)
@@ -113,6 +121,10 @@ def main():
             for rows in (5, 20):
                 for mode, shared_args in cases:
                     check_term(rank, args.world, device, context, banks, shared_args, rows, mode)
+            if args.model is not None:
+                from probe_sglang_checkpoint_shared_term import check_checkpoint_shared
+
+                check_checkpoint_shared(mega_moe, context, banks, args.model, rank, args.world, device)
         dist.barrier()
     finally:
         if context is not None:

@@ -1,4 +1,7 @@
-FROM task18-xllm-a3-current:44f3ca5ed6fd AS cann93
-FROM quay.io/ascend/sglang:cann9.2.0-a3-20261111
+ARG CANN_BASE=task18-xllm-a3-current:44f3ca5ed6fd
+ARG SGLANG_BASE=quay.io/ascend/sglang:cann9.2.0-a3-20261111
+FROM ${CANN_BASE} AS cann93
+FROM ${SGLANG_BASE}
 
 COPY --from=cann93 /usr/local/Ascend/cann-9.3.0.P256 /usr/local/Ascend/cann-9.3.0.P256
+RUN ln -sfnT /usr/local/Ascend/cann-9.3.0.P256 /usr/local/Ascend/cann

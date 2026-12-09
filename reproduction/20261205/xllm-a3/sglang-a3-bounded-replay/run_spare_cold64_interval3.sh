@@ -93,6 +93,12 @@ fi
 if [[ "$mode" == cold64-compact-grid ]]; then
     python3 -B "$job/prepare_compact_verify_grid.py" "$pair/graph-overlay/decode_cuda_graph_runner.py" \
         "$stage/compact_verify_grid.py"
+    toolkit_image=sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
+    window_file=/sgl-workspace/sglang/python/sglang/kernels/ops/speculative/dspark/dspark_verify_window.py
+    docker run --rm --runtime runc --network none --entrypoint cat "$toolkit_image" "$window_file" \
+        >"$job/pinned_dspark_verify_window.py"
+    python3 -B "$job/prepare_ragged_verify_window.py" "$job/pinned_dspark_verify_window.py" \
+        "$stage/dspark_verify_window.py"
 fi
 if [[ "$mode" == cold32-prefill24576 ]]; then
     readiness="$stage/peer-support/recipe/check_ready.py"
@@ -232,7 +238,12 @@ elif mode == "cold64-compact-grid":
     assert "--speculative-dspark-sps-table-path" not in shlex.split(argv[-1])
     argv[index] = f"{grid}{suffix}"
     pos = argv.index("--entrypoint")
-    argv[pos:pos] = ["-e", "SGLANG_RAGGED_VERIFY_MODE=compact"]
+    window = "/sgl-workspace/sglang/python/sglang/kernels/ops/speculative/dspark/dspark_verify_window.py"
+    assert not any(arg.endswith(f":{window}:ro") for arg in argv)
+    argv[pos:pos] = [
+        "-e", "SGLANG_RAGGED_VERIFY_MODE=compact",
+        "-v", f"{stage}/dspark_verify_window.py:{window}:ro",
+    ]
 elif mode.endswith("cold32-cross-cycle"):
     flag, original, candidate = "balanced_refill_cross_cycle_spare", 0, 1
     assert argv.count("SGLANG_BALANCED_REFILL_ROUTE=1") == 1
@@ -273,7 +284,7 @@ PY
         elif [[ "$mode" == *cold32-cross-cycle ]]; then
             printf '%s\n' refill_cross_cycle.py
         elif [[ "$mode" == cold64-compact-grid ]]; then
-            printf '%s\n' compact_verify_grid.py
+            printf '%s\n' compact_verify_grid.py dspark_verify_window.py
         fi
     } | sort -u | xargs sha256sum >inputs.sha256
     bash -n launch.sh
