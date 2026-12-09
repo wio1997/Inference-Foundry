@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 
 from prepare_fuseep_batch_validation import MODEL_SHA, WRAPPER_SHA, bind
@@ -13,13 +14,58 @@ TARGETS = {
     "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py": MODEL_SHA,
     "/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/moe/fuseep_dsv41.py": WRAPPER_SHA,
 }
-EXCLUDE = (
-    "/runtime/results/", "/runtime/client-tmp/", "/runtime/baseline/sglang/server.log",
-    "/runtime/refill_route_audit.jsonl", "/runtime/refill_completion_publication.jsonl",
-    "/formal.*", "/fixed-answer-*.json", "/ready.json", "/health.txt",
-    "/aisbench.log", "/aisbench.lock", "/aisbench-command-plan.json",
-    "/docker.log", "/npu-before.txt", "/provider-mapped.json",
-)
+# These are the documented host-relocation changes from the original
+# transfer, all covered separately by the scored control inputs manifest.
+RELATIVE_STAGE_FILES = {"launch.sh", "launch-review.json", "name", "run_sglang_a3_tail_formal.sh"}
+
+
+def read_manifest(path):
+    return {name.removeprefix("./"): checksum
+            for checksum, name in (line.split(maxsplit=1) for line in path.read_text().splitlines())}
+
+
+def immutable_inputs(control, new, launch, audit_output):
+    transfer = read_manifest(control / "transfer-files.sha256")
+    effective = read_manifest(control / "inputs.sha256")
+    for name in RELATIVE_STAGE_FILES:
+        if name not in transfer or name not in effective:
+            raise ValueError(f"Missing launch-level manifest binding: {name}")
+    rows = dict(transfer)
+    for key, value in effective.items():
+        if key in rows and rows[key] != value and key not in RELATIVE_STAGE_FILES:
+            raise ValueError(f"The launch manifest changes a transferred input: {key}")
+        rows[key] = value
+    for name, expected in sorted(rows.items()):
+        relative = Path(name)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError(f"Invalid relative stage input: {name}")
+        from_path = control / relative
+        from_path.resolve(strict=True).relative_to(control)
+        if not from_path.is_file() or from_path.is_symlink() or digest(from_path) != expected:
+            raise ValueError(f"The archived initial asset differs: {name}")
+        to_path = new / relative
+        to_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(from_path, to_path)
+    for name in ("inputs.sha256", "transfer-files.sha256", "relocation-inputs.json"):
+        shutil.copy2(control / name, new / name)
+
+    # Retain only the verified compiler directory from the scored control.
+    cache_prefix = "TRITON_CACHE_DIR="
+    cache, = (Path(a[len(cache_prefix):]) for a in launch if a.startswith(cache_prefix))
+    relative = Path("runtime") / cache.relative_to("/task")
+    old_cache, new_cache = control / relative, new / relative
+    old_cache.resolve(strict=True).relative_to(control)
+    if any(f.is_symlink() for f in old_cache.rglob("*")):
+        raise ValueError("The compiled seed contains a symlink")
+    shutil.copytree(old_cache, new_cache, ignore=shutil.ignore_patterns("*.tmp", "*.lock"))
+
+    # Startup writes these paths. Materialize their parent without copying
+    # the receipts, parameter hit tables, or freeze markers from the control.
+    (new / "runtime" / audit_output).parent.mkdir(parents=True, exist_ok=True)
+    (new / "runtime" / "baseline" / "sglang").mkdir(parents=True, exist_ok=True)
+    assert not (new / "runtime" / audit_output).exists()
+    assert not list((new / "runtime").rglob("FROZEN.json"))
+    return len(rows), sum(f.is_file() for f in new_cache.rglob("*"))
 
 
 def digest(path):
@@ -31,10 +77,8 @@ def stage(control, new):
     old = (control / "launch.sh").read_bytes()
     if digest(control / "launch.sh") != review["formal_launch_sha256"]:
         raise ValueError("Control launcher differs from its retained receipt")
-    if any(new.iterdir()) and (not (new / "launch.sh").is_file()
-                              or (new / "launch.sh").read_bytes() != old
-                              or (new / "formal.phase").exists()):
-        raise ValueError("Candidate requires a fresh or untouched clone")
+    if any(new.iterdir()):
+        raise ValueError("The candidate stage is not empty")
     launch = shlex.split(old.decode())
     if launch[:2] != ["docker", "run"]:
         raise ValueError("Unexpected control launcher entry")
@@ -46,9 +90,7 @@ def stage(control, new):
     output = Path(mapping_plan["output_dir"]).relative_to("/task")
     if not output.parts or ".." in output.parts:
         raise ValueError("Unexpected mapping receipt output path")
-    audit_output = f"/runtime/{output.as_posix()}/"
-    excludes = [f"--exclude={name}" for name in (*EXCLUDE, audit_output)]
-    subprocess.run(["rsync", "-a", *excludes, f"{control}/", f"{new}/"], check=True)
+    input_files, compile_seed_files = immutable_inputs(control, new, launch, output)
 
     locators = {}
     for i in range(1, len(launch)):
@@ -58,6 +100,8 @@ def stage(control, new):
         source = Path(host)
         if source.is_relative_to(control):
             relocated = new / source.relative_to(control)
+            if not relocated.exists() and source.is_dir():
+                relocated.mkdir(parents=True)
             relocated.resolve(strict=True).relative_to(new)
             if inside in TARGETS:
                 if flags != ["ro"] or digest(relocated) != TARGETS[inside] or inside in locators:
@@ -109,7 +153,9 @@ def stage(control, new):
     (new / "batch-validation-launch.json").write_text(json.dumps({
         "control_launch_sha256":sha256(old).hexdigest(), "candidate_launch_sha256":digest(new_launch),
         "same_serving_args":True,"same_model_mount":True,"changed_mounted_sources":recorded,
-        "cleared_audit_output":audit_output,
+        "cleared_audit_output":f"/runtime/{output.as_posix()}/",
+        "initial_manifest_files":input_files,"compile_seed_files":compile_seed_files,
+        "copied_freeze_markers":0,
     }, indent=2) + "\n")
 
 
