@@ -1,0 +1,24 @@
+{
+  "scope": "主验收机原生 CANN 9.3 冷 32K，同样 600000 token 上限、8 行回退与 20 行共享。第一组预热检测到 156 个新增编译文件，已剔除；下一次预热合格。",
+  "actual_graph_capture": {
+    "routed_fallback_8_rows": {"ranks": 16, "sha256": "3905235ebd49aec23e849c034cad82bd57f106b3ba8eba5e1ba34c559cd0959b"},
+    "shared_20_rows": {"ranks": 16, "sha256": "84e5febddd3c13c417a6bc2d5c85281933625fd7a4b49ea89fd639d1b0531f15"}
+  },
+  "rejected_window": {
+    "smoke_exit": 1,
+    "failure": "正式请求已全部结束，旧校验器用文本 splitlines() 误把 JSON 字符串中的 U+2028 当作 JSONL 分隔符。",
+    "fixed_answer_phase_executed": false,
+    "terminal_compile_activity_receipt_executed": false,
+    "observed_output_tps": 439.7789,
+    "selected_main_host_cold32_output_tps": 448.99983189608645,
+    "selection": "诊断结果不进入主验收矩阵。"
+  },
+  "recovery_audit": {
+    "receipt": "cann93-primary-cold32-jsonl-rejected-audit.json",
+    "sha256": "6d53e16536b313e03957fd5a184f054eab1a8d5295d4d04fa6916c93848288fa",
+    "verified": "原件按 LF 读取的 32 条请求逐一匹配冻结输入，全部生成 1024 token。SQLite 墙时、客户端峰并发和汇总指标通过复算。",
+    "code": "四个读实测 JSONL 的入口统一按 LF 分割，正式窗口结束后先记录编译活动，再解析请求及时间戳。用完全相同的原始结果复算验证。",
+    "tested_source_sha256": "93ecf7bc1c8fc6d6da2c47c81f2b74b608e532ee5de5d5b66859674cf97a8d5c"
+  },
+  "resource_handoff": "SGLang 在本地校验报错后正常停止。xLLM 禁用前缀缓存的短输出诊断已接续起服，DeepInfer 12K 冷256K排在诊断之后。"
+}
