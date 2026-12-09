@@ -17,6 +17,7 @@ case "$mode" in
     mc2-cold32) predecessor_kind=pacing ;;
     separate-shared-prefill) predecessor_kind=pair ;;
     overlap-shared-prefill) predecessor_kind=pair ;;
+    reuse-dispatch-shared-prefill) predecessor_kind=primary ;;
     *) exit 64 ;;
 esac
 cd -- "$job"
@@ -67,6 +68,8 @@ if [[ "$mode" == *-shared-prefill ]]; then
     prepare_args=()
     if [[ "$mode" == overlap-shared-prefill ]]; then
         prepare_args+=(--overlap)
+    elif [[ "$mode" == reuse-dispatch-shared-prefill ]]; then
+        prepare_args+=(--reuse-dispatch)
     fi
     python3 -B "$job/prepare_cold32_prefill_shared_expert.py" "$base_model" "$overlay/deepseek_v41.py" "${prepare_args[@]}"
     printf '%s\n' "9b5a121dd9ec4810a8ed861e101115a6468de4a2ea8a97714076fa55209ef3a2  $root/run_xllm_aisbench.py" |
@@ -146,6 +149,9 @@ fi
 if [[ "$mode" == *-shared-prefill ]]; then
     [[ $(cat "$run/mega-moe-eager-overlay.sha256") == "$(cut -d ' ' -f1 prefill-shared-overlay.sha256)" ]]
     grep -H -m1 -F TASK18_PREFILL_SHARED_EXPERT "$run"/rank-*.log >prefill-shared-expert-observed.log
+    if [[ "$mode" == reuse-dispatch-shared-prefill ]]; then
+        grep -H -m1 -F TASK18_PREFILL_DISPATCH_REUSE "$run"/rank-*.log >prefill-dispatch-reuse-observed.log
+    fi
 fi
 python3 -B "$audit" "$run" --engine xllm --profiles 32768 \
     --receipt-tools "$receipt_tools" --reference-tools "$root/aisbench-tools" >repeat-sqlite.json.next
