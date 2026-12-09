@@ -18,6 +18,7 @@ case "$mode" in
     separate-shared-prefill) predecessor_kind=pair ;;
     repeat-serial-shared-prefill) predecessor_kind=primary ;;
     prefix-diagnostic-shared-prefill) predecessor_kind=primary ;;
+    one-token-diagnostic-shared-prefill) predecessor_kind=pair ;;
     overlap-shared-prefill) predecessor_kind=pair ;;
     reuse-dispatch-shared-prefill) predecessor_kind=primary ;;
     *) exit 64 ;;
@@ -104,7 +105,19 @@ PY
     sha256sum "$ranks" "$revised_runner" >mc2-launchers.sha256
     runner=$revised_runner
 fi
-if [[ "$mode" == prefix-diagnostic-shared-prefill ]]; then
+diagnostic=
+diagnostic_report=
+case "$mode" in
+    prefix-diagnostic-shared-prefill)
+        diagnostic=probe_xllm_cold32_prefix_repeat.py
+        diagnostic_report=prefix-diagnostic.json
+        ;;
+    one-token-diagnostic-shared-prefill)
+        diagnostic=probe_xllm_cold32_one_token_repeat.py
+        diagnostic_report=one-token-diagnostic.json
+        ;;
+esac
+if [[ -n "$diagnostic" ]]; then
     diagnostic_ranks=$(mktemp -- "$root/launch-pr3011-cold32-prefix-diagnostic.XXXXXX.sh")
     diagnostic_runner=$(mktemp -- "$root/run-pr3011-cold32-prefix-diagnostic.XXXXXX.sh")
     python3 -B - "$root/launch_xllm_pr2844_ranks.sh" "$diagnostic_ranks" "$runner" "$diagnostic_runner" <<'PY'
@@ -128,8 +141,8 @@ source = source.replace(rank_anchor, "$XLLM_TASK_ROOT/" + rank_diagnostic.name)
 anchor = 'date -Iseconds >"$run/smoke-passed"\n'
 if source.count(anchor) != 1:
     raise ValueError("Expected the pinned launcher readiness boundary")
-extra = """python3 -B "$TASK18_PREFIX_DIAGNOSTIC" "$TASK18_PREFIX_SOURCE_RUN" "$run" >"$run/prefix-diagnostic.json.next"
-mv -f -- "$run/prefix-diagnostic.json.next" "$run/prefix-diagnostic.json"
+extra = """python3 -B "$TASK18_PREFIX_DIAGNOSTIC" "$TASK18_PREFIX_SOURCE_RUN" "$run" >"$run/$TASK18_PREFIX_REPORT.next"
+mv -f -- "$run/$TASK18_PREFIX_REPORT.next" "$run/$TASK18_PREFIX_REPORT"
 exit 0
 """
 diagnostic.write_text(source.replace(anchor, anchor + extra, 1))
@@ -138,7 +151,8 @@ PY
     bash -n "$diagnostic_runner"
     sha256sum "$diagnostic_ranks" "$diagnostic_runner" >prefix-diagnostic-launchers.sha256
     runner=$diagnostic_runner
-    export TASK18_PREFIX_DIAGNOSTIC="$job/probe_xllm_cold32_prefix_repeat.py"
+    export TASK18_PREFIX_DIAGNOSTIC="$job/$diagnostic"
+    export TASK18_PREFIX_REPORT="$diagnostic_report"
     export TASK18_PREFIX_SOURCE_RUN="$original"
 fi
 
@@ -165,10 +179,10 @@ TASK18_XLLM_PR3011_RUN_STAGE="$arm" TASK18_XLLM_PR3011_SCHEDULER_ENGINE="$arm/xl
 run=$(realpath -- "$(cat "$arm/run.path")")
 [[ "$run" == "$root"/xllm-a3-pr3011-run.* ]]
 [[ $(cat "$run/exclusive-decode-opportunity.txt") == 0 ]]
-if [[ "$mode" == prefix-diagnostic-shared-prefill ]]; then
-    [[ -s "$run/prefix-diagnostic.json" ]]
+if [[ -n "$diagnostic" ]]; then
+    [[ -s "$run/$diagnostic_report" ]]
     printf '%s\n' "$run" >repeat-run.path
-    printf 'primary-cold32-prefix-diagnostic-complete\n' >repeat.phase
+    printf 'primary-cold32-%s-complete\n' "${mode%-shared-prefill}" >repeat.phase
     exit 0
 fi
 cmp -- "$original/fixed-answer-32768.json" "$run/fixed-answer-32768.json"

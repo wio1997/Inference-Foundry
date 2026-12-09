@@ -57,11 +57,11 @@ def request_prefix(url, model, prompt, request_id):
     return "".join(parts)
 
 
-def wave(url, model, prompts, keys, concurrency, stage, wave_number):
+def wave(url, model, prompts, keys, concurrency, stage, wave_number, request_fn=request_prefix):
     def run(item):
         index, key = item
         request_id = f"task18-prefix-{stage}-c{concurrency}-r{wave_number}-i{index:02}"
-        return key, request_id, request_prefix(url, model, prompts[key], request_id)
+        return key, request_id, request_fn(url, model, prompts[key], request_id)
 
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         return {key: (request_id, output) for key, request_id, output in pool.map(run, enumerate(keys))}
@@ -79,7 +79,7 @@ def summarize(outputs):
     return paired
 
 
-def verify_completions(log, request_ids):
+def verify_completions(log, request_ids, output_tokens=16):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         results = {}
@@ -92,9 +92,12 @@ def verify_completions(log, request_ids):
                 continue
             if identity in results or (fields.get("prompt_tokens"), fields.get("generated_tokens"),
                                        fields.get("num_prefix_cache_tokens"), fields.get("temperature")) != (
-                                           "32768", "16", "0", "0"):
+                                           "32768", str(output_tokens), "0", "0"):
                 raise ValueError("Unexpected short-prefix completion contract")
-            results[identity] = int(fields["speculative_verified_rounds"])
+            if output_tokens == 1:
+                results[identity] = int(fields.get("speculative_verified_rounds", "0"))
+            else:
+                results[identity] = int(fields["speculative_verified_rounds"])
         if results.keys() == request_ids:
             return results
         time.sleep(.25)

@@ -1,0 +1,26 @@
+{
+  "scope": "主验收机冷 32K，原串行有效行模型覆盖、温度零，关闭前缀缓存。两轮 C1 各 4 条，两轮 C16 各 16 条。每条生成 16 token，诊断不用于吞吐计分。",
+  "successful_diagnostic_requests": 40,
+  "request_contract": {
+    "input_tokens": 32768,
+    "output_tokens": 16,
+    "prefix_cache_hits": 0,
+    "temperature": 0,
+    "ranks_with_prefix_cache_disabled": 16
+  },
+  "matching_text": {
+    "c1_repeat": {"matches": 0, "pairs": 4},
+    "c16_repeat": {"matches": 0, "pairs": 16},
+    "c1_vs_c16_first_wave": {"matches": 0, "pairs": 4}
+  },
+  "median_speculative_verified_rounds": {"c1": [11.0, 11.5], "c16": [8.5, 9.0]},
+  "raw_receipt": "primary-cold32-prefix-diagnostic-no-cache.json",
+  "raw_receipt_sha256": "7272df06116c29baa2087e84551507d48d9263c3ce1b831ee2a2ee5c7e65f3db",
+  "interpretation": "取消前缀命中后，串行 C1 仍存在输出差异，因此问题不要求有并发批。当前比较只覆盖 16 token 文本，尚不能判断首个生成 token 的来源或具体数值机制。",
+  "one_token_diagnostic": {
+    "scope": "继续使用相同冷输入、关闭前缀和温度零，限制只生成一个 token，记录 API 报告的 token 表示、候选概率差和服务器是否记录了任何 Verify 轮次。",
+    "status": "通过请求和响应接口的 CPU 夹具，已排到同机 DeepInfer 12K 正式候选之后。设备结果待收。",
+    "launch_queue_sha256": "073e06673109cb9fadcb7a0aad8cbf329620ba513bd5da6b036f33b8def021b5",
+    "upload_manifest_sha256": "14de0f38eb3a0f55c8183120319f4ac4d0fb09b02633720930bef331f37c02c4"
+  }
+}
