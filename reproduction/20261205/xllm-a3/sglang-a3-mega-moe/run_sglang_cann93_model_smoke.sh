@@ -90,13 +90,15 @@ PY
     if [[ "$mode" == native-shared ]]; then
         prior=$(realpath -e -- "${8:?Expected the native routed model control}")
         printf 'waiting-for-native-routed-model-control\n' >smoke.phase
-        prior_pid=$(cat "$prior/smoke.pid")
-        deadline=$((SECONDS + 3600))
-        until [[ -s "$prior/smoke.exit" ]]; do
-            kill -0 "$prior_pid" 2>/dev/null || [[ -s "$prior/smoke.exit" ]] || exit 76
-            ((SECONDS < deadline)) || exit 75
-            sleep 20
-        done
+        if [[ ! -s "$prior/smoke.exit" ]]; then
+            prior_pid=$(cat "$prior/smoke.pid" 2>/dev/null) || [[ -s "$prior/smoke.exit" ]] || exit 76
+            deadline=$((SECONDS + 3600))
+            until [[ -s "$prior/smoke.exit" ]]; do
+                kill -0 "$prior_pid" 2>/dev/null || [[ -s "$prior/smoke.exit" ]] || exit 76
+                ((SECONDS < deadline)) || exit 75
+                sleep 20
+            done
+        fi
         [[ $(cat "$prior/smoke.exit") == 0 ]]
     fi
 elif [[ "$mode" != observe ]]; then

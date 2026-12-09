@@ -49,7 +49,29 @@ for predecessor in "$routed_smoke" "$shared_smoke"; do
     [[ $(cat "$predecessor/smoke.exit") == 0 ]]
 done
 
-for mode in native-routed native-shared; do
+modes=(native-routed native-shared)
+if [[ -n "${12:-}" ]]; then
+    routed=$(realpath -e -- "${12}")
+    [[ $(cat "$routed/smoke.exit") == 0 && -s "$routed/formal-independent.json" && -s "$routed/fixed-answer-$profile.json" ]]
+    read -r image _ <"$image_receipt/candidate-image.txt"
+    python3 -B - "$routed/launch-review.json" "$profile" "$image" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+path, profile, image = sys.argv[1:]
+launch = json.loads(Path(path).read_bytes())
+assert launch["mode"] == "native-routed" and launch["formal_profile"] == int(profile) and launch["image"] == image
+PY
+    for file in sglang_full_native_mega_moe.py sglang_cann93_prefill_sinkhorn.py sglang_cann93_partial_rotary.py \
+        prepare_cann93_formal_stage.py prepare_cann93_model_kernel_dispatch.py; do
+        cmp -- "$routed/$file" "$file"
+    done
+    printf '%s\n' "$routed" >native-routed.path
+    modes=(native-shared)
+fi
+
+for mode in "${modes[@]}"; do
     arm=$(mktemp -d "$pair/$mode.XXXXXX")
     printf '%s\n' "$arm" >"$mode.path"
     while read -r _ file; do

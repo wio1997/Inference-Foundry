@@ -16,8 +16,13 @@ BATCH = re.compile(
 )
 
 
-def audit(stage, input_tokens):
-    accepted, = (stage / "runtime/results/sglang").glob("*/accepted_phases.json")
+def audit(stage, input_tokens, accepted_phase=None):
+    results = stage / "runtime/results/sglang"
+    if accepted_phase is None:
+        accepted, = results.glob("*/accepted_phases.json")
+    else:
+        accepted = accepted_phase.resolve(strict=True)
+        accepted.relative_to(results.resolve(strict=True))
     raw = accepted.read_bytes()
     phase, = (p for p in json.loads(raw)["phase_checks"]
               if p["phase"] == "formal" and p["input_tokens"] == input_tokens)
@@ -84,8 +89,10 @@ if __name__ == "__main__":
     parser.add_argument("control", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--input-tokens", type=int, required=True)
+    parser.add_argument("--control-accepted", type=Path)
+    parser.add_argument("--candidate-accepted", type=Path)
     args = parser.parse_args()
     print(json.dumps({
-        "native": audit(args.control, args.input_tokens),
-        "scoped": audit(args.candidate, args.input_tokens),
+        "native": audit(args.control, args.input_tokens, args.control_accepted),
+        "scoped": audit(args.candidate, args.input_tokens, args.candidate_accepted),
     }, indent=2))
