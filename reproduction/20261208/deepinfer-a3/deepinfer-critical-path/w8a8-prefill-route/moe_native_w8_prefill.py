@@ -21,7 +21,7 @@ class NativeW8Prefill:
         # The dedicated communicator serves an initialization collective;
         # MegaMoE requests its own symmetric payload buffer separately.
         options = PLATFORM.get_distributed_options()
-        options.hccl_config = {"hccl_buffer_size": 16, "group_name": "deepinfer_w8_prefill"}
+        options.hccl_config = {"hccl_buffer_size": 112, "group_name": "deepinfer_w8_prefill"}
         self.group = dist.new_group(
             dist.get_process_group_ranks(ep_group),
             backend="hccl",

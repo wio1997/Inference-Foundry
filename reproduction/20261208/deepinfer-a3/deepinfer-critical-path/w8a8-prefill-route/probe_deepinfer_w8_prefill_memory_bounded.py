@@ -173,7 +173,7 @@ def main():
     free_after, _ = torch.npu.mem_get_info()
     allocated_after = torch.npu.memory_allocated()
     print(json.dumps({"diagnostic": "resident-context", "rank": rank,
-                      "physical_dispatch_rows": owner.chunk_rows, "hccl_buffer_mib": 16,
+                      "physical_dispatch_rows": owner.chunk_rows, "hccl_buffer_mib": 112,
                       "total_bytes": total, "device_used_delta_bytes": free_before - free_after,
                       "torch_allocated_delta_bytes": allocated_after - allocated_before}), flush=True)
     layer = owner.make_layer(w13, w2, w13_scale, w2_scale)
@@ -186,7 +186,7 @@ def main():
         for rows in (512, 2048, 2054):
             result = compare(reference, native, rank, world, device, rows)
             result.update(ep=world, dp=4, cp=cp_size, phase="prefill", context_capacity=capacity,
-                          physical_dispatch_rows=owner.chunk_rows, hccl_buffer_mib=16,
+                          physical_dispatch_rows=owner.chunk_rows, hccl_buffer_mib=112,
                           local_rows=len(routed_inputs(rank, rows, world, True)[0]))
             print(json.dumps(result), flush=True)
         ids_cpu, active_cpu = routed_inputs(rank, 2054, world, True)
