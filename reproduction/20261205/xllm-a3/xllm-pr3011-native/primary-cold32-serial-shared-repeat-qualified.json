@@ -1,0 +1,34 @@
+{
+  "scope": "主验收机冷 32K 串行有效行原配置复测，冻结输入、C16、32 条正式请求、1024 输出、四提案。",
+  "formal_tps": {"original": 360.58789585442065, "repeat": 308.27431579859035, "same_host_vllm": 367.74565785364604},
+  "relative_to_original_pct": -14.507858044395016,
+  "client_wall_s": {"original": 90.87382127000001, "repeat": 106.29494030000001},
+  "client_wall_state_s": {
+    "original": {"waiting_only": 2.636300260000098, "streaming_only": 29.753054630002225, "waiting_and_streaming": 58.484466379997684, "idle": 0.0},
+    "repeat": {"waiting_only": 2.567219610000393, "streaming_only": 40.55536167000173, "waiting_and_streaming": 63.1723590399979, "idle": 0.0}
+  },
+  "latency_ms": {
+    "original": {"ttft_mean_ms": 11556.7, "ttft_p99_ms": 32660.7, "tpot_mean_ms": 30.2, "tpot_p99_ms": 64.3},
+    "repeat": {"ttft_mean_ms": 11153.5, "ttft_p99_ms": 29880.2, "tpot_mean_ms": 33.6, "tpot_p99_ms": 61.5}
+  },
+  "qualification": {
+    "repeat_exit": 0,
+    "same_actual_rank_argv": 16,
+    "rank_argv_comparison": "只归一化每次任务路径，其余参数逐项相同。",
+    "fixed_answers_exact": 16,
+    "short_controls_exact": 2,
+    "same_fixed_answer_sha256": "82dc83f8e082a29b0cb705cfadaa899ee0a83ff2e6e5d668b780f2057f7b86fe",
+    "observed_shared_expert_ranks": 16,
+    "activation_sha256": "1633ba5e67b7a570e36ae5345734823c8ace32dd11dd8fdaa08afec69e6c8002",
+    "same_model_overlay_sha256": "76964d1b98b3fa3c8b1431db389297a7f7c9ce841ac535b672c9006198ef5001",
+    "repeat_independent_sqlite_sha256": "a032bcfd0c03d56917d773c678fe3f7f5d97b34c5e136b2e1069f3cd831f3be1",
+    "ownership": {"warmup_samples": 4, "formal_samples": 6, "task_processes_per_sample": 16, "foreign_processes_per_sample": 0, "sha256": "f13b0b32d76af248d8bfa8353a0ae0d748757a2a307370cabd8b393d3d2536bb"}
+  },
+  "speculative_completion_counts": {
+    "original": {"requests": 32, "verified_rounds": 9272, "acceptance_fraction": 0.6345718291630716},
+    "repeat": {"requests": 32, "verified_rounds": 10005, "acceptance_fraction": 0.5694652673663169},
+    "raw_auditor_output_sha256": "c9ed1cdb5e6e942d71d744dced363ea662253c8f2dea1a257f7722f8baee23e2",
+    "raw_field_mapping": "原分析脚本输出字段 serial 指第一次串行正式，reuse 为脚本第二输入的固定名称，在本回执实际指原串行配置复测。"
+  },
+  "decision": "两次原配置合格测量相差 15.42 秒，超过第一次该配置与同机 vLLM 的 1.77 秒差距。复用派发缓冲试验同样出现较低的接受比例，单次对照无法隔离缓冲变更的代价。验收矩阵继续记录合格最高观察值，主机冷 32K 尚未超过 vLLM。"
+}
