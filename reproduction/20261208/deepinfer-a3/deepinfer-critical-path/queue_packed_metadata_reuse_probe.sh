@@ -8,6 +8,8 @@ reference=$(realpath -e -- "$3")
 pool=$(realpath -e -- "$4")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e -- "$5")
+handoff=${6:-normal}
+[[ "$handoff" == normal || "$handoff" == internal-cold32-oom ]]
 cd -- "$job"
 exec {guard}>metadata-probe.lock
 flock -n "$guard"
@@ -38,7 +40,23 @@ until [[ -s "$previous/pair.exit" ]]; do
     ((SECONDS < deadline)) || exit 75
     sleep 30
 done
-[[ $(cat "$previous/pair.exit") == 0 ]] || exit 77
+if [[ $(cat "$previous/pair.exit") != 0 ]]; then
+    [[ "$handoff" == internal-cold32-oom && $(cat "$previous/pair.exit") == 1 && -s "$previous/arm-1-sqlite.json" ]] || exit 77
+    failed_stage=$(realpath -e -- "$(cat "$previous/arm-0-stage.path")")
+    failed_run=$(realpath -e -- "$(cat "$failed_stage/run.path")")
+    grep -qF 'NPU out of memory. Tried to allocate 1.89 GiB' "$failed_run/rank-4.log"
+    grep -qF 'NPU out of memory. Tried to allocate 1.89 GiB' "$failed_run/rank-6.log"
+    [[ -z $(docker ps -aq --filter "name=task18-xllm-${failed_run##*/}") ]]
+    python3 -B - "$failed_run/aisbench/ownership.jsonl" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+records = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
+if not records or any(row['foreign_processes'] for row in records) or records[-1]['task_pids'] != 14:
+    raise ValueError('The failed predecessor does not match the classified internal OOM')
+PY
+fi
 source "$root/acquire_910c_node.sh"
 acquire_910c_node "$pool" "$job/npu-before.txt" 1200 physical-device 0
 
