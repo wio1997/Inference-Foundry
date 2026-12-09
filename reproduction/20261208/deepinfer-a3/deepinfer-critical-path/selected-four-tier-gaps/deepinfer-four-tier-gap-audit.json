@@ -1,0 +1,1114 @@
+{
+  "matrix_sha256": "84bff5f0c8fad27cf3b1c53c88d3b4d1aa277208a52bf0c7840641513c48c6bb",
+  "scope": "Same-host selected windows, matched frozen inputs, no new benchmark. Gap compression preserves the other client phases and is only a scheduling counterfactual.",
+  "profiles": [
+    {
+      "input_tokens": 32768,
+      "native_formal_sha256": "642fc3c9fddc9da883a84eaa747707009101105736c13f033742d57b20a7b836",
+      "vllm_accepted_sha256": "a6cf0fdacd424bf90476fe06c7a7297a7ba6756405f7c9a92a1d41ae27fd1a59",
+      "matched_requests": {
+        "same_initial_requests": 16,
+        "initial_ttft_delta_median_s": 5.212515869992785,
+        "refill_submit_delta_median_s": 14.870990859984886,
+        "post_first_delta_median_s": 9.57381426502252,
+        "tail_matches": [
+          {
+            "role": "deepinfer_last",
+            "input_sha256": "36be75874895b8dde3e39f5ebf9808699166ac4b58fcedc2d5cf3d7cc0e83944",
+            "deepinfer_submit_s": 61.79073637002148,
+            "vllm_submit_s": 47.01534282002831,
+            "deepinfer_post_first_s": 53.94740141002694,
+            "vllm_post_first_s": 32.79801178001799
+          },
+          {
+            "role": "vllm_last",
+            "input_sha256": "c45df876e1ed93186ca193a43b0d35d8d57cdd64840e32b956cfee9ce7129836",
+            "deepinfer_submit_s": 93.99877723999089,
+            "vllm_submit_s": 71.52580052003032,
+            "deepinfer_post_first_s": 17.35450827999739,
+            "vllm_post_first_s": 14.183840369980317
+          }
+        ]
+      },
+      "windows": {
+        "deepinfer": {
+          "mixed_only": {
+            "pure_stream_gap_p99_c5_to_c16_seconds": 0.06826533999992535,
+            "pure_stream_gap_count_c5_to_c16": 6671,
+            "wall_at_pure_p99_cap_seconds": 57.0757222303655,
+            "wall_at_zero_cap_seconds": 44.83711636002408,
+            "largest_cap_meeting_target_seconds": 0.8757800934177473,
+            "scope": "Compress only mixed portions of global gaps while at least one stream is active. Keep pure streaming work and waiting-only time. The pure P99 uses 5 to 16 simultaneous producing client streams at the start of each gap."
+          },
+          "formal_wall_seconds": 122.70638777001295,
+          "formal_output_tps": 267.04396238455536,
+          "target_tps": 367.74565785364604,
+          "target_wall_seconds": 89.10506297001848,
+          "target_wall_gap_seconds": 33.60132479999447,
+          "client_intervals_per_request": {
+            "minimum": 212,
+            "median": 283.0,
+            "maximum": 449
+          },
+          "phase_interpretation": "One merged clock per client. A gap is eligible when at least one stream is active at its left boundary. Hypothetical compression keeps the first threshold seconds of each gap, handles new arrivals within the gap, and removes only the remainder. A client frame interval is not a device or verification round.",
+          "cap_replays": [
+            {
+              "kept_seconds_per_global_gap": 0.05,
+              "global_gap_count": 684,
+              "removed_by_phase": {
+                "mixed_seconds": 68.67388578949065,
+                "stream_only_seconds": 8.17702730016319
+              },
+              "replayed_wall_seconds": 45.85547468035911,
+              "replayed_tps": 714.5929734325756
+            },
+            {
+              "kept_seconds_per_global_gap": 0.1,
+              "global_gap_count": 51,
+              "removed_by_phase": {
+                "mixed_seconds": 63.713150059804256,
+                "stream_only_seconds": 0.3888554199715145
+              },
+              "replayed_wall_seconds": 58.60438229023718,
+              "replayed_tps": 559.1390732132804
+            },
+            {
+              "kept_seconds_per_global_gap": 0.25,
+              "global_gap_count": 39,
+              "removed_by_phase": {
+                "mixed_seconds": 57.38096834986936,
+                "stream_only_seconds": 0.2388554199715145
+              },
+              "replayed_wall_seconds": 65.08656400017207,
+              "replayed_tps": 503.4526019826975
+            },
+            {
+              "kept_seconds_per_global_gap": 0.5,
+              "global_gap_count": 38,
+              "removed_by_phase": {
+                "mixed_seconds": 47.88096834986936,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 74.82541942014359,
+              "replayed_tps": 437.9260451051825
+            },
+            {
+              "kept_seconds_per_global_gap": 1.0,
+              "global_gap_count": 38,
+              "removed_by_phase": {
+                "mixed_seconds": 28.880968349869363,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 93.82541942014359,
+              "replayed_tps": 349.2443753783526
+            }
+          ],
+          "largest_global_gaps": [
+            {
+              "from_seconds": 7.999233009992167,
+              "to_seconds": 13.670656799979042,
+              "streaming": 4,
+              "mixed_seconds": 5.671423789986875
+            },
+            {
+              "from_seconds": 13.670864339976106,
+              "to_seconds": 19.310313969966955,
+              "streaming": 8,
+              "mixed_seconds": 5.63944962999085
+            },
+            {
+              "from_seconds": 19.310531369992532,
+              "to_seconds": 24.942492439993657,
+              "streaming": 12,
+              "mixed_seconds": 5.631961070001125
+            },
+            {
+              "from_seconds": 43.333295090007596,
+              "to_seconds": 46.08576450997498,
+              "streaming": 12,
+              "mixed_seconds": 2.752469419967383
+            },
+            {
+              "from_seconds": 67.1951173999696,
+              "to_seconds": 68.7584333900013,
+              "streaming": 10,
+              "mixed_seconds": 1.5633159900316969
+            },
+            {
+              "from_seconds": 94.1696173499804,
+              "to_seconds": 95.72293884999817,
+              "streaming": 13,
+              "mixed_seconds": 1.5533215000177734
+            },
+            {
+              "from_seconds": 52.7621590399649,
+              "to_seconds": 54.28120123996632,
+              "streaming": 11,
+              "mixed_seconds": 1.5190422000014223
+            },
+            {
+              "from_seconds": 79.68300621001981,
+              "to_seconds": 81.2007917999872,
+              "streaming": 12,
+              "mixed_seconds": 1.5177855899673887
+            }
+          ]
+        },
+        "vllm": {
+          "mixed_only": {
+            "pure_stream_gap_p99_c5_to_c16_seconds": 0.04543615999864414,
+            "pure_stream_gap_count_c5_to_c16": 7071,
+            "wall_at_pure_p99_cap_seconds": 40.97122871980537,
+            "wall_at_zero_cap_seconds": 32.9736294199829,
+            "largest_cap_meeting_target_seconds": 1.0331495499703998,
+            "scope": "Compress only mixed portions of global gaps while at least one stream is active. Keep pure streaming work and waiting-only time. The pure P99 uses 5 to 16 simultaneous producing client streams at the start of each gap."
+          },
+          "formal_wall_seconds": 89.10506297001848,
+          "formal_output_tps": 367.74565785364604,
+          "target_tps": 367.74565785364604,
+          "target_wall_seconds": 89.10506297001848,
+          "target_wall_gap_seconds": 0.0,
+          "client_intervals_per_request": {
+            "minimum": 210,
+            "median": 288.5,
+            "maximum": 464
+          },
+          "phase_interpretation": "One merged clock per client. A gap is eligible when at least one stream is active at its left boundary. Hypothetical compression keeps the first threshold seconds of each gap, handles new arrivals within the gap, and removes only the remainder. A client frame interval is not a device or verification round.",
+          "cap_replays": [
+            {
+              "kept_seconds_per_global_gap": 0.05,
+              "global_gap_count": 70,
+              "removed_by_phase": {
+                "mixed_seconds": 47.8123013001285,
+                "stream_only_seconds": 0.0005850699846632751
+              },
+              "replayed_wall_seconds": 41.29217659990531,
+              "replayed_tps": 793.5643673497982
+            },
+            {
+              "kept_seconds_per_global_gap": 0.1,
+              "global_gap_count": 62,
+              "removed_by_phase": {
+                "mixed_seconds": 44.631630110100325,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 44.473432859918155,
+              "replayed_tps": 736.7994304197795
+            },
+            {
+              "kept_seconds_per_global_gap": 0.25,
+              "global_gap_count": 62,
+              "removed_by_phase": {
+                "mixed_seconds": 35.33163011010038,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 53.7734328599181,
+              "replayed_tps": 609.3715475700039
+            },
+            {
+              "kept_seconds_per_global_gap": 0.5,
+              "global_gap_count": 62,
+              "removed_by_phase": {
+                "mixed_seconds": 19.831630110100377,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 69.2734328599181,
+              "replayed_tps": 473.0240533374765
+            },
+            {
+              "kept_seconds_per_global_gap": 1.0,
+              "global_gap_count": 3,
+              "removed_by_phase": {
+                "mixed_seconds": 0.06494472996564582,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 89.04011824005283,
+              "replayed_tps": 368.01388686004685
+            }
+          ],
+          "largest_global_gaps": [
+            {
+              "from_seconds": 12.000050900038332,
+              "to_seconds": 13.033200450008735,
+              "streaming": 8,
+              "mixed_seconds": 1.0331495499704033
+            },
+            {
+              "from_seconds": 7.9031706000096165,
+              "to_seconds": 8.933033180015627,
+              "streaming": 4,
+              "mixed_seconds": 1.0298625800060108
+            },
+            {
+              "from_seconds": 8.966302250046283,
+              "to_seconds": 9.968234850035515,
+              "streaming": 5,
+              "mixed_seconds": 1.0019325999892317
+            },
+            {
+              "from_seconds": 13.080143820028752,
+              "to_seconds": 14.068387189996429,
+              "streaming": 9,
+              "mixed_seconds": 0.9882433699676767
+            },
+            {
+              "from_seconds": 4.885201719996985,
+              "to_seconds": 5.872040810005274,
+              "streaming": 1,
+              "mixed_seconds": 0.9868390900082886
+            },
+            {
+              "from_seconds": 15.11240014003124,
+              "to_seconds": 16.096602930047084,
+              "streaming": 12,
+              "mixed_seconds": 0.9842027900158428
+            },
+            {
+              "from_seconds": 10.006044509995263,
+              "to_seconds": 10.981012430042028,
+              "streaming": 7,
+              "mixed_seconds": 0.9749679200467654
+            },
+            {
+              "from_seconds": 14.10604882001644,
+              "to_seconds": 15.080724600004032,
+              "streaming": 11,
+              "mixed_seconds": 0.9746757799875923
+            }
+          ]
+        }
+      }
+    },
+    {
+      "input_tokens": 65536,
+      "native_formal_sha256": "d0fd9f86d9fd92d87e39dbe18951007a44e3241b54248a999e55fd2220223232",
+      "vllm_accepted_sha256": "a6cf0fdacd424bf90476fe06c7a7297a7ba6756405f7c9a92a1d41ae27fd1a59",
+      "matched_requests": {
+        "same_initial_requests": 16,
+        "initial_ttft_delta_median_s": 6.456089870014694,
+        "refill_submit_delta_median_s": 16.297092535009142,
+        "post_first_delta_median_s": 5.466910119954264,
+        "tail_matches": [
+          {
+            "role": "deepinfer_last",
+            "input_sha256": "7dda51d27d05f060de114521a6683bde595869681874a6cd481f675ff0d22a99",
+            "deepinfer_submit_s": 115.75198493001517,
+            "vllm_submit_s": 90.34624983998947,
+            "deepinfer_post_first_s": 31.655806299997494,
+            "vllm_post_first_s": 31.810650239989627
+          },
+          {
+            "role": "vllm_last",
+            "input_sha256": "aaef26f8751798db142a196fa6317afcd85a9faa8af6eaf8c5e93f2c07a35737",
+            "deepinfer_submit_s": 0.09977407997939736,
+            "vllm_submit_s": 0.0965109399985522,
+            "deepinfer_post_first_s": 25.751914399967063,
+            "vllm_post_first_s": 112.74759901996003
+          }
+        ]
+      },
+      "windows": {
+        "deepinfer": {
+          "mixed_only": {
+            "pure_stream_gap_p99_c5_to_c16_seconds": 0.06862720003118739,
+            "pure_stream_gap_count_c5_to_c16": 5854,
+            "wall_at_pure_p99_cap_seconds": 70.4435613725218,
+            "wall_at_zero_cap_seconds": 52.27626173995668,
+            "largest_cap_meeting_target_seconds": 4.803748063999219,
+            "scope": "Compress only mixed portions of global gaps while at least one stream is active. Keep pure streaming work and waiting-only time. The pure P99 uses 5 to 16 simultaneous producing client streams at the start of each gap."
+          },
+          "formal_wall_seconds": 167.66497342998628,
+          "formal_output_tps": 195.43736136208136,
+          "target_tps": 222.2638891950152,
+          "target_wall_seconds": 147.42835697997361,
+          "target_wall_gap_seconds": 20.23661645001266,
+          "client_intervals_per_request": {
+            "minimum": 209,
+            "median": 285.0,
+            "maximum": 435
+          },
+          "phase_interpretation": "One merged clock per client. A gap is eligible when at least one stream is active at its left boundary. Hypothetical compression keeps the first threshold seconds of each gap, handles new arrivals within the gap, and removes only the remainder. A client frame interval is not a device or verification round.",
+          "cap_replays": [
+            {
+              "kept_seconds_per_global_gap": 0.05,
+              "global_gap_count": 829,
+              "removed_by_phase": {
+                "mixed_seconds": 101.77295937048112,
+                "stream_only_seconds": 7.1718076201971455
+              },
+              "replayed_wall_seconds": 58.720206439308015,
+              "replayed_tps": 558.0361852758185
+            },
+            {
+              "kept_seconds_per_global_gap": 0.1,
+              "global_gap_count": 57,
+              "removed_by_phase": {
+                "mixed_seconds": 95.1287940900774,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 72.53617933990887,
+              "replayed_tps": 451.7469805853324
+            },
+            {
+              "kept_seconds_per_global_gap": 0.25,
+              "global_gap_count": 57,
+              "removed_by_phase": {
+                "mixed_seconds": 86.57879409007728,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 81.086179339909,
+              "replayed_tps": 404.1132566209375
+            },
+            {
+              "kept_seconds_per_global_gap": 0.5,
+              "global_gap_count": 42,
+              "removed_by_phase": {
+                "mixed_seconds": 75.49504578008782,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 92.16992764989845,
+              "replayed_tps": 355.51725856254484
+            },
+            {
+              "kept_seconds_per_global_gap": 1.0,
+              "global_gap_count": 41,
+              "removed_by_phase": {
+                "mixed_seconds": 54.95821577007882,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 112.70675765990745,
+              "replayed_tps": 290.73678171878043
+            }
+          ],
+          "largest_global_gaps": [
+            {
+              "from_seconds": 26.606737829977646,
+              "to_seconds": 37.738923010008875,
+              "streaming": 8,
+              "mixed_seconds": 11.132185180031229
+            },
+            {
+              "from_seconds": 15.59077533998061,
+              "to_seconds": 26.606516810017638,
+              "streaming": 4,
+              "mixed_seconds": 11.015741470037028
+            },
+            {
+              "from_seconds": 37.739485380006954,
+              "to_seconds": 48.746761159971356,
+              "streaming": 12,
+              "mixed_seconds": 11.007275779964402
+            },
+            {
+              "from_seconds": 72.14285403001122,
+              "to_seconds": 77.72467291000066,
+              "streaming": 11,
+              "mixed_seconds": 5.5818188799894415
+            },
+            {
+              "from_seconds": 87.1360989100067,
+              "to_seconds": 92.6544343699934,
+              "streaming": 12,
+              "mixed_seconds": 5.518335459986702
+            },
+            {
+              "from_seconds": 133.2329203999834,
+              "to_seconds": 136.00916712998878,
+              "streaming": 12,
+              "mixed_seconds": 2.7762467300053686
+            },
+            {
+              "from_seconds": 79.77583991998108,
+              "to_seconds": 81.3380096500041,
+              "streaming": 11,
+              "mixed_seconds": 1.5621697300230153
+            },
+            {
+              "from_seconds": 81.3380096500041,
+              "to_seconds": 82.8983060499886,
+              "streaming": 12,
+              "mixed_seconds": 1.5602963999845088
+            }
+          ]
+        },
+        "vllm": {
+          "mixed_only": {
+            "pure_stream_gap_p99_c5_to_c16_seconds": 0.04491858003893867,
+            "pure_stream_gap_count_c5_to_c16": 5219,
+            "wall_at_pure_p99_cap_seconds": 55.27552530640969,
+            "wall_at_zero_cap_seconds": 41.923701530031394,
+            "largest_cap_meeting_target_seconds": 1.103189339977685,
+            "scope": "Compress only mixed portions of global gaps while at least one stream is active. Keep pure streaming work and waiting-only time. The pure P99 uses 5 to 16 simultaneous producing client streams at the start of each gap."
+          },
+          "formal_wall_seconds": 147.42835697997361,
+          "formal_output_tps": 222.2638891950152,
+          "target_tps": 222.2638891950152,
+          "target_wall_seconds": 147.42835697997361,
+          "target_wall_gap_seconds": 0.0,
+          "client_intervals_per_request": {
+            "minimum": 210,
+            "median": 253.0,
+            "maximum": 1022
+          },
+          "phase_interpretation": "One merged clock per client. A gap is eligible when at least one stream is active at its left boundary. Hypothetical compression keeps the first threshold seconds of each gap, handles new arrivals within the gap, and removes only the remainder. A client frame interval is not a device or verification round.",
+          "cap_replays": [
+            {
+              "kept_seconds_per_global_gap": 0.05,
+              "global_gap_count": 136,
+              "removed_by_phase": {
+                "mixed_seconds": 91.45721425971738,
+                "stream_only_seconds": 9.902996243908724e-05
+              },
+              "replayed_wall_seconds": 55.9710436902938,
+              "replayed_tps": 585.4455775617859
+            },
+            {
+              "kept_seconds_per_global_gap": 0.1,
+              "global_gap_count": 110,
+              "removed_by_phase": {
+                "mixed_seconds": 85.40003633988098,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 62.02832064009263,
+              "replayed_tps": 528.2748212728505
+            },
+            {
+              "kept_seconds_per_global_gap": 0.25,
+              "global_gap_count": 110,
+              "removed_by_phase": {
+                "mixed_seconds": 68.9000363398809,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 78.52832064009272,
+              "replayed_tps": 417.27620981710214
+            },
+            {
+              "kept_seconds_per_global_gap": 0.5,
+              "global_gap_count": 110,
+              "removed_by_phase": {
+                "mixed_seconds": 41.4000363398809,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 106.02832064009272,
+              "replayed_tps": 309.04950490755357
+            },
+            {
+              "kept_seconds_per_global_gap": 1.0,
+              "global_gap_count": 18,
+              "removed_by_phase": {
+                "mixed_seconds": 0.9903007899993099,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 146.4380561899743,
+              "replayed_tps": 223.7669691373807
+            }
+          ],
+          "largest_global_gaps": [
+            {
+              "from_seconds": 25.137788810010534,
+              "to_seconds": 26.240978149988223,
+              "streaming": 8,
+              "mixed_seconds": 1.103189339977689
+            },
+            {
+              "from_seconds": 16.653914869995788,
+              "to_seconds": 17.755671699997038,
+              "streaming": 4,
+              "mixed_seconds": 1.10175683000125
+            },
+            {
+              "from_seconds": 15.562197969993576,
+              "to_seconds": 16.650098279991653,
+              "streaming": 4,
+              "mixed_seconds": 1.0879003099980764
+            },
+            {
+              "from_seconds": 32.52589617000194,
+              "to_seconds": 33.609577459981665,
+              "streaming": 12,
+              "mixed_seconds": 1.0836812899797224
+            },
+            {
+              "from_seconds": 24.052100930013694,
+              "to_seconds": 25.134835720004048,
+              "streaming": 8,
+              "mixed_seconds": 1.0827347899903543
+            },
+            {
+              "from_seconds": 22.980887359997723,
+              "to_seconds": 24.048222050012555,
+              "streaming": 8,
+              "mixed_seconds": 1.0673346900148317
+            },
+            {
+              "from_seconds": 14.49700336001115,
+              "to_seconds": 15.56175599998096,
+              "streaming": 4,
+              "mixed_seconds": 1.0647526399698108
+            },
+            {
+              "from_seconds": 31.462870520015713,
+              "to_seconds": 32.524948759994004,
+              "streaming": 12,
+              "mixed_seconds": 1.062078239978291
+            }
+          ]
+        }
+      }
+    },
+    {
+      "input_tokens": 131072,
+      "native_formal_sha256": "b69e33835a55c79570b700c3a28a82db9e98c0062040fcbb04665128df15f4fb",
+      "vllm_accepted_sha256": "a6cf0fdacd424bf90476fe06c7a7297a7ba6756405f7c9a92a1d41ae27fd1a59",
+      "matched_requests": {
+        "same_initial_requests": 16,
+        "initial_ttft_delta_median_s": 18.353851940017194,
+        "refill_submit_delta_median_s": 23.600645499973325,
+        "post_first_delta_median_s": 0.06033327503246255,
+        "tail_matches": [
+          {
+            "role": "deepinfer_last",
+            "input_sha256": "0ffd479329d0493835b7ce7355be19d05b61e8b3f1f9dcce470e733d456df521",
+            "deepinfer_submit_s": 215.00350361998426,
+            "vllm_submit_s": 202.62042063998524,
+            "deepinfer_post_first_s": 35.246809540025424,
+            "vllm_post_first_s": 23.153928229992744
+          },
+          {
+            "role": "vllm_last",
+            "input_sha256": "157241ae3c6e7e856951438dff943f06b389c1ba2e4cebdead74521ba4a53cfa",
+            "deepinfer_submit_s": 200.91986622998957,
+            "vllm_submit_s": 177.74301361001562,
+            "deepinfer_post_first_s": 38.08994703995995,
+            "vllm_post_first_s": 57.281855159963015
+          }
+        ]
+      },
+      "windows": {
+        "deepinfer": {
+          "mixed_only": {
+            "pure_stream_gap_p99_c5_to_c16_seconds": 0.06933053000830114,
+            "pure_stream_gap_count_c5_to_c16": 4562,
+            "wall_at_pure_p99_cap_seconds": 83.57591572089586,
+            "wall_at_zero_cap_seconds": 62.254734029993415,
+            "largest_cap_meeting_target_seconds": 16.40552253666101,
+            "scope": "Compress only mixed portions of global gaps while at least one stream is active. Keep pure streaming work and waiting-only time. The pure P99 uses 5 to 16 simultaneous producing client streams at the start of each gap."
+          },
+          "formal_wall_seconds": 277.60913418000564,
+          "formal_output_tps": 118.03646193699366,
+          "target_tps": 131.04878132210175,
+          "target_wall_seconds": 250.0442939599743,
+          "target_wall_gap_seconds": 27.56484022003133,
+          "client_intervals_per_request": {
+            "minimum": 210,
+            "median": 256.0,
+            "maximum": 413
+          },
+          "phase_interpretation": "One merged clock per client. A gap is eligible when at least one stream is active at its left boundary. Hypothetical compression keeps the first threshold seconds of each gap, handles new arrivals within the gap, and removes only the remainder. A client frame interval is not a device or verification round.",
+          "cap_replays": [
+            {
+              "kept_seconds_per_global_gap": 0.05,
+              "global_gap_count": 770,
+              "removed_by_phase": {
+                "mixed_seconds": 199.4329791798815,
+                "stream_only_seconds": 6.403316350432639
+              },
+              "replayed_wall_seconds": 71.7728386496915,
+              "replayed_tps": 456.5515397814191
+            },
+            {
+              "kept_seconds_per_global_gap": 0.1,
+              "global_gap_count": 57,
+              "removed_by_phase": {
+                "mixed_seconds": 191.95157232020313,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 85.65756185980251,
+              "replayed_tps": 382.54649430288543
+            },
+            {
+              "kept_seconds_per_global_gap": 0.25,
+              "global_gap_count": 57,
+              "removed_by_phase": {
+                "mixed_seconds": 183.40157232020283,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 94.20756185980281,
+              "replayed_tps": 347.827704624863
+            },
+            {
+              "kept_seconds_per_global_gap": 0.5,
+              "global_gap_count": 56,
+              "removed_by_phase": {
+                "mixed_seconds": 169.17750684020575,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 108.43162733979989,
+              "replayed_tps": 302.1996515584202
+            },
+            {
+              "kept_seconds_per_global_gap": 1.0,
+              "global_gap_count": 42,
+              "removed_by_phase": {
+                "mixed_seconds": 147.43378497019876,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 130.17534920980688,
+              "replayed_tps": 251.72200573233715
+            }
+          ],
+          "largest_global_gaps": [
+            {
+              "from_seconds": 77.37166055996204,
+              "to_seconds": 100.39576700999169,
+              "streaming": 12,
+              "mixed_seconds": 23.02410645002965
+            },
+            {
+              "from_seconds": 54.359726979979314,
+              "to_seconds": 77.37056077999296,
+              "streaming": 8,
+              "mixed_seconds": 23.010833800013643
+            },
+            {
+              "from_seconds": 31.599438229983207,
+              "to_seconds": 54.3595112899784,
+              "streaming": 4,
+              "mixed_seconds": 22.760073059995193
+            },
+            {
+              "from_seconds": 119.71040639001876,
+              "to_seconds": 140.2796143000014,
+              "streaming": 11,
+              "mixed_seconds": 20.56920790998265
+            },
+            {
+              "from_seconds": 147.32403961999808,
+              "to_seconds": 167.52474451996386,
+              "streaming": 11,
+              "mixed_seconds": 20.200704899965785
+            },
+            {
+              "from_seconds": 177.29804268997395,
+              "to_seconds": 193.73109200998442,
+              "streaming": 11,
+              "mixed_seconds": 16.43304932001047
+            },
+            {
+              "from_seconds": 217.22316339996178,
+              "to_seconds": 228.92993743997067,
+              "streaming": 10,
+              "mixed_seconds": 11.706774040008895
+            },
+            {
+              "from_seconds": 200.92199890996562,
+              "to_seconds": 202.84897821000777,
+              "streaming": 12,
+              "mixed_seconds": 1.9269793000421487
+            }
+          ]
+        },
+        "vllm": {
+          "mixed_only": {
+            "pure_stream_gap_p99_c5_to_c16_seconds": 0.048889269994106144,
+            "pure_stream_gap_count_c5_to_c16": 3473,
+            "wall_at_pure_p99_cap_seconds": 62.0679074486834,
+            "wall_at_zero_cap_seconds": 41.64188407995971,
+            "largest_cap_meeting_target_seconds": 1.249463309999551,
+            "scope": "Compress only mixed portions of global gaps while at least one stream is active. Keep pure streaming work and waiting-only time. The pure P99 uses 5 to 16 simultaneous producing client streams at the start of each gap."
+          },
+          "formal_wall_seconds": 250.0442939599743,
+          "formal_output_tps": 131.04878132210175,
+          "target_tps": 131.04878132210175,
+          "target_wall_seconds": 250.0442939599743,
+          "target_wall_gap_seconds": 0.0,
+          "client_intervals_per_request": {
+            "minimum": 207,
+            "median": 241.0,
+            "maximum": 512
+          },
+          "phase_interpretation": "One merged clock per client. A gap is eligible when at least one stream is active at its left boundary. Hypothetical compression keeps the first threshold seconds of each gap, handles new arrivals within the gap, and removes only the remainder. A client frame interval is not a device or verification round.",
+          "cap_replays": [
+            {
+              "kept_seconds_per_global_gap": 0.05,
+              "global_gap_count": 227,
+              "removed_by_phase": {
+                "mixed_seconds": 187.72356394996112,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 62.32073001001319,
+              "replayed_tps": 525.7961515331272
+            },
+            {
+              "kept_seconds_per_global_gap": 0.1,
+              "global_gap_count": 223,
+              "removed_by_phase": {
+                "mixed_seconds": 176.43843627004026,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 73.60585768993406,
+              "replayed_tps": 445.1819600830652
+            },
+            {
+              "kept_seconds_per_global_gap": 0.25,
+              "global_gap_count": 200,
+              "removed_by_phase": {
+                "mixed_seconds": 145.74915839964524,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 104.29513556032907,
+              "replayed_tps": 314.18531481792354
+            },
+            {
+              "kept_seconds_per_global_gap": 0.5,
+              "global_gap_count": 200,
+              "removed_by_phase": {
+                "mixed_seconds": 95.74915839964524,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 154.29513556032907,
+              "replayed_tps": 212.37221692700598
+            },
+            {
+              "kept_seconds_per_global_gap": 1.0,
+              "global_gap_count": 90,
+              "removed_by_phase": {
+                "mixed_seconds": 9.870326929667499,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 240.1739670303068,
+              "replayed_tps": 136.43443710893573
+            }
+          ],
+          "largest_global_gaps": [
+            {
+              "from_seconds": 35.9550478499732,
+              "to_seconds": 37.20451115997275,
+              "streaming": 4,
+              "mixed_seconds": 1.2494633099995553
+            },
+            {
+              "from_seconds": 54.08798409998417,
+              "to_seconds": 55.327240200014785,
+              "streaming": 8,
+              "mixed_seconds": 1.239256100030616
+            },
+            {
+              "from_seconds": 34.7136726899771,
+              "to_seconds": 35.95053824002389,
+              "streaming": 4,
+              "mixed_seconds": 1.2368655500467867
+            },
+            {
+              "from_seconds": 145.1363124899799,
+              "to_seconds": 146.3714344400214,
+              "streaming": 11,
+              "mixed_seconds": 1.2351219500415027
+            },
+            {
+              "from_seconds": 52.847042070003226,
+              "to_seconds": 54.08150943001965,
+              "streaming": 8,
+              "mixed_seconds": 1.2344673600164242
+            },
+            {
+              "from_seconds": 140.3041262900224,
+              "to_seconds": 141.5360870200093,
+              "streaming": 9,
+              "mixed_seconds": 1.2319607299868949
+            },
+            {
+              "from_seconds": 70.9086364399991,
+              "to_seconds": 72.13755265000509,
+              "streaming": 12,
+              "mixed_seconds": 1.2289162100059912
+            },
+            {
+              "from_seconds": 139.07963034999557,
+              "to_seconds": 140.29654612002196,
+              "streaming": 9,
+              "mixed_seconds": 1.2169157700263895
+            }
+          ]
+        }
+      }
+    },
+    {
+      "input_tokens": 262144,
+      "native_formal_sha256": "88fcdcba02995328a1d6baa0b1e004c30a1dbb366fffa4b1b7ad1c6060fcb5f4",
+      "vllm_accepted_sha256": "a6cf0fdacd424bf90476fe06c7a7297a7ba6756405f7c9a92a1d41ae27fd1a59",
+      "matched_requests": {
+        "same_initial_requests": 16,
+        "initial_ttft_delta_median_s": 35.73810323502994,
+        "refill_submit_delta_median_s": 55.723830895021365,
+        "post_first_delta_median_s": -0.572995260011794,
+        "tail_matches": [
+          {
+            "role": "deepinfer_last",
+            "input_sha256": "f36467fd155e89b059b27d788141a81610cfa884715e8ae0a008d78971411ca3",
+            "deepinfer_submit_s": 410.83591417999924,
+            "vllm_submit_s": 349.2631779600051,
+            "deepinfer_post_first_s": 15.735157590000199,
+            "vllm_post_first_s": 11.585907620028593
+          },
+          {
+            "role": "vllm_last",
+            "input_sha256": "ce2a7179ced8a9c1e46758e37495562434bf4af4e201d6d33bdb9f43d742eeff",
+            "deepinfer_submit_s": 336.1103583999993,
+            "vllm_submit_s": 235.8415466999868,
+            "deepinfer_post_first_s": 69.6801247100002,
+            "vllm_post_first_s": 80.10949488996994
+          }
+        ]
+      },
+      "windows": {
+        "deepinfer": {
+          "mixed_only": {
+            "pure_stream_gap_p99_c5_to_c16_seconds": 0.0710768700000699,
+            "pure_stream_gap_count_c5_to_c16": 4731,
+            "wall_at_pure_p99_cap_seconds": 118.27119893000236,
+            "wall_at_zero_cap_seconds": 102.77316676999999,
+            "largest_cap_meeting_target_seconds": 36.10804201285341,
+            "scope": "Compress only mixed portions of global gaps while at least one stream is active. Keep pure streaming work and waiting-only time. The pure P99 uses 5 to 16 simultaneous producing client streams at the start of each gap."
+          },
+          "formal_wall_seconds": 475.16500082999937,
+          "formal_output_tps": 68.96130805670063,
+          "target_tps": 80.05904708303996,
+          "target_wall_seconds": 409.297901909973,
+          "target_wall_gap_seconds": 65.86709892002636,
+          "client_intervals_per_request": {
+            "minimum": 209,
+            "median": 226.5,
+            "maximum": 430
+          },
+          "phase_interpretation": "One merged clock per client. A gap is eligible when at least one stream is active at its left boundary. Hypothetical compression keeps the first threshold seconds of each gap, handles new arrivals within the gap, and removes only the remainder. A client frame interval is not a device or verification round.",
+          "cap_replays": [
+            {
+              "kept_seconds_per_global_gap": 0.05,
+              "global_gap_count": 695,
+              "removed_by_phase": {
+                "mixed_seconds": 361.0141138499979,
+                "stream_only_seconds": 6.6481798600044115
+              },
+              "replayed_wall_seconds": 107.50270711999707,
+              "replayed_tps": 304.81092874641365
+            },
+            {
+              "kept_seconds_per_global_gap": 0.1,
+              "global_gap_count": 33,
+              "removed_by_phase": {
+                "mixed_seconds": 355.8366537900001,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 119.32834703999924,
+              "replayed_tps": 274.6036529695334
+            },
+            {
+              "kept_seconds_per_global_gap": 0.25,
+              "global_gap_count": 32,
+              "removed_by_phase": {
+                "mixed_seconds": 351.02690430999974,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 124.13809651999964,
+              "replayed_tps": 263.9640925597793
+            },
+            {
+              "kept_seconds_per_global_gap": 0.5,
+              "global_gap_count": 32,
+              "removed_by_phase": {
+                "mixed_seconds": 343.02690430999974,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 132.13809651999964,
+              "replayed_tps": 247.98298797228725
+            },
+            {
+              "kept_seconds_per_global_gap": 1.0,
+              "global_gap_count": 31,
+              "removed_by_phase": {
+                "mixed_seconds": 327.41823921000014,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 147.74676161999923,
+              "replayed_tps": 221.7848949155206
+            }
+          ],
+          "largest_global_gaps": [
+            {
+              "from_seconds": 288.7441780899999,
+              "to_seconds": 335.59576451999965,
+              "streaming": 11,
+              "mixed_seconds": 46.85158642999977
+            },
+            {
+              "from_seconds": 164.58229820999986,
+              "to_seconds": 211.22804232999988,
+              "streaming": 12,
+              "mixed_seconds": 46.64574412000002
+            },
+            {
+              "from_seconds": 117.93617892999919,
+              "to_seconds": 164.5818331799992,
+              "streaming": 8,
+              "mixed_seconds": 46.64565425000001
+            },
+            {
+              "from_seconds": 71.48766254999919,
+              "to_seconds": 117.93596113999956,
+              "streaming": 4,
+              "mixed_seconds": 46.44829859000038
+            },
+            {
+              "from_seconds": 413.9657831199993,
+              "to_seconds": 459.4296751799993,
+              "streaming": 12,
+              "mixed_seconds": 45.463892060000035
+            },
+            {
+              "from_seconds": 239.66579363999972,
+              "to_seconds": 284.94726111,
+              "streaming": 9,
+              "mixed_seconds": 45.28146747000028
+            },
+            {
+              "from_seconds": 351.36244715999965,
+              "to_seconds": 392.6491972499998,
+              "streaming": 11,
+              "mixed_seconds": 41.28675009000017
+            },
+            {
+              "from_seconds": 336.1041377099991,
+              "to_seconds": 339.15409069,
+              "streaming": 12,
+              "mixed_seconds": 3.049952980000853
+            }
+          ]
+        },
+        "vllm": {
+          "mixed_only": {
+            "pure_stream_gap_p99_c5_to_c16_seconds": 0.05052019003778696,
+            "pure_stream_gap_count_c5_to_c16": 3709,
+            "wall_at_pure_p99_cap_seconds": 83.21777009253856,
+            "wall_at_zero_cap_seconds": 61.90039531001821,
+            "largest_cap_meeting_target_seconds": 1.5486913300119285,
+            "scope": "Compress only mixed portions of global gaps while at least one stream is active. Keep pure streaming work and waiting-only time. The pure P99 uses 5 to 16 simultaneous producing client streams at the start of each gap."
+          },
+          "formal_wall_seconds": 409.297901909973,
+          "formal_output_tps": 80.05904708303996,
+          "target_tps": 80.05904708303996,
+          "target_wall_seconds": 409.297901909973,
+          "target_wall_gap_seconds": 0.0,
+          "client_intervals_per_request": {
+            "minimum": 204,
+            "median": 228.0,
+            "maximum": 398
+          },
+          "phase_interpretation": "One merged clock per client. A gap is eligible when at least one stream is active at its left boundary. Hypothetical compression keeps the first threshold seconds of each gap, handles new arrivals within the gap, and removes only the remainder. A client frame interval is not a device or verification round.",
+          "cap_replays": [
+            {
+              "kept_seconds_per_global_gap": 0.05,
+              "global_gap_count": 437,
+              "removed_by_phase": {
+                "mixed_seconds": 326.2628163103108,
+                "stream_only_seconds": 0.05974692985182606
+              },
+              "replayed_wall_seconds": 82.97533866981036,
+              "replayed_tps": 394.91251889186043
+            },
+            {
+              "kept_seconds_per_global_gap": 0.1,
+              "global_gap_count": 292,
+              "removed_by_phase": {
+                "mixed_seconds": 311.6140143204361,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 97.68388758953688,
+              "replayed_tps": 335.4493848329379
+            },
+            {
+              "kept_seconds_per_global_gap": 0.25,
+              "global_gap_count": 270,
+              "removed_by_phase": {
+                "mixed_seconds": 268.68937777064275,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 140.60852413933026,
+              "replayed_tps": 233.04419273706262
+            },
+            {
+              "kept_seconds_per_global_gap": 0.5,
+              "global_gap_count": 266,
+              "removed_by_phase": {
+                "mixed_seconds": 202.02068546059309,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 207.27721644937992,
+              "replayed_tps": 158.08780415575688
+            },
+            {
+              "kept_seconds_per_global_gap": 1.0,
+              "global_gap_count": 238,
+              "removed_by_phase": {
+                "mixed_seconds": 72.22170132037718,
+                "stream_only_seconds": 0.0
+              },
+              "replayed_wall_seconds": 337.0762005895958,
+              "replayed_tps": 97.2124402217776
+            }
+          ],
+          "largest_global_gaps": [
+            {
+              "from_seconds": 82.22854444995755,
+              "to_seconds": 83.77723577996949,
+              "streaming": 4,
+              "mixed_seconds": 1.548691330011934
+            },
+            {
+              "from_seconds": 80.68339366995497,
+              "to_seconds": 82.22221681999508,
+              "streaming": 4,
+              "mixed_seconds": 1.5388231500401162
+            },
+            {
+              "from_seconds": 122.22848210000666,
+              "to_seconds": 123.76429697999265,
+              "streaming": 8,
+              "mixed_seconds": 1.5358148799859919
+            },
+            {
+              "from_seconds": 214.97598732996266,
+              "to_seconds": 216.5112844699761,
+              "streaming": 10,
+              "mixed_seconds": 1.5352971400134265
+            },
+            {
+              "from_seconds": 303.0203624399728,
+              "to_seconds": 304.551218019973,
+              "streaming": 11,
+              "mixed_seconds": 1.5308555800002068
+            },
+            {
+              "from_seconds": 263.9923630299745,
+              "to_seconds": 265.5215398799628,
+              "streaming": 10,
+              "mixed_seconds": 1.5291768499882892
+            },
+            {
+              "from_seconds": 367.1206721799681,
+              "to_seconds": 368.64962335000746,
+              "streaming": 12,
+              "mixed_seconds": 1.5289511700393632
+            },
+            {
+              "from_seconds": 163.7729913200019,
+              "to_seconds": 165.3015420300071,
+              "streaming": 12,
+              "mixed_seconds": 1.52855071000522
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
