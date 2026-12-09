@@ -1,0 +1,61 @@
+{
+  "实际对照": "ARM64 CANN 9.2.1，DeepInfer 当前生效代码和环境使用 YoCo compact + community AllToAll。保留其 eager Prefill 入口，只在显式开启原生路由时切换。",
+  "基线运行文件": {
+    "mlp.py": "f9884f0ad5f717fc803426adbdd1f168f98e34c6a88b84741202526ca2a90efb",
+    "userbuffer.py": "5f83710cd74807a1839d0174ac302a63478f32d5b1479ca0bdbe0cc7b12824e3",
+    "launch.sh": "303ddb697e5d7c78e78220ed11e13ce5073b3524af7bde0a17714b967a25a761"
+  },
+  "容量依据": {
+    "context_parallel_size": 4,
+    "requests_per_dp": 4,
+    "max_batched_tokens": 8192,
+    "CP_mirror_max_rows": 2054,
+    "native_context_rows": 2080,
+    "范围": "基于实际 C++ 的逐序列 2*CP 向上取整；不依赖每 rank 单独选择 collective。"
+  },
+  "行为": "复用 gate 的物理 expert id，累加公共 EPLB expert_count，保留原共享专家叠加。仅对静态专家位置缓存两路打包尺度。Decode、W4、BF16 及其他配置继续走原路径。",
+  "CPU验证": {
+    "image_config_digest": "sha256:a2693e133114a44d6483513004b8e6edc4a54ae3a56783111ce2a310e034c",
+    "exit": 0,
+    "receipt_sha256": "beea9e779a6e2f4a714bc9079923303438ca18b311b1da269d2d5082f05fc501",
+    "checks": [
+      "CP 上界 2054",
+      "保留原输入索引",
+      "清零无效输出",
+      "专家计数累加",
+      "重用活跃掩码和尾部",
+      "空 rank 参与",
+      "越界拒绝"
+    ],
+    "exact_loaded_runtime_patch": true
+  },
+  "设备候选": {
+    "status": "已排队",
+    "inputs_sha256": "29ca9414bc2c04aa0cfc9697685a7839d791206d84fab16febf00596ae916aa1",
+    "logical_rows": [
+      512,
+      2048,
+      2054
+    ],
+    "physical_symmetric_capacity": 2080,
+    "conditions": "基于真实适配器的双样本专家计数和数值验收，校验嵌套通信组正常释放。"
+  },
+  "整模候选": {
+    "status": "已排队等待设备候选",
+    "cold_input_tokens": 262144,
+    "output_tokens": 1024,
+    "launcher_sha256": "e29c828e42243c689a22f1dea818d87a28561bb85b148f6088b062ba9b9b0bb1",
+    "runtime_manifest_sha256": "6ea2dcb20ee69d4bd8fa39f99234cbb636a1e3af9121845bfa6a298930fbd99f",
+    "recipe": "与冷 256K 让行阈值 0 的参考构建和参数一致。验证实际 16 rank 命中、16+2 固定答案、SQLite、编译稳态和性能。"
+  },
+  "未验证": "2080 行通信上下文、实际量化权重、模型答案和性能待设备执行。",
+  "files_sha256": {
+    "check_native_w8_prefill_cpu.py": "85ee5663e6ac890161696dc0d432d16ae2356a030b4330075bb7a26b9346d5e3",
+    "deepinfer-w8-native-prefill-adapter.patch": "01645a42f67e3b448b967203b12cb9c09da1fe9de88d20504be010fa73085236",
+    "moe_native_w8_prefill.py": "fe966c586cf86e256221009148fd1305c0a55d1c073874db3447ee1095a1651a",
+    "prepare_deepinfer_native_w8_trial.py": "b14ad2cb1b0a902961c0c73d0697aa72c49a29a88f423bd30feee95afe6ec010",
+    "probe_deepinfer_w8_prefill_adapter.py": "58bfd72f9ead953a92563329ca67a418638f1b5be5eeb95b51345bae731d37a3",
+    "run_deepinfer_native_w8_prefill_adapter_probe.sh": "3ef5fc02fb8a61f190c6e05762ce12a1318497a576d259a6e4257d2a22a56078",
+    "run_native_w8_prefill_formal_trial.sh": "a2acf586ef0fa6a41825f3ad09e78467192a2c9076448248bd7b77b95d228ca7"
+  }
+}
