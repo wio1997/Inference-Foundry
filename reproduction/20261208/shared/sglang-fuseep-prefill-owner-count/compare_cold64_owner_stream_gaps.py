@@ -1,4 +1,4 @@
-"""Compare merged client frames for the two selected cold64K SGLang recipes."""
+"""Compare merged client frames for the selected cold32K or cold64K SGLang recipes."""
 
 import argparse
 from datetime import datetime, timezone
@@ -9,18 +9,23 @@ import json
 import math
 import re
 
-TARGET_TPS = 393.905068282827
-SOURCES = {
-    "previous": ("7d93edfbb4db6196e32b8758cba241f1ff05a36bfc5d9ad5045668f20443de3d", 350.76123408762965),
-    "owner_counts": ("1c0b94fea90850c2881669a1b9c16b5d171eba4333182b6bbb90fcd1950598cb", 358.9147640002416),
+PROFILES = {
+    32768: (618.521008247063, {
+        "previous": ("ef457c71969568f98e42dac40af016167ebd64d877087fb4ebad15c2f0fbabbc", 448.99983189608645),
+        "owner_counts": ("0dac1e939c6ec96b4313b70287c96863441dd79e01de39f0f134c6515c15003c", 473.05954839020836),
+    }),
+    65536: (393.905068282827, {
+        "previous": ("7d93edfbb4db6196e32b8758cba241f1ff05a36bfc5d9ad5045668f20443de3d", 350.76123408762965),
+        "owner_counts": ("1c0b94fea90850c2881669a1b9c16b5d171eba4333182b6bbb90fcd1950598cb", 358.9147640002416),
+    }),
 }
 PREFILL = re.compile(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?) DP(\d+) TP\d+ EP\d+ PID\d+\] "
                      r"Prefill batch, #new-seq: (\d+), #new-token: (\d+), #cached-token: (\d+)")
 
 
-def prefill_log_overlap(accepted, longest):
+def prefill_log_overlap(accepted, longest, profile):
     receipt = json.loads(accepted.read_bytes())
-    formal, = (p for p in receipt["phase_checks"] if p["phase"] == "formal" and p["input_tokens"] == 65536)
+    formal, = (p for p in receipt["phase_checks"] if p["phase"] == "formal" and p["input_tokens"] == profile)
     timing = formal["SQLite_timestamp_contract"]
     first, last = (timing[k] for k in ("SQLite_first_request_wall", "SQLite_last_request_wall"))
     server = accepted.parents[3] / "baseline/sglang/server.log"
@@ -49,21 +54,28 @@ def prefill_log_overlap(accepted, longest):
     }
 
 
-def metrics(accepted, source, read_formal, load_times, measure):
-    expected_hash, expected_tps = SOURCES[source]
-    streams, digest = read_formal(accepted, load_times, 65536)
+def metrics(accepted, source, read_formal, load_times, measure, profile):
+    target_tps, sources = PROFILES[profile]
+    expected_hash, expected_tps = sources[source]
+    streams, digest = read_formal(accepted, load_times, profile)
     if digest != expected_hash:
-        raise ValueError("The accepted windows are not the selected cold64K comparison")
-    result = measure(list(streams.values()), TARGET_TPS)
+        raise ValueError("The accepted windows do not match the selected comparison")
+    result = measure(list(streams.values()), target_tps)
     if not math.isclose(result["formal_output_tps"], expected_tps, rel_tol=0.0, abs_tol=0.000001):
         raise ValueError("The merged client timers did not reproduce the accepted score")
+    spans = [row[-1] - row[1] for row in streams.values()]
+    first_delay = min(row[1] for row in streams.values()) - min(row[0] for row in streams.values())
+    # Remove all future admission constraints but keep the observed stream spans,
+    # earliest first token and the C16 limit. This is a lower bound, not a schedule.
+    fixed_span_bound = first_delay + max(max(spans), sum(spans) / 16)
     return streams, {"accepted_receipt_sha256": digest, **result,
-                     "prefill_log_overlap": prefill_log_overlap(accepted, result["largest_global_gaps"])}
+                     "fixed_span_and_first_token_wall_lower_bound_seconds": fixed_span_bound,
+                     "prefill_log_overlap": prefill_log_overlap(accepted, result["largest_global_gaps"], profile)}
 
 
-def compare(previous, owner_counts, read_formal, load_times, measure):
-    a, before = metrics(previous, "previous", read_formal, load_times, measure)
-    b, after = metrics(owner_counts, "owner_counts", read_formal, load_times, measure)
+def compare(previous, owner_counts, read_formal, load_times, measure, profile=65536):
+    a, before = metrics(previous, "previous", read_formal, load_times, measure, profile)
+    b, after = metrics(owner_counts, "owner_counts", read_formal, load_times, measure, profile)
     if a.keys() != b.keys() or len(a) != 32:
         raise ValueError("Expected both runs to measure the same 32 inputs")
     wave_a = set(sorted(a, key=lambda key: a[key][0])[:16])
@@ -79,7 +91,7 @@ def compare(previous, owner_counts, read_formal, load_times, measure):
             "owner_counts_post_first_seconds": b[input_key][-1] - b[input_key][1],
         }
     return {
-        "input_tokens": 65536,
+        "input_tokens": profile,
         "scope": "Same-host matched prompts and merged client frame times. Mixed-gap compression is a counterfactual, not a predicted speedup or an operator timing.",
         "matched_requests": len(a),
         "same_initial_wave_count": len(wave_a & wave_b),
@@ -94,8 +106,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("previous", "owner_counts", "stream_tools", "timeline", "gap_tools"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--profile", default=65536, type=int, choices=tuple(PROFILES))
     args = parser.parse_args()
     result = compare(args.previous, args.owner_counts,
                      run_path(str(args.stream_tools))["formal"], run_path(str(args.timeline))["load_times"],
-                     run_path(str(args.gap_tools))["measure"])
+                     run_path(str(args.gap_tools))["measure"], args.profile)
     print(json.dumps(result, indent=2))
