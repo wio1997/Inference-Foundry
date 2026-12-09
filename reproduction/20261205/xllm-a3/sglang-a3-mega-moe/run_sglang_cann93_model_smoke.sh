@@ -81,6 +81,12 @@ PY
     [[ $(cat "$kernel/kernel.exit") == 0 ]]
     python3 -B prepare_cann93_model_kernel_dispatch.py runtime/compat/runtime/g31/sdk sdk93
     cp -p sdk93/{inplace_partial_rotary_mul,mhc_post_dpskv4,moe_gating_top_k}.py runtime/compat/runtime/g31/sdk/
+    if [[ -n "$formal_profile" ]]; then
+        legacy_sinkhorn=runtime/continuation_G133_fixed_sampling_256K_20261116/candidate/sglang_mhc_vendor112.py
+        printf '%s  %s\n' 24dfaf43050a073a51783804f4c8331987d41a51a8c49c8dc59be79b18e4db88 "$legacy_sinkhorn" |
+            sha256sum --check --strict
+        cp -p sglang_cann93_prefill_sinkhorn.py "$legacy_sinkhorn"
+    fi
     if [[ "$mode" == native-shared ]]; then
         prior=$(realpath -e -- "${8:?Expected the native routed model control}")
         printf 'waiting-for-native-routed-model-control\n' >smoke.phase
@@ -313,6 +319,9 @@ if [[ -n "$formal_profile" ]]; then
     timeout --kill-after=40 4500 python3 -B runtime/run_benchmark.py --engine sglang \
         --runtime-root "$stage/runtime" --model-path "$model" --server-container "$name" \
         --benchmark-lock "$stage/aisbench.lock" --profiles "$formal_profile" --execute >aisbench.log 2>&1
+    if [[ "$mode" == native-* ]]; then
+        grep -F TASK18_CANN93_PREFILL_SINKHORN server.log >prefill-sinkhorn-readiness.log
+    fi
     printf 'cold-%s-fixed-answers\n' "$formal_profile" >smoke.phase
     timeout --kill-after=20 1500 docker exec -i -e no_proxy=127.0.0.1,localhost "$name" \
         python3 -B - a3-bounded-replay --input-tokens "$formal_profile" --url http://127.0.0.1:18167/v1/completions \

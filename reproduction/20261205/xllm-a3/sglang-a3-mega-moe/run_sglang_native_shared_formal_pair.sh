@@ -25,6 +25,18 @@ trap finish EXIT
 trap 'exit 143' TERM
 sha256sum --check --strict upload.sha256
 
+sinkhorn=$(realpath -e -- "${11:?Expected the CANN 9.3 Prefill Sinkhorn probe}")
+printf 'waiting-for-cann93-prefill-sinkhorn-probe\n' >pair.phase
+pid=$(cat "$sinkhorn/probe.pid")
+deadline=$((SECONDS + 1200))
+until [[ -s "$sinkhorn/probe.exit" ]]; do
+    kill -0 "$pid" 2>/dev/null || [[ -s "$sinkhorn/probe.exit" ]] || exit 76
+    ((SECONDS < deadline)) || exit 75
+    sleep 10
+done
+[[ $(cat "$sinkhorn/probe.exit") == 0 ]]
+cmp -- "$sinkhorn/sglang_cann93_prefill_sinkhorn.py" sglang_cann93_prefill_sinkhorn.py
+
 for predecessor in "$routed_smoke" "$shared_smoke"; do
     printf 'waiting-for-%s\n' "${predecessor##*/}" >pair.phase
     pid=$(cat "$predecessor/smoke.pid")

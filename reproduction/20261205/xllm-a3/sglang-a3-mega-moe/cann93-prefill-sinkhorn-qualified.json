@@ -1,0 +1,57 @@
+{
+  "scope": "固定 CANN 9.3.0.P256，SGLang 冷 64K 原生 routed 第一臂在真实大行 Prefill 的 mHC Sinkhorn 失败后恢复。",
+  "failed_control": {
+    "pair_exit": 1,
+    "first_error": "Legacy custom aclnnHcPreSinkhorn/GetWorkspaceSize symbol unavailable in libopapi.so.",
+    "phase": "65536 warmup",
+    "first_affected_dp": 0,
+    "first_affected_ep_ranks": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "last_ownership": {
+      "task_pids": 13,
+      "foreign_processes": 0
+    },
+    "server_log_sha256": "b0ff04c424fc90b5a8a10de3b80c3a945cc24a42933dd7b5c935f0538b4b2ec9",
+    "aisbench_log_sha256": "358fe91e4fd470236532ca8fdbc60b3d4a951b3dfa1c70a7d1a7f74ce967b51e",
+    "launch_sha256": "4df88c02e233e4b49a012a8479039310b6095ef433241666de4b2a6e8bb553f3"
+  },
+  "replacement": "对 CANN 9.3 原生正式两臂，保留 FP32 投影和已有小批算法，调用 SGLang 原 NPU Triton 分解已经归一化的 mixes。CANN 9.3 的 MhcPreSinkhornV2 接受 x 与投影权重，接口语义不同于此调用点。",
+  "old_module_sha256": "24dfaf43050a073a51783804f4c8331987d41a51a8c49c8dc59be79b18e4db88",
+  "new_module_sha256": "c50b275e91117db15f2c458b5344e483516e08595bd5dff0c22cb3886f00f224",
+  "single_device_probe": {
+    "exit": 0,
+    "stdout_sha256": "5242d9dfb607a072dc18ac9552986448df1ebc0b2f49e1c927a42b808d99a3c7",
+    "sinkhorn_source_sha256": "b6c82b7e036f647f5d9988a719a2c98dcb6944e010723918e0eb562df2813e86",
+    "atol_rtol": [
+      2e-05,
+      2e-05
+    ],
+    "cases": [
+      {
+        "rows": 2048,
+        "max_absolute_error_pre_post_comb": [
+          1.1920928955078125e-07,
+          2.384185791015625e-07,
+          1.7881393432617188e-07
+        ]
+      },
+      {
+        "rows": 4096,
+        "max_absolute_error_pre_post_comb": [
+          1.1920928955078125e-07,
+          2.384185791015625e-07,
+          1.7881393432617188e-07
+        ]
+      }
+    ]
+  },
+  "retry": {
+    "routed_launch_sha256": "f785ec520946f60fd5e9f334e1b69188dbe30635451dc7dea6067c8e17637082",
+    "run_manifest_sha256": "ab0f724ff4374b3f42695c647df048f20640f77e078b9f2317e6ee9258359e6b",
+    "status": "同机两臂重启，原生 routed 已起服阶段，实际大行命中、固定答案和正式性能待收。"
+  }
+}
