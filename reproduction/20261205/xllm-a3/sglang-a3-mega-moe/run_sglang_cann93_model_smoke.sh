@@ -85,11 +85,29 @@ for key in ("TRITON_CACHE_DIR", "TORCH_EXTENSIONS_DIR", "XDG_CACHE_HOME"):
     at, = (i for i, value in enumerate(args) if value.startswith(key + "="))
     (output / key.lower()).mkdir()
     args[at] = f"{key}=/cann93-output/{key.lower()}"
+for key in ("SGLANG_G48_VALIDATE_DIR", "SGLANG_G95_ROUTE_CAPTURE_DIR", "SGLANG_QLI_LOCAL_WARM_VALIDATION"):
+    for at, value in enumerate(args):
+        if value.startswith(key + "="):
+            (output / key.lower()).mkdir(exist_ok=True)
+            args[at] = f"{key}=/cann93-output/{key.lower()}"
+mapping, = (i for i, value in enumerate(args) if value.startswith("SGLANG_G95_MAPPING_AUDIT_PLAN="))
+plan_path = Path(args[mapping].split("=", 1)[1]).relative_to("/task")
+plan = json.loads((stage / "runtime" / plan_path).read_bytes())
+plan["output_dir"] = "/cann93-output/mapping-audit"
+(output / "mapping-plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+args[mapping] = "SGLANG_G95_MAPPING_AUDIT_PLAN=/cann93-output/mapping-plan.json"
 at = args.index("--entrypoint")
 args[at:at] = [
     "--tmpfs", old_toolkit + ":ro",
     "-v", f"{output}:/cann93-output",
 ]
+for audit in ("integration", "projection_hits", "smallHC_hits", "empty_sparse_hits", "vendor_hits"):
+    destination = Path("sglang_penalty133") / audit
+    assert (stage / "runtime" / destination).is_dir()
+    fresh = output / destination
+    fresh.mkdir(parents=True)
+    at = args.index("--entrypoint")
+    args[at:at] = ["-v", f"{fresh}:/task/{destination}"]
 for i in range(1, len(args)):
     if args[i - 1] == "-v":
         mount, _, destination = args[i].partition(":")
