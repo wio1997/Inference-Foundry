@@ -104,27 +104,33 @@ def check_checkpoint_shared(mega_moe, context, banks, model: Path, rank, world, 
         routed = routed.float().cpu()
         fused = fused.float().cpu()
         expected_norm = torch.linalg.vector_norm(reference).item()
+        isolated_error = torch.linalg.vector_norm(isolated[active_cpu] - reference).item()
+        fused_error = torch.linalg.vector_norm(
+            fused[active_cpu] - (routed[active_cpu] + reference).to(torch.bfloat16).float()
+        ).item()
+        has_live_tokens = bool(active_cpu.any())
         metrics = {
             "fixture": "1017-w8a8-layer0-shared",
             "rank": rank,
             "rows": rows,
             "active_rows": int(active_cpu.sum()),
             "reference_l2": expected_norm,
-            "shared_relative_l2": torch.linalg.vector_norm(isolated[active_cpu] - reference).item() / expected_norm,
-            "fused_relative_l2": torch.linalg.vector_norm(
-                fused[active_cpu] - (routed[active_cpu] + reference).to(torch.bfloat16).float()
-            ).item() / expected_norm,
+            "shared_relative_l2": isolated_error / expected_norm if expected_norm else None,
+            "fused_relative_l2": fused_error / expected_norm if expected_norm else None,
             "shared_padded_max_abs": isolated[~active_cpu].abs().max().item() if not active_cpu.all() else 0.0,
+            "fused_padded_max_abs": fused[~active_cpu].abs().max().item() if not active_cpu.all() else 0.0,
             "zero_routed_max_abs": zero.float().abs().max().item(),
             "routed_counts_preserved": torch.equal(routed_counts, fused_counts),
             "zero_counts_preserved": torch.equal(zero_counts, isolated_counts),
         }
         print(json.dumps(metrics), flush=True)
+        numerics_passed = (
+            expected_norm > 0 and isolated_error <= 0.05 * expected_norm and fused_error <= 0.05 * expected_norm
+            if has_live_tokens else expected_norm == isolated_error == fused_error == 0
+        )
         passed = (
-            expected_norm > 0
-            and metrics["shared_relative_l2"] <= 0.05
-            and metrics["fused_relative_l2"] <= 0.05
-            and metrics["shared_padded_max_abs"] == metrics["zero_routed_max_abs"] == 0
+            numerics_passed
+            and metrics["shared_padded_max_abs"] == metrics["fused_padded_max_abs"] == metrics["zero_routed_max_abs"] == 0
             and metrics["routed_counts_preserved"]
             and metrics["zero_counts_preserved"]
         )

@@ -127,6 +127,10 @@ else
         --model-root "$model" --model-controls "$reference/peer-support/model-controls.sha256" >"$stage/relocation.json"
 fi
 printf '%s\n' "$model" >"$stage/model.path"
+if [[ "$mode" == cold64-compact-grid ]]; then
+    backend=runtime/compat/runtime/g31/native/sglang/srt/hardware_backend/npu/attention/ascend_dsv4_backend.py
+    python3 -B "$job/prepare_ragged_verify_metadata.py" "$stage/$backend"
+fi
 if [[ "$mode" == cold32-prefill24576 ]]; then
     python3 -B prepare_qli_40k.py "$stage/runtime" --rows 6144 >qli-6144-source-sha256.json
     mhc_model="$stage/runtime/continuation_G133_fixed_sampling_256K_20261116/candidate/deepseek_v4_mhc.py"
@@ -284,7 +288,7 @@ PY
         elif [[ "$mode" == *cold32-cross-cycle ]]; then
             printf '%s\n' refill_cross_cycle.py
         elif [[ "$mode" == cold64-compact-grid ]]; then
-            printf '%s\n' compact_verify_grid.py dspark_verify_window.py
+            printf '%s\n' compact_verify_grid.py dspark_verify_window.py "$backend"
         fi
     } | sort -u | xargs sha256sum >inputs.sha256
     bash -n launch.sh

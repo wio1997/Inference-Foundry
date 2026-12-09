@@ -38,6 +38,17 @@ if [[ "$provider" == cann93-sglang ]]; then
     [[ $(cat "$previous/preflight.exit") == 0 && -s "$previous/runtime-check.json" ]]
     read -r candidate_image candidate_arch <"$previous/candidate-image.txt"
     [[ "$candidate_image" =~ ^sha256:[a-f0-9]{64}$ && "$candidate_arch" == arm64 ]]
+    if [[ -n ${7:-} ]]; then
+        predecessor=$(realpath -e -- "$7")
+        printf 'waiting-for-primary-deepinfer-cold128\n' >queue.phase
+        pid=$(cat "$predecessor/pair.pid")
+        deadline=$((SECONDS + 5400))
+        until [[ -s "$predecessor/pair.exit" ]]; do
+            kill -0 "$pid" 2>/dev/null || [[ -s "$predecessor/pair.exit" ]] || exit 76
+            ((SECONDS < deadline)) || exit 75
+            sleep 30
+        done
+    fi
 fi
 python3 -B - "$provider" "${candidate_image:-}" "${model:-}" <<'PY'
 from pathlib import Path
