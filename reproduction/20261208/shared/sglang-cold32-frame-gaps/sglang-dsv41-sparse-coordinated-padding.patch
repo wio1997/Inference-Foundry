@@ -1,0 +1,18 @@
+--- a/dsv41_sparse.py
++++ b/dsv41_sparse.py
+@@ -91,3 +91,12 @@
+-        return torch.repeat_interleave(
+-            req, int(forward_batch.spec_info.draft_token_num), output_size=num_tokens
+-        )
++        block = int(forward_batch.spec_info.draft_token_num)
++        num_real = req.numel() * block
++        if (
++            num_tokens is not None
++            and num_tokens > num_real
++            and forward_batch.dp_spec_prefill_coordination_applied
++            and forward_batch.global_num_token_non_padded_cpu == num_real
++        ):
++            # Match the ragged-verify ownership convention for the padded suffix.
++            real = torch.repeat_interleave(req, block, output_size=num_real)
++            return torch.cat([real, req.new_zeros(num_tokens - num_real)])
++        return torch.repeat_interleave(req, block, output_size=num_tokens)

@@ -1,0 +1,14 @@
+--- a/engram.py
++++ b/engram.py
+@@ -398 +398,10 @@
+-                assert num_tokens == bs * block, (
++                num_real = bs * block
++                # Mixed DP verification preserves the real request slots, then
++                # pads the token suffix for attention TP. Use the count saved
++                # before that padding so synthetic rows never index history.
++                coordinated_tail = (
++                    num_tokens > num_real
++                    and forward_batch.dp_spec_prefill_coordination_applied
++                    and forward_batch.global_num_token_non_padded_cpu == num_real
++                )
++                assert num_tokens == num_real or coordinated_tail, (
