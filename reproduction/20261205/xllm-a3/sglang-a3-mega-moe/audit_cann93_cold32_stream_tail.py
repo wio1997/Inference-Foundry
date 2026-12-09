@@ -10,7 +10,7 @@ import statistics
 import sys
 
 
-def formal(accepted, load_times, input_tokens=32768):
+def formal(accepted, load_times, input_tokens=32768, predictions=None):
     raw = accepted.read_bytes()
     bundle = json.loads(raw)
     phase, = (v for v in bundle["phase_checks"] if v["phase"] == "formal" and v["input_tokens"] == input_tokens)
@@ -37,6 +37,8 @@ def formal(accepted, load_times, input_tokens=32768):
             key = sha256(json.dumps(row["input"], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
             assert key not in streams
             streams[key] = data
+            if predictions is not None:
+                predictions[key] = row["prediction"]
     assert len(streams) == 32
     return streams, sha256(raw).hexdigest()
 
