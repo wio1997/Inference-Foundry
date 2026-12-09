@@ -1,0 +1,21 @@
+{
+  "scope": "在备用 Ascend 910C 上保留冷 128K、C16、四提案和 1024 输出。对照为同机 235.9375 TPS 的 scoped MegaMoE 与旋转 Engram 组合。",
+  "why_refill": "主验收机相近的组合仍需缩短 12.4941 秒才能达到 1.5 倍临界值。该机 1 至 4 条活跃流的纯流式累计 11.3124 秒，即使把这一段全部消掉，也无法单靠尾部达标。",
+  "inspired_by": "DeepInfer 已测冷 64K 的空槽票缩短混跑。SGLang 已有独立的 per-DP 新请求合批开关，这里验证它的效果。",
+  "proposal": "每个 DP 仍在运行请求且只空出一个位置时推迟新请求 Prefill，等到至少两个位置可用。正在处理的分块续跑，空 DP 不等待。较少的零散补位有机会减少混跑；新请求等待也可能延长。",
+  "frozen_reference": {
+    "output_tps": 235.93751642846962,
+    "formal_sqlite_sha256": "ae40c2e183b9e7145890851c782577a9aaaed4420b514f1e8c25b1fa22f08be8",
+    "fixed_answer_sha256": "a4e3ff1eaa16779c2bb71fd99268de66117af849acd5528439996d7604216f0a",
+    "launch_sha256": "4f24e95b5083d42a424ed6610199bd8c72d5f42364207d63e7e072736fec5b40"
+  },
+  "candidate": {
+    "only_serving_flag_added": ["--min-free-slots-delay", 2],
+    "launch_sha256": "bb8b74a513b87b0b80cde07e42e49b577122850c929a10bb6a3c8084ab1c87f7",
+    "launch_contrast_sha256": "b9f7b55ec3b885f05dad2ed30c8ea1792a023eec8f24d08c766b6e63f286c736",
+    "upload_manifest_sha256": "549ef005c21df0732a39329dba2b90649fbf92b2be22f137495f4c110ae82d16",
+    "cpu_check": "实际 ARM64 镜像源码确认本地最大四请求时默认关闭，显式设为2只延迟非空、仅一个可分配位置的情况。",
+    "scoring_tool": "保留原冻结验证条件。复制出的计分入口按 LF 读取 JSONL，防止字符串里的 Unicode 分隔符误切记录。",
+    "status": "已确认备用机八卡空闲并从原保护入口起服，正式成绩待收。"
+  }
+}

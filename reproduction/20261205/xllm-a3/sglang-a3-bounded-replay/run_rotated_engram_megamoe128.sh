@@ -7,11 +7,31 @@ comparison_root=$(realpath -- "$2")
 payload=$(realpath -- "$3")
 pool=$(realpath -- "$4")
 legacy=$(realpath -- "$5")
+refill_slots=${6:-0}
+qualified_combination=
+case "$refill_slots" in
+    0) ;;
+    2)
+        qualified_job=$(realpath -e -- "${7:?Expected the qualified combination}")
+        [[ $(cat "$qualified_job/queue.exit") == 0 ]]
+        qualified_combination=$(realpath -e -- "$(cat "$qualified_job/candidate.path")")
+        [[ "$qualified_combination" == "$qualified_job/"candidate.* ]]
+        printf '%s\n' \
+            "4f24e95b5083d42a424ed6610199bd8c72d5f42364207d63e7e072736fec5b40  $qualified_combination/launch.sh" \
+            "ae40c2e183b9e7145890851c782577a9aaaed4420b514f1e8c25b1fa22f08be8  $qualified_job/combined-cold128-sqlite.json" \
+            "a4e3ff1eaa16779c2bb71fd99268de66117af849acd5528439996d7604216f0a  $qualified_combination/fixed-answer-131072.json" |
+            sha256sum --check --strict
+        ;;
+    *) exit 64 ;;
+esac
 profile=131072
 expected_sqlite=c3039b7fd50bbbe52a68f6b526177f18f5facfad1305f1697260cc1415818fe0
 expected_launch=0ee67bc0b6a75f46374eb0bfd524bee9930b6e8e1d2bcc10c9a493ac0d133211
 expected_inputs=803e0f72280f442d54e224b980a8a2cd01e7109deafa3574e8c03b8142c978f7
 run_phase=running-cold128-rotated-engram-scoped-megamoe
+if [[ "$refill_slots" == 2 ]]; then
+    run_phase=running-cold128-min-free-slots-2
+fi
 label="cold$((profile / 1024))"
 cd -- "$job"
 exec {guard}>queue.lock
@@ -74,7 +94,7 @@ printf '%s\n' \
 cp -- gate-candidate/engram_npu_uva.py "$provider/g33/engram_npu_uva.py"
 cp -- gate-candidate/engram_gate_a3.py "$provider/g31/engram_gate_a3.py"
 
-python3 -B - "$reference" "$stage" <<'PY' >launch-change.json
+python3 -B - "$reference" "$stage" "$refill_slots" "$qualified_combination" <<'PY' >launch-change.json
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -82,6 +102,7 @@ import shlex
 import sys
 
 reference, stage = map(Path, sys.argv[1:3])
+refill_slots = int(sys.argv[3])
 flag = "SGLANG_NPU_FUSED_ROTATED_ENGRAM_GATE"
 before = (reference / "name").read_text().strip()
 after = (stage / "name").read_text().strip()
@@ -97,6 +118,24 @@ assert not any(item.startswith(flag + "=") for item in argv)
 index = argv.index("--entrypoint")
 argv[index:index] = ["-e", f"{flag}=1"]
 option = [flag,1]
+if refill_slots:
+    qualified = Path(sys.argv[4])
+    qualified_name = (qualified / "name").read_text().strip()
+    frozen = [
+        item.replace(str(qualified), str(stage)).replace(qualified_name, after)
+        for item in shlex.split((qualified / "launch.sh").read_text())
+    ]
+    if argv != frozen:
+        raise ValueError("Expected the same qualified rotation and MegaMoE launch")
+    key = "--min-free-slots-delay"
+    if any(arg.startswith(key) for arg in shlex.split(argv[-1])):
+        raise ValueError("Expected the default unconfigured refill gate")
+    anchor = "--prefill-decode-interval 1 "
+    if argv[-1].count(anchor) != 1:
+        raise ValueError("Expected the pinned original prefill/decode cadence")
+    old_launch = (qualified / "launch.sh").read_bytes()
+    argv[-1] = argv[-1].replace(anchor, anchor + f"{key} {refill_slots} ", 1)
+    option = [key, refill_slots]
 updated = (shlex.join(argv) + "\n").encode()
 (stage / "launch.sh").write_bytes(updated)
 review["formal_launch_sha256"] = sha256(updated).hexdigest()
@@ -105,6 +144,15 @@ print(json.dumps({"baseline_sha256": sha256(old_launch).hexdigest(),
                   "combined_sha256": review["formal_launch_sha256"],
                   "only_new_option": option}, indent=2))
 PY
+if [[ "$refill_slots" == 2 ]]; then
+    python3 -B - "$job/prepare_cann93_formal_stage.py" "$stage/runtime" <<'PY'
+from pathlib import Path
+from runpy import run_path
+import sys
+
+run_path(sys.argv[1])["prepare_jsonl_readers"](Path(sys.argv[2]))
+PY
+fi
 (
     cd -- "$stage"
     {
@@ -123,6 +171,9 @@ cmp "$reference/fixed-answer-$profile.json" "$stage/fixed-answer-$profile.json"
 grep -qF 'V41_A3_FUSED_ROTATED_ENGRAM_EPILOGUE_ACTIVE' "$stage/docker.log"
 result=$(find "$stage/runtime/results/sglang" -name accepted_phases.json -printf '%h\n' -quit)
 receipt="combined-$label-sqlite.json"
+if [[ "$refill_slots" == 2 ]]; then
+    receipt="min-free-slots-2-$label-sqlite.json"
+fi
 python3 -B "$comparison_root/export_sglang_receipt.py" "$result" --reference-tools "$stage/runtime" \
     --profiles "$profile" >"$receipt"
 printf '%s-formal-and-quality-verified\n' "$label" >queue.phase
