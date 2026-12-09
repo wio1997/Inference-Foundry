@@ -41,6 +41,10 @@ def inspect_shared_model(model):
         "shared_tp1": layer._shared_expert_tp1,
         "routed_scaling_factor": layer.routed_scaling_factor,
         "scale_already_in_topk": layer.routed_scaling_factor_fused_in_topk,
+        "routed_banks": {
+            key: tensor_layout(getattr(layer.experts, key, None))
+            for key in ("w13_weight", "w2_weight", "w13_weight_scale", "w2_weight_scale")
+        },
         "projections": projections,
     }
     print("TASK18_SHARED_MODEL_LAYOUT " + json.dumps(result), flush=True)

@@ -115,7 +115,16 @@ source = source.replace(anchor, """            from inspect_shared_model import 
             ready = torch.ones(1, dtype=torch.int32, device=device)
             dist.all_reduce(ready, group=group)
             assert ready.item() == group.size() == 16
-""" + anchor, 1)
+            limit_key = 'SGLANG_DSV41_FUSED_MOE_MAX_RECV_TOKENS'
+            configured_limit = os.environ[limit_key]
+            # All 16 senders route six experts for each of their 24 warm-up rows.
+            # This bound applies to the startup fixture, not to real model batches.
+            os.environ[limit_key] = str(group.size() * x.shape[0] * ids.shape[1])
+            try:
+                out = forward_fuseep_dsv41(layer, x, StandardTopKOutput(weights, ids, None))
+            finally:
+                os.environ[limit_key] = configured_limit
+""", 1)
 if mode == "shared-verify":
     routed = "                prepare_routed_experts(target_layers, x, StandardTopKOutput(weights, ids, None), out)\n"
     assert source.count(routed) == 1
