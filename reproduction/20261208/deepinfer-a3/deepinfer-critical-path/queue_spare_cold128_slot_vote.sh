@@ -9,6 +9,11 @@ pool=$(realpath -e -- "$4")
 legacy=$(realpath -e -- "$5")
 bundle_source=$6
 site=${7:-spare}
+profile=${9:-131072}
+case "$site:$profile" in
+    spare:131072|primary:131072|primary:262144) ;;
+    *) exit 64 ;;
+esac
 case "$site" in
     spare)
         slots=(1 0)
@@ -22,12 +27,18 @@ case "$site" in
         ;;
     primary)
         slots=(1)
-        previous_receipt=candidate-native-cold128.json
         base_launch=run_yoco140_alltoall_any8.sh
         previous_exit=pacing.exit
         launcher_sha=3048ef61a9bb6bb5f4b5e15edd8d582afbce138e995e085e97e2630834075273
-        receipt_sha=8688b3b24552e95f622190c123de2293cf299531e9d555f476a64a861a794143
-        fixed_sha=3624106837d2630fcb3e0d1a6be7eadd49e82af9b343721f8636385c546f5525
+        if [[ "$profile" == 262144 ]]; then
+            previous_receipt=candidate-native-cold256.json
+            receipt_sha=42014b20cb7ed552198891e3812fa4cdb8e2b62f09d71fb5f65a806b7e0bfe34
+            fixed_sha=de95a97ae3dd720967aaa22c0742bfbc99ccaf8433c73fe16df116fd51ea533b
+        else
+            previous_receipt=candidate-native-cold128.json
+            receipt_sha=8688b3b24552e95f622190c123de2293cf299531e9d555f476a64a861a794143
+            fixed_sha=3624106837d2630fcb3e0d1a6be7eadd49e82af9b343721f8636385c546f5525
+        fi
         receipt_tools=$(realpath -e -- "${8:?Expected the verified SQLite receipt tools directory}")
         ;;
     *) exit 64 ;;
@@ -43,7 +54,7 @@ finish() {
 trap finish EXIT
 trap 'exit 143' TERM
 
-printf 'checking-%s-cold128-control\n' "$site" >pair.phase
+printf 'checking-%s-cold%s-control\n' "$site" "$((profile / 1024))" >pair.phase
 sha256sum --check --strict upload.sha256
 [[ $(cat "$control/$previous_exit") == 0 ]]
 original=$(realpath -e -- "$(cat "$control/arm/active-run.path")")
@@ -54,7 +65,7 @@ launcher="$control/arm/$base_launch"
 printf '%s\n' \
     "$launcher_sha  $launcher" \
     "$receipt_sha  $control/$previous_receipt" \
-    "$fixed_sha  $original/fixed-answer-131072.json" \
+    "$fixed_sha  $original/fixed-answer-$profile.json" \
     "073fb15f8b98846ea290d7afcb93818f986ef9302c5d71442c75aef55edb7285  $control/arm/packed-overlay.sha256" |
     sha256sum --check --strict
 (cd -- "$model" && sha256sum --check --strict --quiet "$root/model-controls.sha256")
@@ -120,25 +131,25 @@ printf '%s\n' "d04bc924501e79d3ef833396a97d1ba1fac1abc0e9fbc718f2b836c6d68742db 
 export TASK18_DEEPINFER_TASK_ROOT="$root" TASK18_LEGACY_NPU_LOCK_DIR="$legacy"
 export TASK18_DEEPINFER_PHYSICAL_CA_SEED="$original" TASK18_DEEPINFER_VOTE_BUNDLE="$bundle"
 if [[ "$site" == primary ]]; then
-    export TASK18_DEEPINFER_PHYSICAL_CA_SEED_PROFILE=131072
+    export TASK18_DEEPINFER_PHYSICAL_CA_SEED_PROFILE="$profile"
 fi
 export DEEPINFER_910C_CPU_WV_LAYOUT=1 DEEPINFER_910C_CPU_MOE_LAYOUT=1 TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION=0.964
-export TASK18_DEEPINFER_PACKED_PREFILL_AUDIT=0 TASK18_DEEPINFER_RETRY_PROFILES=131072
+export TASK18_DEEPINFER_PACKED_PREFILL_AUDIT=0 TASK18_DEEPINFER_RETRY_PROFILES="$profile"
 export TASK18_DEEPINFER_DEVICE_WAIT_SECONDS=1200 TASK18_DEEPINFER_PHASE_SECONDS=1800
 unset TASK18_DEEPINFER_SEED_RUN
 
 for flag in "${slots[@]}"; do
     arm="$job/arm-$flag"
-    printf 'running-%s-cold128-any8-slot-vote-%s\n' "$site" "$flag" >pair.phase
+    printf 'running-%s-cold%s-any8-slot-vote-%s\n' "$site" "$((profile / 1024))" "$flag" >pair.phase
     TASK18_DEEPINFER_PACKED_PREFILL_DIR="$arm" TASK18_DEEPINFER_SLOT_VOTE="$flag" \
         bash "$arm/launch.sh" "$model" "$pool" formal >"arm-$flag.log" 2>&1
     run=$(realpath -e -- "$(cat "$arm/active-run.path")")
     [[ "$run" == "$root/deepinfer-pr285/single-run."* ]]
     if [[ "$site" == spare ]]; then
-        cmp -- "$original/fixed-answer-131072.json" "$run/quality.json"
-        cp -- "$run/quality.json" "$run/fixed-answer-131072.json"
+        cmp -- "$original/fixed-answer-$profile.json" "$run/quality.json"
+        cp -- "$run/quality.json" "$run/fixed-answer-$profile.json"
     else
-        cmp -- "$original/fixed-answer-131072.json" "$run/fixed-answer-131072.json"
+        cmp -- "$original/fixed-answer-$profile.json" "$run/fixed-answer-$profile.json"
     fi
     python3 -B - "$run/prefill-vote-runtime.json" "$flag" "$engine" <<'PY'
 import json
@@ -151,8 +162,8 @@ assert json.loads(Path(file).read_bytes()) == expected
 PY
     cp -p -- "$run/prefill-vote-runtime.json" "arm-$flag-runtime.json"
     python3 -B "$control/audit_native_four_tier_receipts.py" "$run" --engine deepinfer \
-        --receipt-tools "$receipt_tools" --reference-tools "$root/aisbench-tools" --profiles 131072 \
+        --receipt-tools "$receipt_tools" --reference-tools "$root/aisbench-tools" --profiles "$profile" \
         >"arm-$flag-sqlite.json.next"
     mv -- "arm-$flag-sqlite.json.next" "arm-$flag-sqlite.json"
 done
-printf '%s-cold128-slot-vote-qualified\n' "$site" >pair.phase
+printf '%s-cold%s-slot-vote-qualified\n' "$site" "$((profile / 1024))" >pair.phase
