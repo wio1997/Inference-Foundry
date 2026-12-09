@@ -64,6 +64,9 @@ if [[ "$mode" == separate-shared-prefill ]]; then
     overlay=$(mktemp -d -- "$root/cold32-separate-shared-prefill.XXXXXX")
     base_model="$root/reference-images/xllm-a3-pr3011/package/xllm/python/models/deepseek_v41.py"
     python3 -B "$job/prepare_cold32_prefill_shared_expert.py" "$base_model" "$overlay/deepseek_v41.py"
+    printf '%s\n' "9b5a121dd9ec4810a8ed861e101115a6468de4a2ea8a97714076fa55209ef3a2  $root/run_xllm_aisbench.py" |
+        sha256sum --check --strict
+    cp -p -- "$root/run_xllm_aisbench.py" "$overlay/"
     sha256sum "$overlay/deepseek_v41.py" >prefill-shared-overlay.sha256
     export TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY="$overlay/deepseek_v41.py"
 fi
