@@ -22,7 +22,8 @@ trap 'exit 143' TERM
 
 printf 'receiving-donor-package\n' >qualified-replay-import.phase
 archive=$(mktemp -- "$work/xllm-qualified-replay.XXXXXX.tar.gz")
-curl --fail --silent --show-error --noproxy '*' --connect-timeout 8 --max-time 1800 "$url" -o "$archive"
+curl --fail --silent --show-error --noproxy '*' --connect-timeout 8 --max-time 1800 \
+    --retry 6 --retry-delay 20 --retry-max-time 240 "$url" -o "$archive"
 printf '%s  %s\n' "$digest" "$archive" | sha256sum --strict --quiet -c -
 delta=$(mktemp -d -- "$work/xllm-qualified-delta.XXXXXX")
 tar --no-same-owner -xzf "$archive" -C "$delta"
