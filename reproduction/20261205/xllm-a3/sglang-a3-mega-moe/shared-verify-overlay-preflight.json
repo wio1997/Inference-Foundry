@@ -1,0 +1,17 @@
+{
+  "task_scope": "SGLang 1017 W8A8 target Verify static graph, EP16, at most 20 common dispatch rows",
+  "generated_sources": {
+    "deepseek_v2_py_sha256": "ae7ddd81e349d35e841401aa440976446d0a51b1beb85e5f4b86aa1688397251",
+    "sglang_mega_moe_routed_py_sha256": "51f0ecbbcc98f37304b3af9a14b84661fb1e35953a2d0a9251f811a75dd1dead"
+  },
+  "cpu_fixture_sha256": "7239c3bc9bd1a3ed020fb26944a5375224142121d42efdc8a057a8c8cc37ad2a",
+  "cpu_checks": [
+    "The existing uncombined execution remains available when the graph gate does not select the candidate.",
+    "The routed scale is applied once; the original top-k tensor is unchanged.",
+    "Padding is masked in the dispatch and an empty sender still calls the collective."
+  ],
+  "startup_validation": "Reuse loaded transposed NZ shared INT8 projections and pack their channel scales. Validate one real target layer against the existing shared plus routed calculation before enabling the fused path.",
+  "startup_dependency": "The unmodified CANN 9.3 whole-model control must pass first. Explicit legacy FuseEP registration passed the component probe but was insufficient in the complete model. The current retry additionally verifies initialization of the model's EP communicator.",
+  "verified_on_model": false,
+  "formal_qualified": false
+}

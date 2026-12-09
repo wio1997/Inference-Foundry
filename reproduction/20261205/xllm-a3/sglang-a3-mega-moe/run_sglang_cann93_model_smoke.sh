@@ -8,6 +8,8 @@ prepared=$(realpath -e -- "$3")
 pool=$(realpath -e -- "$4")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e -- "$5")
+mode=${6:-observe}
+case "$mode" in observe|routed-verify|shared-verify) ;; *) exit 64 ;; esac
 cd "$stage"
 exec {guard}>smoke.lock
 flock -n "$guard"
@@ -47,7 +49,33 @@ done <"$reference/inputs.sha256"
 cp -p inspect_shared_model.py probe_deepinfer_head32_quality.py overlay/
 model=$(realpath -e -- "$(cat "$reference/model.path")")
 (cd "$model" && sha256sum --check --strict --quiet "$stage/peer-support/model-controls.sha256")
-python3 -B - "$reference" "$stage" "$name" "$image" <<'PY' >launch-review.json
+if [[ "$mode" != observe ]]; then
+    predecessor=$(realpath -e -- "${7:?Expected the whole-model CANN 9.3 startup control}")
+    printf 'waiting-for-cann93-model-control\n' >smoke.phase
+    predecessor_pid=$(cat "$predecessor/smoke.pid")
+    deadline=$((SECONDS + 3600))
+    until [[ -s "$predecessor/smoke.exit" ]]; do
+        kill -0 "$predecessor_pid" 2>/dev/null || [[ -s "$predecessor/smoke.exit" ]] || exit 76
+        ((SECONDS < deadline)) || exit 75
+        sleep 20
+    done
+    [[ $(cat "$predecessor/smoke.exit") == 0 ]]
+    printf '%s\n' \
+        'cfc19d2f0e5b14263c4b1c78e3e092372fa61b34166b7de446a3a963cd45b501  decode_cuda_graph_runner.py' \
+        'c9878561432789c6d0bfc5e21b8720a0a7c3d27715cfe5f1424d42ec5661951e  fuseep_dsv41.py' |
+        sha256sum --check --strict
+    cp -p fuseep_dsv41.py external-inputs/0-fuseep_dsv41.py
+fi
+if [[ "$mode" == shared-verify ]]; then
+    docker run --rm --runtime runc --network none --entrypoint cat \
+        sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517 \
+        /sgl-workspace/sglang/python/sglang/srt/models/deepseek_v2.py >original_deepseek_v2.py
+    python3 -B prepare_sglang_shared_mega_moe.py external-inputs/2-sglang_mega_moe_routed.py \
+        original_deepseek_v2.py generated-shared
+    cp -p generated-shared/sglang_mega_moe_routed.py external-inputs/2-sglang_mega_moe_routed.py
+    cp -p sglang_shared_mega_moe.py overlay/
+fi
+python3 -B - "$reference" "$stage" "$name" "$image" "$mode" <<'PY' >launch-review.json
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -55,7 +83,7 @@ import shlex
 import sys
 
 old, stage = map(Path, sys.argv[1:3])
-name, image = sys.argv[3:]
+name, image, mode = sys.argv[3:]
 args = shlex.split((old / "launch.sh").read_text())
 assert args[:2] == ["docker", "run"] and " --enable-decoder-swa-bounded-replay" in args[-1]
 base = "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517"
@@ -68,14 +96,31 @@ args[run_label] = "task18.run=" + name
 old_toolkit, new_toolkit = "/usr/local/Ascend/cann-9.2.0", "/usr/local/Ascend/cann-9.3.0.P256"
 assert args[-1].count(old_toolkit) == 3
 args[-1] = args[-1].replace(old_toolkit, new_toolkit)
+opp = "export ASCEND_CUSTOM_OPP_PATH=/task/compat/vendor_strict_host_g2:"
+assert args[-1].count(opp) == 1
+args[-1] = args[-1].replace(
+    opp, "export ASCEND_CUSTOM_OPP_PATH=$SGLANG_DSV41_FUSED_MOE_PROVIDER:/task/compat/vendor_strict_host_g2:", 1
+)
 overlay = stage / "external-inputs/1-a3_fuseep_startup.py"
 raw = overlay.read_bytes()
 assert sha256(raw).hexdigest() == "1edf0efd4debd22d7ffba9fb9210a38a7d9814730383d0a0e5fe3e0090288789"
-anchor = "            assert out.shape == x.shape and torch.isfinite(out).all().item()\n"
+anchor = "            out = forward_fuseep_dsv41(layer, x, StandardTopKOutput(weights, ids, None))\n"
 source = raw.decode()
 assert source.count(anchor) == 1
-source = source.replace(anchor, anchor + """            from inspect_shared_model import inspect_shared_model
+source = source.replace(anchor, """            from inspect_shared_model import inspect_shared_model
             inspect_shared_model(model_runner.model)
+            import torch.distributed as dist
+            from sglang.srt.runtime_context import get_parallel
+            group = get_parallel().moe_ep_group.device_group
+            ready = torch.ones(1, dtype=torch.int32, device=device)
+            dist.all_reduce(ready, group=group)
+            assert ready.item() == group.size() == 16
+""" + anchor, 1)
+if mode == "shared-verify":
+    routed = "                prepare_routed_experts(target_layers, x, StandardTopKOutput(weights, ids, None), out)\n"
+    assert source.count(routed) == 1
+    source = source.replace(routed, routed + """                from sglang_shared_mega_moe import prepare_shared_verify_experts
+                prepare_shared_verify_experts(model_runner.model, x, StandardTopKOutput(weights, ids, None))
 """, 1)
 compile(source, str(overlay), "exec")
 overlay.write_text(source)
@@ -101,6 +146,19 @@ args[at:at] = [
     "--tmpfs", old_toolkit + ":ro",
     "-v", f"{output}:/cann93-output",
 ]
+if mode != "observe":
+    args[args.index("SGLANG_DSV41_ROUTED_MEGA_MOE=0")] = "SGLANG_DSV41_ROUTED_MEGA_MOE=1"
+    at = args.index("--entrypoint")
+    args[at:at] = [
+        "-e", "SGLANG_DSV41_ROUTED_MEGA_MOE_GRAPH_ONLY=1",
+        "-v", f"{stage}/decode_cuda_graph_runner.py:"
+        "/sgl-workspace/sglang/python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py:ro",
+    ]
+if mode == "shared-verify":
+    at = args.index("--entrypoint")
+    args[at:at] = [
+        "-v", f"{stage}/generated-shared/deepseek_v2.py:/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v2.py:ro",
+    ]
 for audit in ("integration", "projection_hits", "smallHC_hits", "empty_sparse_hits", "vendor_hits"):
     destination = Path("sglang_penalty133") / audit
     assert (stage / "runtime" / destination).is_dir()
@@ -116,7 +174,7 @@ for i in range(1, len(args)):
 launch = shlex.join(args) + "\n"
 (stage / "launch.sh").write_text(launch)
 print(json.dumps({
-    "image": image, "baseline_launch_sha256": sha256((old / "launch.sh").read_bytes()).hexdigest(),
+    "image": image, "mode": mode, "baseline_launch_sha256": sha256((old / "launch.sh").read_bytes()).hexdigest(),
     "candidate_launch_sha256": sha256(launch.encode()).hexdigest(),
     "startup_overlay_sha256": sha256(source.encode()).hexdigest(),
 }, indent=2))
@@ -151,4 +209,8 @@ assert len(results) == 2 and all(case["exact_rendered_answer"] for case in resul
 print(json.dumps(results, indent=2))
 PY
 grep -F TASK18_SHARED_MODEL_LAYOUT server.log >shared-model-layout.jsonl
+if [[ "$mode" == shared-verify ]]; then
+    grep -F TASK18_SHARED_MEGA_MOE_READY server.log >shared-mega-moe-readiness.log
+    [[ $(wc -l <shared-mega-moe-readiness.log) == 16 ]]
+fi
 printf 'cann93-model-short-controls-verified\n' >smoke.phase
