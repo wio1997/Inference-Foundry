@@ -1,0 +1,93 @@
+"""Validate CANN 9.3 model-kernel dispatch against CPU references and graph replay."""
+
+import json
+
+import torch
+import torch_npu
+
+from sgl_kernel_npu.implementation.torch_native.hyper_conn.mhc_post_dpskv4 import (
+    mhc_post_dpskv4 as reference_mhc,
+)
+from sgl_kernel_npu.implementation.torch_native.rope.inplace_partial_rotary_mul import (
+    inplace_partial_rotary_mul as reference_rope,
+)
+from sgl_kernel_npu.operators.hyper_conn.mhc_post_dpskv4 import mhc_post_dpskv4
+from sgl_kernel_npu.operators.moe.moe_gating_top_k import moe_gating_top_k
+from sgl_kernel_npu.operators.rope.inplace_partial_rotary_mul import inplace_partial_rotary_mul
+
+
+def main():
+    assert torch.npu.device_count() == 1
+    torch.npu.set_device(0)
+    generator = torch.Generator().manual_seed(1151)
+    rows = 5
+    x_rope = (torch.randn((rows, 1, 16, 512), generator=generator) * 0.2).bfloat16()
+    angles = torch.randn((rows, 1, 1, 32), generator=generator)
+    cos = angles.cos().repeat_interleave(2, dim=-1).bfloat16()
+    sin = angles.sin().repeat_interleave(2, dim=-1).bfloat16()
+    rope_kwargs = {"rotary_mode": "interleave", "partial_slice": [448, 512]}
+    rope_cpu = reference_rope(x_rope.clone(), cos, sin, **rope_kwargs)
+    x = (torch.randn((rows, 5120), generator=generator) * 0.2).bfloat16()
+    residual = (torch.randn((rows, 4, 5120), generator=generator) * 0.2).bfloat16()
+    post = torch.rand((rows, 4), generator=generator)
+    comb = torch.rand((rows, 4, 4), generator=generator)
+    mhc_cpu = reference_mhc(x, residual, post, comb)
+    args_rope = tuple(t.npu() for t in (x_rope, cos, sin))
+    args_mhc = tuple(t.npu() for t in (x, residual, post, comb))
+    inputs = [
+        (torch.linspace(-3, 4, experts).repeat(rows, 1), k)
+        for experts, k in ((384, 6), (128, 3))
+    ]
+    args_router = [(value.npu(), k) for value, k in inputs]
+
+    def forward():
+        q, cos_arg, sin_arg = args_rope
+        rotated = inplace_partial_rotary_mul(q.clone(), cos_arg, sin_arg, **rope_kwargs)
+        result = mhc_post_dpskv4(*args_mhc)
+        router = [moe_gating_top_k(logits, k, norm_type=2, routed_scaling_factor=1.5)[:2]
+                  for logits, k in args_router]
+        return rotated, result, router
+
+    eager = forward()
+    torch.npu.synchronize()
+    rotated, mhc, routing = eager
+    assert torch.equal(rotated.cpu()[..., :448], x_rope[..., :448])
+    torch.testing.assert_close(rotated.cpu().float(), rope_cpu.float(), rtol=0.015, atol=0.005)
+    torch.testing.assert_close(mhc.cpu().float(), mhc_cpu.float(), rtol=0.015, atol=0.005)
+    max_routing_error = 0.0
+    for (logits, k), (weights, indices) in zip(inputs, routing, strict=True):
+        val, idx = torch.nn.functional.softplus(logits).sqrt().topk(k)
+        expected = val / val.sum(dim=-1, keepdim=True) * 1.5
+        order = indices.cpu().argsort(dim=-1)
+        reference_order = idx.argsort(dim=-1)
+        assert torch.equal(indices.cpu().gather(-1, order).long(), idx.gather(-1, reference_order))
+        got = weights.cpu().gather(-1, order)
+        expected = expected.gather(-1, reference_order)
+        torch.testing.assert_close(got, expected, rtol=0.004, atol=0.0005)
+        max_routing_error = max(max_routing_error, float((got - expected).abs().max()))
+
+    stream = torch.npu.Stream()
+    stream.wait_stream(torch.npu.current_stream())
+    with torch.npu.stream(stream):
+        forward()
+    stream.synchronize()
+    graph = torch.npu.NPUGraph()
+    with torch.npu.graph(graph, stream=stream):
+        replay = forward()
+    graph.replay()
+    torch.npu.synchronize()
+    assert torch.equal(replay[0], eager[0]) and torch.equal(replay[1], eager[1])
+    for actual, expected in zip(replay[2], routing, strict=True):
+        assert all(torch.equal(a, b) for a, b in zip(actual, expected, strict=True))
+    print(json.dumps({
+        "device": torch.npu.get_device_name(0),
+        "rope_max_absolute_error": float((rotated.cpu().float() - rope_cpu.float()).abs().max()),
+        "mhc_max_absolute_error": float((mhc.cpu().float() - mhc_cpu.float()).abs().max()),
+        "routing_max_absolute_error": max_routing_error,
+        "routing_geometries": [[384, 6], [128, 3]],
+        "graph_replay_matches_eager": True,
+    }), flush=True)
+
+
+if __name__ == "__main__":
+    main()

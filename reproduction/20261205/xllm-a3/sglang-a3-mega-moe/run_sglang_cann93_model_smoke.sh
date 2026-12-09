@@ -67,6 +67,18 @@ assert len(rows) == len(expected)
 assert {(row["model_path"], row["rows"], row["rank"]) for row in rows} == expected
 assert all(row["expert_counts_match"] for row in rows)
 PY
+    kernel=$(realpath -e -- "${9:?Expected the RoPE, mHC, and routing kernel receipt}")
+    printf 'waiting-for-cann93-model-kernel-check\n' >smoke.phase
+    kernel_pid=$(cat "$kernel/kernel.pid")
+    deadline=$((SECONDS + 900))
+    until [[ -s "$kernel/kernel.exit" ]]; do
+        kill -0 "$kernel_pid" 2>/dev/null || [[ -s "$kernel/kernel.exit" ]] || exit 76
+        ((SECONDS < deadline)) || exit 75
+        sleep 10
+    done
+    [[ $(cat "$kernel/kernel.exit") == 0 ]]
+    python3 -B prepare_cann93_model_kernel_dispatch.py runtime/compat/runtime/g31/sdk sdk93
+    cp -p sdk93/{inplace_partial_rotary_mul,mhc_post_dpskv4,moe_gating_top_k}.py runtime/compat/runtime/g31/sdk/
     if [[ "$mode" == native-shared ]]; then
         prior=$(realpath -e -- "${8:?Expected the native routed model control}")
         printf 'waiting-for-native-routed-model-control\n' >smoke.phase
@@ -173,6 +185,8 @@ from sglang_full_native_mega_moe import prepare_full_native_experts
 
 
 def initialize_before_private_metadata(model_runner):
+    if getattr(model_runner.model, "_task18_native_moe_initialized", False):
+        return
     is_draft = getattr(model_runner, "is_draft_worker", False)
     if not is_draft:
         inspect_shared_model(model_runner.model)
@@ -183,6 +197,7 @@ def initialize_before_private_metadata(model_runner):
         from sglang_shared_mega_moe import prepare_shared_verify_experts
         prepare_shared_verify_experts(model_runner.model, hidden, topk)
 """
+    source += "    model_runner.model._task18_native_moe_initialized = True\n"
     fuseep = stage / "external-inputs/0-fuseep_dsv41.py"
     body = fuseep.read_text()
     entry = '    routed_mega_moe = getattr(layer, "task18_routed_mega_moe", None)\n'
