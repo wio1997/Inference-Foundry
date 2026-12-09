@@ -1,0 +1,31 @@
+{
+  "scope": "Read-only checkpoint metadata and offset audit, plus staged synthetic EP16 A/B for fused shared expert. No new weights or quantization in the target model.",
+  "checkpoints": "DeepSeek-V4.1-Flash-1017 Ascend W8A8 actually used by both formal arms",
+  "shared_projections": {
+    "gate_or_up": [
+      2304,
+      5120
+    ],
+    "down": [
+      5120,
+      2304
+    ],
+    "weight_type": "I8",
+    "scale_type": "F32"
+  },
+  "offsets_audited": {
+    "tensors": 129,
+    "elements": 418304,
+    "nonzero_elements": 0,
+    "down_tensors": 43,
+    "gate_or_up_tensors": 86
+  },
+  "vendor_binding": {
+    "cann": "9.2.1",
+    "wrapper_sha256": "a273a05f54da16dc657a507d1cc8022cc7b2b99cbbfbca235a7f3ca916bee34d",
+    "reference_int8_type": 258,
+    "donor": "xLLM #3011 DeepseekV41MegaMoE shared INT8 expert call geometry"
+  },
+  "isolated_change": "Same routed expert banks and context; compare native routed plus the existing W8A8 shared linear/SwiGLU/linear chain with shared parameters supplied to MegaMoE. Two distinct synthetic activation patterns plus expert counts and inactive mask correctness on 16 ranks.",
+  "hardware_result": null
+}
