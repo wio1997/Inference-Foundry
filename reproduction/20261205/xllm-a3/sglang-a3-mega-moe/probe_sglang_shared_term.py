@@ -17,9 +17,15 @@ from probe_xllm_fused_ep import HIDDEN, INTERMEDIATE, LOCAL_EXPERTS, TOP_K, rout
 
 
 VALUES = (-2.0, -1.0, 0.25, 1.0, 2.0, 8.0, 16.0)
+PROVIDER_SHA256 = {
+    "cann92": ("c5d01f53e6084680a804d672415aa88680617a8a89b90bc716dc0069cc44318a",
+               "c660da77a66c10e0c2fbafaa0ad2f6509aaea41bb7b15fc0c2edf67127a8c944"),
+    "cann93": ("13820e696876bc955c1bc09932264b06eae6fbb29c953347143040599fb05473",
+               "9c58179d4b40dec0e97d87111bfc2522216fa8d6d9ad7682e62019ddf9189388"),
+}
 
 
-def check_term(rank, world, device, context, banks, shared, rows):
+def check_term(rank, world, device, context, banks, shared, rows, shared_mode):
     ids, active_cpu = route(rank, rows, world, LOCAL_EXPERTS)
     active = active_cpu.to(device=device, dtype=torch.int8)
     ids = ids.to(device)
@@ -49,6 +55,7 @@ def check_term(rank, world, device, context, banks, shared, rows):
     measured = {
         "rank": rank,
         "rows": rows,
+        "shared_mode": shared_mode,
         "routed_counts_preserved": torch.equal(route_counts.cpu(), fused_counts.cpu()),
         "shared_only_counts_preserved": torch.equal(suppressed_counts.cpu(), shared_counts.cpu()),
         "zero_routed_probabilities_max_abs": float(routed_zero.abs().max()),
@@ -69,11 +76,11 @@ def check_term(rank, world, device, context, banks, shared, rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--world", type=int, choices=[4], required=True)
+    parser.add_argument("--provider", choices=PROVIDER_SHA256, default="cann92")
     args = parser.parse_args()
     provider = Path(import_module("cann_ops_transformer.ops.mc2.mega_moe.mega_moe").__file__)
     binding = provider.parents[3] / "csrc/mc2/mega_moe.cpp"
-    assert sha256(provider.read_bytes()).hexdigest() == "c5d01f53e6084680a804d672415aa88680617a8a89b90bc716dc0069cc44318a"
-    assert sha256(binding.read_bytes()).hexdigest() == "c660da77a66c10e0c2fbafaa0ad2f6509aaea41bb7b15fc0c2edf67127a8c944"
+    assert tuple(sha256(path.read_bytes()).hexdigest() for path in (provider, binding)) == PROVIDER_SHA256[args.provider]
     rank = int(os.environ["LOCAL_RANK"])
     torch.npu.set_device(rank)
     torch.set_num_threads(1)
@@ -98,8 +105,15 @@ def main():
                      list(s1.reshape(LOCAL_EXPERTS, 2 * INTERMEDIATE).unbind()),
                      list(s2.reshape(LOCAL_EXPERTS, HIDDEN).unbind()))
             shared = shared_weights(device)
+            cases = [("implicit", shared)]
+            if args.provider == "cann93":
+                explicit = dict(shared, shared_expert_quant_out_dtype=torch.int8,
+                                shared_weight1_type=258, shared_weight2_type=258)
+                cases.insert(0, ("explicit_int8", explicit))
             for rows in (5, 20):
-                check_term(rank, args.world, device, context, banks, shared, rows)
+                for mode, shared_args in cases:
+                    check_term(rank, args.world, device, context, banks, shared_args, rows, mode)
+        dist.barrier()
     finally:
         if context is not None:
             context.destroy()
