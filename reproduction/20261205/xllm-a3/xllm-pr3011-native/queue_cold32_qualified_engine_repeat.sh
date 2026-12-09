@@ -14,6 +14,7 @@ mode=${9:-repeat}
 case "$mode" in
     repeat) predecessor_kind=pair ;;
     eager-cap2048) predecessor_kind=queue ;;
+    mc2-cold32) predecessor_kind=pacing ;;
     *) exit 64 ;;
 esac
 cd -- "$job"
@@ -58,6 +59,30 @@ if [[ "$mode" == eager-cap2048 ]]; then
     printf '%s\n' "$overlay" >eager-overlay.path
     export TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY="$overlay/deepseek_v41.py"
 fi
+if [[ "$mode" == mc2-cold32 ]]; then
+    ranks=$(mktemp -- "$root/launch-pr3011-cold32-mc2.XXXXXX.sh")
+    revised_runner=$(mktemp -- "$root/run-pr3011-cold32-mc2.XXXXXX.sh")
+    python3 -B - "$root/launch_xllm_pr2844_ranks.sh" "$ranks" "$runner" "$revised_runner" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+import sys
+
+original_ranks, ranks, original_runner, runner = map(Path, sys.argv[1:])
+raw = original_ranks.read_bytes()
+assert sha256(raw).hexdigest() == "1c14db441013e759a355c2e265b136136f92d2347596e3d8a5343b085830fb30"
+old = b"common+=(--enable_mega_moe=true)"
+assert raw.count(old) == 1 and b"--enable_fused_mc2=1" in raw
+ranks.write_bytes(raw.replace(old, b"common+=(--enable_mega_moe=false)", 1))
+launcher = original_runner.read_text()
+anchor = "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh"
+assert launcher.count(anchor) == 2
+runner.write_text(launcher.replace(anchor, "$XLLM_TASK_ROOT/" + ranks.name))
+PY
+    bash -n "$ranks"
+    bash -n "$revised_runner"
+    sha256sum "$ranks" "$revised_runner" >mc2-launchers.sha256
+    runner=$revised_runner
+fi
 
 printf 'waiting-for-predecessor-%s\n' "$mode" >repeat.phase
 pid=$(cat "$predecessor/$predecessor_kind.pid")
@@ -87,6 +112,20 @@ printf '%s\n' "$run" >repeat-run.path
 if [[ "$mode" == eager-cap2048 ]]; then
     [[ $(cat "$run/mega-moe-eager-overlay.sha256") == "$(head -n1 eager-overlay.sha256 | cut -d ' ' -f1)" ]]
     grep -H -m1 'TASK18_EAGER_MEGA_MOE dispatch_rows=[0-9]* call_rows=2048' "$run"/rank-*.log >eager-capacity-observed.log
+fi
+if [[ "$mode" == mc2-cold32 ]]; then
+    python3 -B - "$run" <<'PY' >mc2-ranks-verified.json
+import json
+from pathlib import Path
+import shlex
+import sys
+
+root = Path(sys.argv[1])
+for rank in range(16):
+    args = shlex.split((root / f"rank-{rank}.argv").read_text())
+    assert args.count("--enable_mega_moe=false") == args.count("--enable_fused_mc2=1") == 1
+print(json.dumps({"verified_rank_configs": 16, "enable_mega_moe": False, "enable_fused_mc2": 1}))
+PY
 fi
 python3 -B "$audit" "$run" --engine xllm --profiles 32768 \
     --receipt-tools "$receipt_tools" --reference-tools "$root/aisbench-tools" >repeat-sqlite.json.next
