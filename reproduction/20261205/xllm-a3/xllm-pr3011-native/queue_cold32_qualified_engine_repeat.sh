@@ -15,6 +15,7 @@ case "$mode" in
     repeat) predecessor_kind=pair ;;
     eager-cap2048) predecessor_kind=queue ;;
     mc2-cold32) predecessor_kind=pacing ;;
+    separate-shared-prefill) predecessor_kind=pair ;;
     *) exit 64 ;;
 esac
 cd -- "$job"
@@ -57,6 +58,13 @@ if [[ "$mode" == eager-cap2048 ]]; then
     cp -p -- "$root/run_xllm_aisbench.py" "$overlay/"
     (cd -- "$overlay" && sha256sum deepseek_v41.py run_xllm_aisbench.py) >eager-overlay.sha256
     printf '%s\n' "$overlay" >eager-overlay.path
+    export TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY="$overlay/deepseek_v41.py"
+fi
+if [[ "$mode" == separate-shared-prefill ]]; then
+    overlay=$(mktemp -d -- "$root/cold32-separate-shared-prefill.XXXXXX")
+    base_model="$root/reference-images/xllm-a3-pr3011/package/xllm/python/models/deepseek_v41.py"
+    python3 -B "$job/prepare_cold32_prefill_shared_expert.py" "$base_model" "$overlay/deepseek_v41.py"
+    sha256sum "$overlay/deepseek_v41.py" >prefill-shared-overlay.sha256
     export TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY="$overlay/deepseek_v41.py"
 fi
 if [[ "$mode" == mc2-cold32 ]]; then
@@ -126,6 +134,10 @@ for rank in range(16):
     assert args.count("--enable_mega_moe=false") == args.count("--enable_fused_mc2=1") == 1
 print(json.dumps({"verified_rank_configs": 16, "enable_mega_moe": False, "enable_fused_mc2": 1}))
 PY
+fi
+if [[ "$mode" == separate-shared-prefill ]]; then
+    [[ $(cat "$run/mega-moe-eager-overlay.sha256") == "$(cut -d ' ' -f1 prefill-shared-overlay.sha256)" ]]
+    grep -H -m1 -F TASK18_PREFILL_SHARED_EXPERT "$run"/rank-*.log >prefill-shared-expert-observed.log
 fi
 python3 -B "$audit" "$run" --engine xllm --profiles 32768 \
     --receipt-tools "$receipt_tools" --reference-tools "$root/aisbench-tools" >repeat-sqlite.json.next

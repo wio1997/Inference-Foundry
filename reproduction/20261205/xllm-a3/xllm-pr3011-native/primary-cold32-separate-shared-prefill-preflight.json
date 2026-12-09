@@ -1,0 +1,22 @@
+{
+  "scope": "主验收机冻结合格冷 32K 基线，保留原 ELF、原生 routed MegaMoE、ACL Graph 及 DSpark4。",
+  "hypothesis": "910C 同一 EP 集合调用保留一致的 dispatch 形状。融合共享 FFN 会遍历该形状的全部行，而路由 mask 只约束 routed 部分。候选仅在 eager 且至少四分之一 dispatch 行为空时，将共享 FFN 改为只处理本地有效前缀。",
+  "source_reference": "https://gitcode.com/gitcode_lijd/ops-transformer/blob/master/mc2/mega_moe/docs/torchapi_mega_moe.md",
+  "model_index_observations": {
+    "target_moe_layers": 40,
+    "routed_experts": 384,
+    "shared_experts": 1,
+    "shared_expert_gate_keys": 0
+  },
+  "same_host_baseline_tps": 323.2242943401869,
+  "same_host_vllm_tps": 367.74565785364604,
+  "engine_sha256": "824aa0808ad346c53ca5d5536e266d086655822b5be9391d610d2495aeb0e633",
+  "pinned_model_sha256": "53956c76c5e93b0f74e8bd227469a7a06196a8d0e0ff06e44d1623106125368f",
+  "prefill_overlay_sha256": "76964d1b98b3fa3c8b1431db389297a7f7c9ce841ac535b672c9006198ef5001",
+  "cpu_fixture": {
+    "branch_decisions_passed": 7,
+    "scope": "偏斜、平衡、ACL Graph、W4A8、原模型未启用共享融合和小批；未证实设备上的量化和累加等价。"
+  },
+  "observed_stage": "已准备正式运行包并核对源文件和覆盖摘要，等待当前主机 DeepInfer 冷 256K 终态，未取得 NPU。",
+  "qualification": "实际记录大行有效路由，固定答案、编译活动以及正式计分均复用同机原门禁。"
+}
