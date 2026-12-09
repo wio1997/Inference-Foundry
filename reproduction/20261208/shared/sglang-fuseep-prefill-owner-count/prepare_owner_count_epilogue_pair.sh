@@ -8,6 +8,18 @@ reference=$(realpath -e -- "$3")
 packages=$(realpath -e -- "$4")
 clone=$(realpath -e -- "$5")
 bind=$(realpath -e -- "$6")
+profile=${7:-32768}
+case "$profile" in
+    32768)
+        reference_sha=48439cbaf2b2d3cca77d53a824f0368ec7a767473d1095172142c549c62b44d6
+        fixed_sha=2b9651c460013c3a52e0a506dec34af00fa8e11891fb88c126c120179517d7f5
+        ;;
+    65536)
+        reference_sha=be3c1002031383767f63b8da396bbb1a574e0283abe0c471f6af75df4efb29e7
+        fixed_sha=bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057
+        ;;
+    *) exit 64 ;;
+esac
 cd -- "$job"
 exec {lock}>prepare.lock
 flock -n "$lock"
@@ -20,13 +32,14 @@ finish() {
 trap finish EXIT
 
 printf '%s\n' \
-    "48439cbaf2b2d3cca77d53a824f0368ec7a767473d1095172142c549c62b44d6  $reference/launch.sh" \
+    "$reference_sha  $reference/launch.sh" \
+    "$fixed_sha  $reference/fixed-answer-$profile.json" \
     "e4473c448c2959647c77be79e494f9b65916588a37b50662489f3fa0e7375247  $base/payload.tar.gz" \
     "dd3f4cbaf0ca5403640cb9badeb6ca5ddc1fd9e8e2b4ce174b7101e3e0733c92  $base/run_sglang_a3_tail_formal.sh" |
     sha256sum --check --strict
 model=$(realpath -e -- "$(cat "$base/model.path")")
 (cd -- "$model" && sha256sum --check --quiet --strict "$base/peer-support/model-controls.sha256")
-printf '%s\n' '{"control_launch_sha256_at_relocated_root":"48439cbaf2b2d3cca77d53a824f0368ec7a767473d1095172142c549c62b44d6"}' >reference-launch.json
+printf '{"control_launch_sha256_at_relocated_root":"%s"}\n' "$reference_sha" >reference-launch.json
 
 for split in 22 5; do
     stage=$(mktemp -d "$job/candidate-split-$split.XXXXXX")
@@ -38,7 +51,7 @@ for split in 22 5; do
     python3 -B "$clone" "$reference" "$stage" reference-launch.json >"clone-$split.json"
     provider="$packages/extracted-$split/packages/vendors/custom_transformer"
     python3 -B "$bind" "$stage/launch.sh" "$packages/split-$split.run" "$provider" \
-        "$stage/epilogue-provider-overlay" "$split" >"bind-$split.json"
+        "$stage/epilogue-provider-overlay" "$split" --profile "$profile" >"bind-$split.json"
     mv -- "$stage/epilogue-provider-overlay/launch.sh" "$stage/launch.sh"
     (
         cd -- "$stage"
@@ -71,13 +84,13 @@ PY
         sha256sum --check --quiet --strict inputs.sha256
         bash -n launch.sh
         python3 -B runtime/run_benchmark.py --engine sglang --runtime-root "$stage/runtime" \
-            --model-path "$model" --profiles 32768 >aisbench-short-command-plan.json
+            --model-path "$model" --profiles "$profile" >aisbench-short-command-plan.json
         sha256sum launch.sh >prepared-launch.sha256
     )
     printf '%s\n' "$stage" >"candidate-split-$split.path"
 done
 
-python3 -B - "$packages" <<'PY' >pair-launch-check.json
+python3 -B - "$packages" "$profile" <<'PY' >pair-launch-check.json
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -98,7 +111,7 @@ for split in (22, 5):
                          .replace(provider, '/{provider}') for part in parts]
 if normalized[22] != normalized[5]:
     raise ValueError('The paired model or container settings differ')
-print(json.dumps({'profile': 32768, 'epilogue_splits': [22, 5],
+print(json.dumps({'profile': int(sys.argv[2]), 'epilogue_splits': [22, 5],
                   'normalized_launch_sha256': sha256(shlex.join(normalized[5]).encode()).hexdigest(),
                   'scope': 'Formal staging and launch comparison only.'}, indent=2))
 PY
