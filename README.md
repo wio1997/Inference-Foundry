@@ -2,6 +2,8 @@
 
 ## TASK-18 · 单机融合及单框架归档
 
+[单机四档阶段测试报告](reproduction/20261208/shared/main-host-benchmark-report.md)汇总主验收机的实际吞吐、首字延迟、每输出 token 耗时和达标情况。
+
 当前融合分支保存 SGLang 的重构与验证。冷 256K 的 EP16 MegaMoE 整模对照为 97.70 对原组 105.44 输出 token/s，两组固定答案都是 16/16。此档保留原路由。融合目标以同口径四档正式数据验收。[新配对回执](reproduction/20261205/xllm-a3/sglang-a3-mega-moe/cold256-common-pair-qualified.json)
 
 有界回放适配已在固定 A3 算子上验证 SWA 页表重排。C0/C1/C2 的对齐和非对齐页六组均通过独立 FP32 对照，对齐时可以复用原 KV 页。后续整模需要连接 Prefill 尾段的压缩 KV 全量写入、QLI 索引状态和 DSpark 隐状态输出。[A3 算子回执](reproduction/20261205/xllm-a3/sglang-a3-bounded-replay/a3-swa-rebase-device.json)
