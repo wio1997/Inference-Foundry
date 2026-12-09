@@ -1,0 +1,56 @@
+{
+  "scope": "备用机 DeepInfer 冷32K 固定 CP4/EP16、C16、同 ANY8。候选只把 YoCo 后半段 Prefill 的原 AllToAll 改成 3 轮有界 MC2。",
+  "formal_tps": {
+    "alltoall": 304.2347278103669,
+    "compact_mc2": 227.72367152185038
+  },
+  "relative_change_pct": -25.148692537232886,
+  "client_wall_s": {
+    "alltoall": 107.7063103079563,
+    "compact_mc2": 143.89369265397545
+  },
+  "client_state_delta_s": {
+    "waiting_only": 0.5378260948928073,
+    "mixed": 41.4880955099361,
+    "streaming_only": -5.83853925880976,
+    "idle": 0.0
+  },
+  "latency_ms": {
+    "alltoall": {
+      "ttft_mean_ms": 13035.6,
+      "ttft_p99_ms": 24571.4,
+      "tpot_mean_ms": 36.7,
+      "tpot_p99_ms": 63.7
+    },
+    "compact_mc2": {
+      "ttft_mean_ms": 16340.9,
+      "ttft_p99_ms": 38186.9,
+      "tpot_mean_ms": 45.6,
+      "tpot_p99_ms": 120.7
+    }
+  },
+  "qualification": {
+    "exit": 0,
+    "fixed_answer": {
+      "input_tokens": 32768,
+      "fixed_answer_exact": 16,
+      "short_positive_controls_exact": 2,
+      "receipt_sha256": "3ea9e948ee0ef2e9e90e20c3e7c17b93d4bf0e842922b7285b0e102d2a6b6087"
+    },
+    "compile_observed": false,
+    "formal_ownership_samples": 7,
+    "warmup_ownership_samples": 4,
+    "own_devices_each_sample": 16,
+    "foreign_processes_each_sample": 0,
+    "actual_compact_ranks": 16,
+    "actual_compact_layers": 20,
+    "witnesses": 320,
+    "compact_rows": 144,
+    "actual_compact_rounds": 3,
+    "original_full_capacity_rounds": 34,
+    "activation_sha256": "1334c20b72c8c11a40648eb7d0c3d48ba8046af946af83536dd2f72c4947c65e",
+    "ownership_sha256": "88c8aefe33128dfe034611f109f5e71d409602a28d854e82d2a901cc1c198507"
+  },
+  "diagnostic": "同批粗采样的 Decode 设备前向中位约60ms，采样草稿接受分数下降。Prefill 四个样本的最近设备前向中位升高。需要可绑定单层内核的实际证据才能区分调度和实现差异。",
+  "decision": "保留原 AllToAll。轮数上界闭环通过，当前端到端候选回退，主验收矩阵不变。"
+}
