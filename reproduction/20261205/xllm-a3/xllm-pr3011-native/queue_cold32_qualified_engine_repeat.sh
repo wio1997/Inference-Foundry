@@ -18,7 +18,7 @@ case "$mode" in
     separate-shared-prefill) predecessor_kind=pair ;;
     repeat-serial-shared-prefill) predecessor_kind=primary ;;
     prefix-diagnostic-shared-prefill) predecessor_kind=primary ;;
-    one-token-diagnostic-shared-prefill) predecessor_kind=pair ;;
+    one-token-diagnostic-shared-prefill|one-token-c1-diagnostic-shared-prefill) predecessor_kind=pair ;;
     overlap-shared-prefill) predecessor_kind=pair ;;
     reuse-dispatch-shared-prefill) predecessor_kind=primary ;;
     *) exit 64 ;;
@@ -112,7 +112,7 @@ case "$mode" in
         diagnostic=probe_xllm_cold32_prefix_repeat.py
         diagnostic_report=prefix-diagnostic.json
         ;;
-    one-token-diagnostic-shared-prefill)
+    one-token-diagnostic-shared-prefill|one-token-c1-diagnostic-shared-prefill)
         diagnostic=probe_xllm_cold32_one_token_repeat.py
         diagnostic_report=one-token-diagnostic.json
         ;;
@@ -141,7 +141,11 @@ source = source.replace(rank_anchor, "$XLLM_TASK_ROOT/" + rank_diagnostic.name)
 anchor = 'date -Iseconds >"$run/smoke-passed"\n'
 if source.count(anchor) != 1:
     raise ValueError("Expected the pinned launcher readiness boundary")
-extra = """python3 -B "$TASK18_PREFIX_DIAGNOSTIC" "$TASK18_PREFIX_SOURCE_RUN" "$run" >"$run/$TASK18_PREFIX_REPORT.next"
+extra = """diagnostic_args=()
+if [[ "${TASK18_PREFIX_C1_ONLY:-0}" == 1 ]]; then
+    diagnostic_args+=(--c1-only)
+fi
+python3 -B "$TASK18_PREFIX_DIAGNOSTIC" "$TASK18_PREFIX_SOURCE_RUN" "$run" "${diagnostic_args[@]}" >"$run/$TASK18_PREFIX_REPORT.next"
 mv -f -- "$run/$TASK18_PREFIX_REPORT.next" "$run/$TASK18_PREFIX_REPORT"
 exit 0
 """
@@ -154,6 +158,9 @@ PY
     export TASK18_PREFIX_DIAGNOSTIC="$job/$diagnostic"
     export TASK18_PREFIX_REPORT="$diagnostic_report"
     export TASK18_PREFIX_SOURCE_RUN="$original"
+    if [[ "$mode" == one-token-c1-diagnostic-shared-prefill ]]; then
+        export TASK18_PREFIX_C1_ONLY=1
+    fi
 fi
 
 printf 'waiting-for-predecessor-%s\n' "$mode" >repeat.phase

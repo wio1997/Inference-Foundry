@@ -40,27 +40,12 @@ def compare_trials(trials):
     return summarize(tokens)
 
 
-if __name__ == "__main__":
-    cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("frozen_source_run", type=Path)
-    cli.add_argument("service_run", type=Path)
-    args = cli.parse_args()
-    prompts, source_sha = source_prompts(args.frozen_source_run)
-    model, = json.loads((args.service_run / "models.json").read_bytes())["data"]
-    keys = sorted(prompts)[:16]
-    stage = args.service_run.name.rsplit(".", 1)[-1]
-    url = "http://127.0.0.1:18518/v1/completions"
-    c1 = [wave(url, model["id"], prompts, keys[:4], 1, stage, i, request_one_token) for i in range(2)]
-    c16 = [wave(url, model["id"], prompts, keys, 16, stage, i, request_one_token) for i in range(2)]
+def collect(source_sha, c1, c16, service_run):
     observations = {identity: obs for group in (c1, c16) for trial in group for identity, obs in trial.values()}
     result = {
         "scope": "Cold 32K, one output token, temperature zero, logprobs requested. Decoded token strings are not numeric token IDs.",
         "source_formal_receipt_sha256": source_sha,
         "c1": compare_trials(c1),
-        "c16": compare_trials(c16),
-        "c1_vs_c16_first_wave": {
-            key: c1[0][key][1]["decoded_token"] == c16[0][key][1]["decoded_token"] for key in keys[:4]
-        },
         "api_token_evidence": {
             identity: {
                 "decoded_token_sha256": sha256(obs["decoded_token"].encode()).hexdigest(),
@@ -68,8 +53,34 @@ if __name__ == "__main__":
             } for identity, obs in observations.items()
         },
     }
-    (args.service_run / "one-token-diagnostic-before-server-gates.json").write_text(json.dumps(result, indent=2))
-    counts = verify_completions(args.service_run / "rank-0.log", observations.keys(), output_tokens=1)
+    if c16:
+        result["c16"] = compare_trials(c16)
+        result["c1_vs_c16_first_wave"] = {
+            key: value[1]["decoded_token"] == c16[0][key][1]["decoded_token"]
+            for key, value in c1[0].items()
+        }
+    (service_run / "one-token-diagnostic-before-server-gates.json").write_text(json.dumps(result, indent=2))
+    counts = verify_completions(service_run / "rank-0.log", observations.keys(), output_tokens=1)
     result["server_verified_rounds"] = counts
     result["no_rounds_recorded_before_completion"] = not any(counts.values())
+    return result
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("frozen_source_run", type=Path)
+    cli.add_argument("service_run", type=Path)
+    cli.add_argument("--c1-only", action="store_true")
+    args = cli.parse_args()
+    prompts, source_sha = source_prompts(args.frozen_source_run)
+    model, = json.loads((args.service_run / "models.json").read_bytes())["data"]
+    keys = sorted(prompts)[:16]
+    stage = args.service_run.name.rsplit(".", 1)[-1]
+    url = "http://127.0.0.1:18518/v1/completions"
+    c1 = [wave(url, model["id"], prompts, keys[:4], 1, stage, i, request_one_token) for i in range(2)]
+    result = collect(source_sha, c1, [], args.service_run)
+    (args.service_run / "one-token-c1-verified.json").write_text(json.dumps(result, indent=2))
+    if not args.c1_only:
+        c16 = [wave(url, model["id"], prompts, keys, 16, stage, i, request_one_token) for i in range(2)]
+        result = collect(source_sha, c1, c16, args.service_run)
     print(json.dumps(result, indent=2))
