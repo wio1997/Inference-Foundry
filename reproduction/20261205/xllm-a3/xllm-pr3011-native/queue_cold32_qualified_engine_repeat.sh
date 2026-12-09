@@ -19,7 +19,7 @@ case "$mode" in
     repeat-serial-shared-prefill) predecessor_kind=primary ;;
     prefix-diagnostic-shared-prefill) predecessor_kind=primary ;;
     one-token-diagnostic-shared-prefill|one-token-c1-diagnostic-shared-prefill) predecessor_kind=pair ;;
-    one-token-c1-control) predecessor_kind=repeat ;;
+    one-token-c1-control|one-token-c1-route) predecessor_kind=repeat ;;
     overlap-shared-prefill) predecessor_kind=pair ;;
     reuse-dispatch-shared-prefill) predecessor_kind=primary ;;
     *) exit 64 ;;
@@ -54,6 +54,11 @@ printf '%s\n' \
     sha256sum --check --strict
 (cd -- "$root" && sha256sum --check --quiet --strict workload.sha256)
 (cd -- "$model" && sha256sum --check --quiet --strict "$root/model-controls.sha256")
+if [[ "$mode" == one-token-c1-route ]]; then
+    engine=$(realpath -e -- "${10}")
+    engine_sha=4c653544d82250a2e9e0ad3d6fec02166812dc33a224e4680def2c4b2816b675
+    printf '%s  %s\n' "$engine_sha" "$engine" | sha256sum --check --strict
+fi
 
 if [[ "$mode" == eager-cap2048 ]]; then
     overlay=$(mktemp -d -- "$root/cold32-eager-cap2048.XXXXXX")
@@ -113,7 +118,7 @@ case "$mode" in
         diagnostic=probe_xllm_cold32_prefix_repeat.py
         diagnostic_report=prefix-diagnostic.json
         ;;
-    one-token-diagnostic-shared-prefill|one-token-c1-diagnostic-shared-prefill|one-token-c1-control)
+    one-token-diagnostic-shared-prefill|one-token-c1-diagnostic-shared-prefill|one-token-c1-control|one-token-c1-route)
         diagnostic=probe_xllm_cold32_one_token_repeat.py
         diagnostic_report=one-token-diagnostic.json
         ;;
@@ -121,12 +126,12 @@ esac
 if [[ -n "$diagnostic" ]]; then
     diagnostic_ranks=$(mktemp -- "$root/launch-pr3011-cold32-prefix-diagnostic.XXXXXX.sh")
     diagnostic_runner=$(mktemp -- "$root/run-pr3011-cold32-prefix-diagnostic.XXXXXX.sh")
-    python3 -B - "$root/launch_xllm_pr2844_ranks.sh" "$diagnostic_ranks" "$runner" "$diagnostic_runner" <<'PY'
+    python3 -B - "$root/launch_xllm_pr2844_ranks.sh" "$diagnostic_ranks" "$runner" "$diagnostic_runner" "$mode" <<'PY'
 from hashlib import sha256
 from pathlib import Path
 import sys
 
-rank_source, rank_diagnostic, original, diagnostic = map(Path, sys.argv[1:])
+rank_source, rank_diagnostic, original, diagnostic = map(Path, sys.argv[1:5])
 raw = rank_source.read_bytes()
 if sha256(raw).hexdigest() != "1c14db441013e759a355c2e265b136136f92d2347596e3d8a5343b085830fb30":
     raise ValueError("Unexpected prefix diagnostic rank source")
@@ -139,6 +144,11 @@ rank_anchor = "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh"
 if source.count(rank_anchor) != 2:
     raise ValueError("Expected the pinned launcher rank entry points")
 source = source.replace(rank_anchor, "$XLLM_TASK_ROOT/" + rank_diagnostic.name)
+if sys.argv[5] == "one-token-c1-route":
+    trace_anchor = '-e "XLLM_COLOCATED_DECODE_AFTER_PREFILL=$TASK18_XLLM_PR3011_DECODE_OPPORTUNITY")'
+    if source.count(trace_anchor) != 1:
+        raise ValueError("Expected the pinned Docker environment boundary")
+    source = source.replace(trace_anchor, trace_anchor[:-1] + " -e XLLM_COLD32_PREFILL_TRACE=1)")
 anchor = 'date -Iseconds >"$run/smoke-passed"\n'
 if source.count(anchor) != 1:
     raise ValueError("Expected the pinned launcher readiness boundary")
@@ -159,10 +169,10 @@ PY
     export TASK18_PREFIX_DIAGNOSTIC="$job/$diagnostic"
     export TASK18_PREFIX_REPORT="$diagnostic_report"
     export TASK18_PREFIX_SOURCE_RUN="$original"
-    if [[ "$mode" == one-token-c1-diagnostic-shared-prefill || "$mode" == one-token-c1-control ]]; then
+    if [[ "$mode" == one-token-c1-diagnostic-shared-prefill || "$mode" == one-token-c1-control || "$mode" == one-token-c1-route ]]; then
         export TASK18_PREFIX_C1_ONLY=1
     fi
-    if [[ "$mode" == one-token-c1-control ]]; then
+    if [[ "$mode" == one-token-c1-control || "$mode" == one-token-c1-route ]]; then
         unset TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY
     fi
 fi
@@ -192,8 +202,12 @@ run=$(realpath -- "$(cat "$arm/run.path")")
 [[ $(cat "$run/exclusive-decode-opportunity.txt") == 0 ]]
 if [[ -n "$diagnostic" ]]; then
     [[ -s "$run/$diagnostic_report" ]]
-    if [[ "$mode" == one-token-c1-control ]]; then
+    if [[ "$mode" == one-token-c1-control || "$mode" == one-token-c1-route ]]; then
         [[ ! -e "$run/mega-moe-eager-overlay.sha256" ]]
+    fi
+    if [[ "$mode" == one-token-c1-route ]]; then
+        python3 -B "$job/audit_cold32_first_token_dp.py" "$run" >first-token-dp.json.next
+        mv -f -- first-token-dp.json.next first-token-dp.json
     fi
     printf '%s\n' "$run" >repeat-run.path
     printf 'primary-cold32-%s-complete\n' "${mode%-shared-prefill}" >repeat.phase
