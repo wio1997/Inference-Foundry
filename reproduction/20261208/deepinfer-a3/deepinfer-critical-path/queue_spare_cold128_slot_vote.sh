@@ -8,6 +8,30 @@ model=$(realpath -e -- "$3")
 pool=$(realpath -e -- "$4")
 legacy=$(realpath -e -- "$5")
 bundle_source=$6
+site=${7:-spare}
+case "$site" in
+    spare)
+        slots=(1 0)
+        previous_receipt=cold128-any8-sqlite.json
+        base_launch=run_cold128_any8.sh
+        previous_exit=candidate.exit
+        launcher_sha=833cd547cde34ce811ac9245955f1d8e104b1904dab2632dd777500b0088df88
+        receipt_sha=cb7801e4d262d269b00924c835037df7416b7975b852975f12675e4e30c177fd
+        fixed_sha=759b6890e6d3ef50ddadd0268c08742790d22345257f8c263f5942482eaeace4
+        receipt_tools=$control
+        ;;
+    primary)
+        slots=(1)
+        previous_receipt=candidate-native-cold128.json
+        base_launch=run_yoco140_alltoall_any8.sh
+        previous_exit=pacing.exit
+        launcher_sha=3048ef61a9bb6bb5f4b5e15edd8d582afbce138e995e085e97e2630834075273
+        receipt_sha=8688b3b24552e95f622190c123de2293cf299531e9d555f476a64a861a794143
+        fixed_sha=3624106837d2630fcb3e0d1a6be7eadd49e82af9b343721f8636385c546f5525
+        receipt_tools=$(realpath -e -- "${8:?Expected the verified SQLite receipt tools directory}")
+        ;;
+    *) exit 64 ;;
+esac
 cd -- "$job"
 exec {guard}>pair.lock
 flock -n "$guard"
@@ -19,24 +43,24 @@ finish() {
 trap finish EXIT
 trap 'exit 143' TERM
 
-printf 'checking-spare-cold128-control\n' >pair.phase
+printf 'checking-%s-cold128-control\n' "$site" >pair.phase
 sha256sum --check --strict upload.sha256
-[[ $(cat "$control/candidate.exit") == 0 ]]
+[[ $(cat "$control/$previous_exit") == 0 ]]
 original=$(realpath -e -- "$(cat "$control/arm/active-run.path")")
 root=${original%/deepinfer-pr285/*}
 [[ "$original" == "$root/deepinfer-pr285/single-run."* ]]
 engine=c399830e166b837429d56d0f76cb6b4831bb8ec37205f0d19d8a98113e22b7b3
-launcher="$control/arm/run_cold128_any8.sh"
+launcher="$control/arm/$base_launch"
 printf '%s\n' \
-    "833cd547cde34ce811ac9245955f1d8e104b1904dab2632dd777500b0088df88  $launcher" \
-    "cb7801e4d262d269b00924c835037df7416b7975b852975f12675e4e30c177fd  $control/cold128-any8-sqlite.json" \
-    "759b6890e6d3ef50ddadd0268c08742790d22345257f8c263f5942482eaeace4  $original/fixed-answer-131072.json" \
+    "$launcher_sha  $launcher" \
+    "$receipt_sha  $control/$previous_receipt" \
+    "$fixed_sha  $original/fixed-answer-131072.json" \
     "073fb15f8b98846ea290d7afcb93818f986ef9302c5d71442c75aef55edb7285  $control/arm/packed-overlay.sha256" |
     sha256sum --check --strict
 (cd -- "$model" && sha256sum --check --strict --quiet "$root/model-controls.sha256")
 (cd -- "$control/arm" && sha256sum --check --strict --quiet packed-overlay.sha256)
 
-for flag in 1 0; do
+for flag in "${slots[@]}"; do
     arm="$job/arm-$flag"
     mkdir -- "$arm"
     find "$control/arm" -maxdepth 1 -type f ! -name active-run.path -print0 |
@@ -69,17 +93,25 @@ dest.write_text(body)
 PY
     bash -n "$arm/launch.sh"
 done
-cmp -- "$job/arm-0/launch.sh" "$job/arm-1/launch.sh"
+if [[ "$site" == spare ]]; then
+    cmp -- "$job/arm-0/launch.sh" "$job/arm-1/launch.sh"
+fi
 sha256sum "$job/arm-1/launch.sh" >launcher.sha256
 
 printf 'receiving-slot-vote-native-extension\n' >pair.phase
 bundle="$job/bundle"
 mkdir -- "$bundle"
-remote_files=()
-for name in SHA256SUMS _C.cpython-312-aarch64-linux-gnu.so config.py environ.py native-prefill-slot-vote-probe.json build.exit; do
-    remote_files+=("$bundle_source/$name")
-done
-scp -p -q -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 "${remote_files[@]}" "$bundle/"
+bundle_files=(SHA256SUMS _C.cpython-312-aarch64-linux-gnu.so config.py environ.py native-prefill-slot-vote-probe.json build.exit)
+if [[ "$site" == primary ]]; then
+    source=$(realpath -e -- "$bundle_source")
+    (cd -- "$source" && cp -p -- "${bundle_files[@]}" "$bundle/")
+else
+    remote_files=()
+    for name in "${bundle_files[@]}"; do
+        remote_files+=("$bundle_source/$name")
+    done
+    scp -p -q -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 "${remote_files[@]}" "$bundle/"
+fi
 printf '%s\n' "d04bc924501e79d3ef833396a97d1ba1fac1abc0e9fbc718f2b836c6d68742db  $bundle/SHA256SUMS" |
     sha256sum --check --strict
 (cd -- "$bundle" && sha256sum --check --strict SHA256SUMS)
@@ -87,14 +119,17 @@ printf '%s\n' "d04bc924501e79d3ef833396a97d1ba1fac1abc0e9fbc718f2b836c6d68742db 
 
 export TASK18_DEEPINFER_TASK_ROOT="$root" TASK18_LEGACY_NPU_LOCK_DIR="$legacy"
 export TASK18_DEEPINFER_PHYSICAL_CA_SEED="$original" TASK18_DEEPINFER_VOTE_BUNDLE="$bundle"
+if [[ "$site" == primary ]]; then
+    export TASK18_DEEPINFER_PHYSICAL_CA_SEED_PROFILE=131072
+fi
 export DEEPINFER_910C_CPU_WV_LAYOUT=1 DEEPINFER_910C_CPU_MOE_LAYOUT=1 TASK18_DEEPINFER_GPU_MEMORY_UTILIZATION=0.964
 export TASK18_DEEPINFER_PACKED_PREFILL_AUDIT=0 TASK18_DEEPINFER_RETRY_PROFILES=131072
 export TASK18_DEEPINFER_DEVICE_WAIT_SECONDS=1200 TASK18_DEEPINFER_PHASE_SECONDS=1800
 unset TASK18_DEEPINFER_SEED_RUN
 
-for flag in 1 0; do
+for flag in "${slots[@]}"; do
     arm="$job/arm-$flag"
-    printf 'running-spare-cold128-any8-slot-vote-%s\n' "$flag" >pair.phase
+    printf 'running-%s-cold128-any8-slot-vote-%s\n' "$site" "$flag" >pair.phase
     TASK18_DEEPINFER_PACKED_PREFILL_DIR="$arm" TASK18_DEEPINFER_SLOT_VOTE="$flag" \
         bash "$arm/launch.sh" "$model" "$pool" formal >"arm-$flag.log" 2>&1
     run=$(realpath -e -- "$(cat "$arm/active-run.path")")
@@ -112,8 +147,8 @@ assert json.loads(Path(file).read_bytes()) == expected
 PY
     cp -p -- "$run/prefill-vote-runtime.json" "arm-$flag-runtime.json"
     python3 -B "$control/audit_native_four_tier_receipts.py" "$run" --engine deepinfer \
-        --receipt-tools "$control" --reference-tools "$root/aisbench-tools" --profiles 131072 \
+        --receipt-tools "$receipt_tools" --reference-tools "$root/aisbench-tools" --profiles 131072 \
         >"arm-$flag-sqlite.json.next"
     mv -- "arm-$flag-sqlite.json.next" "arm-$flag-sqlite.json"
 done
-printf 'spare-cold128-both-slot-vote-arms-qualified\n' >pair.phase
+printf '%s-cold128-slot-vote-qualified\n' "$site" >pair.phase
