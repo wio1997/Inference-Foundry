@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 
 MODULE = "packed-source/deepinfer/ascend_910c/ops/moe_native_w8_prefill.py"
-ADAPTER = "1123f8cb08be4749a95d5153ff2a72c061eb209ab13cee841bea55c5f0b346f2"
+ADAPTER = "0f1e224fb4b6baf6ed2c5df9a2985bd5a2357f7e81d09a85a70476bbb9d73167"
 SOURCE_PINS = {
     "moe_candidate.py":"be350f6aa0e4b6d4aba5fda7ebc5e23afb4af4a45d340f8783c757d618e5c478",
     "launch.sh":"1d7752fcb523d07db6170e082cf24b187baa25c24894ce56dddf460ba282665d",

@@ -114,7 +114,12 @@ class NativeW8PrefillLayer:
         dist.all_reduce(sizes, op=dist.ReduceOp.SUM, group=owner.ep_group)
         maximum = sizes[:, :16].max()
         invalid = sizes[:, 16].sum()
-        received = int(torch.where(invalid > 0, -invalid, maximum).item())
+        # The caller only invokes this check on eager Prefill. Use the
+        # same localized readback scope as the community AllToAll path.
+        from deepinfer.utils import allow_cuda_sync
+
+        with allow_cuda_sync():
+            received = int(torch.where(invalid > 0, -invalid, maximum).item())
         if received < 0:
             raise ValueError(f"Capped Prefill received {-received} invalid active expert routes")
         return received <= owner.max_receive
