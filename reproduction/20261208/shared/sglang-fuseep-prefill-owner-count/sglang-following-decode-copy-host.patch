@@ -1,0 +1,160 @@
+--- a/sglang_scheduler_trace.py
++++ b/sglang_scheduler_trace.py
+@@ -325,6 +325,8 @@
+         self.single = legacy is not None
+         self.active = ()
+         self.current = ()
++        self.latest_submission = None
++        self.following_worker_calls = None
+         self.exports = SimpleQueue()
+         threading.Thread(target=self.write, name="request-trace-writer", daemon=True).start()
+ 
+@@ -493,14 +495,19 @@
+ 
+ def worker(scheduler, source, invoke):
+     registry = getattr(scheduler, "_scoped_request_registry", None)
+-    if registry is None or not registry.current:
++    if registry is None:
+         return invoke
+     current = registry.current
++    following_calls = registry.following_worker_calls
++    if not current and following_calls is None:
++        return invoke
+ 
+     def measured(*args, **kwargs):
+         start = CLOCK()
+         result = invoke(*args, **kwargs)
+         end = CLOCK()
++        if following_calls is not None:
++            following_calls.append((start, end, source))
+         for trace, fields in current:
+             trace.worker_calls += 1
+             trace.add("worker.forward_call", "Worker forward-call host wall time", start, end,
+@@ -510,6 +517,37 @@
+     return measured
+ 
+ 
++def probe_previous_decode_copy(scheduler, registry):
++    queue = getattr(scheduler, "result_queue", None)
++    if not queue:
++        return None
++    _, result = queue[0]
++    if not any(
++        inflight is not None and inflight[3].get("mode") == "decode"
++        for inflight in (trace.inflight.get(id(result)) for trace in registry.active)
++    ):
++        return None
++    return result
++
++
++def copy_readiness(result):
++    event = getattr(result, "copy_done", None)
++    started = CLOCK()
++    try:
++        ready = getattr(event, "query", None)
++        if not callable(ready):
++            status = "unsupported"
++        elif not getattr(event, "npu_event", None):
++            status = "unrecorded"
++        else:
++            value = ready()
++            status = ("ready" if value else "pending") if type(value) is bool else "unsupported"
++    except (AttributeError, RuntimeError, TypeError):
++        status = "query_error"
++    finished = CLOCK()
++    return result, started, finished, status
++
++
+ def install(cls, get_parallel=None):
+     rid = os.environ.get(RID_ENV)
+     target_spec = os.environ.get(TARGETS_ENV)
+@@ -674,24 +712,69 @@
+                 else:
+                     states.append(begin_run(trace, batch, match))
+         outer = registry.current
++        outer_following = registry.following_worker_calls
++        previous = probe_previous_decode_copy(self, registry) if role == "mixed" else None
++        before_copy = copy_readiness(previous) if previous is not None else None
++        following_calls = [] if previous is not None else None
+         registry.current = tuple((trace, fields) for trace, _, fields, _, _ in states)
++        registry.following_worker_calls = following_calls
+         try:
+-            if not states:
++            if not states and previous is None:
+                 return run(self, batch, *args, **kwargs)
+             start = CLOCK()
+             result = run(self, batch, *args, **kwargs)
+             end = CLOCK()
+         finally:
+             registry.current = outer
++            registry.following_worker_calls = outer_following
++        if previous is not None:
++            native_step = getattr(batch, "forward_iter", getattr(self, "forward_ct", None))
++            global_extend = getattr(batch, "is_extend_in_batch", None)
++            work = getattr(batch, "extend_num_tokens", None)
++            registry.latest_submission = (start, end, native_step, mode_of(batch), global_extend,
++                                          work, before_copy, copy_readiness(previous), following_calls)
++        elif role == "mixed":
++            registry.latest_submission = None
+         for state in states:
+             end_run(self, batch, result, start, end, state)
+         return result
+ 
+-    def end_process(trace, inflight, before, start, end):
++    def end_process(trace, inflight, before, start, end, following):
+         _, req, dispatch_end, fields = inflight
+         trace.previous_result_end = end, fields["step"]
++        observation = {}
++        if following is not None:
++            (submission_start, submission_end, native_step, mode, global_extend,
++             extend_tokens, before_copy, after_copy, following_calls) = following
++            measured_result, probe_start, probe_end, status = before_copy
++            (_, after_start, after_end, after_status) = after_copy
++            if (measured_result is inflight[0] and
++                    dispatch_end <= probe_start <= probe_end <= submission_start <= submission_end
++                    <= after_start <= after_end <= start):
++                observation = dict(
++                    following_batch_mode=mode,
++                    following_batch_start_ns=submission_start,
++                    following_batch_end_ns=submission_end,
++                    following_batch_host_ns=submission_end - submission_start,
++                    copy_status_before_following=status,
++                    copy_status_after_following=after_status,
++                    copy_query_ns=probe_end - probe_start,
++                    later_copy_query_ns=after_end - after_start,
++                    following_worker_calls=[
++                        {"start_ns": left, "end_ns": right, "source": source}
++                        for left, right, source in following_calls
++                        if submission_start <= left <= right <= submission_end
++                    ],
++                )
++                if type(native_step) is int:
++                    observation["following_scheduler_step"] = native_step
++                if type(global_extend) is bool:
++                    observation["following_global_extend"] = global_extend
++                if type(extend_tokens) is int:
++                    observation["following_extend_tokens"] = extend_tokens
+         trace.add("scheduler.result_wait", "run_batch return to result processing entry",
+-                  dispatch_end, start, "Scheduler.run_batch -> process_batch_result", batch_scope=True, **fields)
++                  dispatch_end, start, "Scheduler.run_batch -> process_batch_result", batch_scope=True,
++                  **fields, **observation)
+         trace.add("scheduler.process_batch_result", "Result processing host wall time", start, end,
+                   "Scheduler.process_batch_result", batch_scope=True, **fields)
+         output_tokens = len(req.output_ids)
+@@ -730,6 +813,7 @@
+             trace.processing = True
+         if not states:
+             return process(self, batch, result, *args, **kwargs)
++        following = registry.latest_submission
+         start = CLOCK()
+         try:
+             returned = process(self, batch, result, *args, **kwargs)
+@@ -738,7 +822,7 @@
+             for trace, _, _, outer in states:
+                 trace.processing = outer
+         for trace, inflight, before, _ in states:
+-            end_process(trace, inflight, before, start, end)
++            end_process(trace, inflight, before, start, end, following)
+         return returned
+ 
+     if role == "prefill":
