@@ -15,24 +15,28 @@ class NativeW8Prefill:
 
         self.ep_group = ep_group
         self.capacity = capacity
+        self.chunk_rows = (capacity + 63) // 64 * 32
         self.forward = mega_moe
         self.pack_scale = scale_from_float_to_int64
-        # MC2 and AllToAll retain their existing communication groups.
+        # The dedicated communicator serves an initialization collective;
+        # MegaMoE requests its own symmetric payload buffer separately.
+        options = PLATFORM.get_distributed_options()
+        options.hccl_config = {"hccl_buffer_size": 16, "group_name": "deepinfer_w8_prefill"}
         self.group = dist.new_group(
             dist.get_process_group_ranks(ep_group),
             backend="hccl",
-            pg_options=PLATFORM.get_distributed_options(),
+            pg_options=options,
             use_local_synchronization=True,
         )
         dist.all_reduce(torch.ones(1, dtype=torch.int32, device=device), group=self.group)
         self.buffer = get_symm_buffer_for_mega_moe(
-            self.group, 384, capacity, 6, 5120, 2304,
+            self.group, 384, self.chunk_rows, 6, 5120, 2304,
             dispatch_quant_mode=2, dispatch_quant_out_dtype=torch.int8,
         )
-        self.activations = torch.zeros((capacity, 5120), dtype=torch.bfloat16, device=device)
-        self.ids = torch.zeros((capacity, 6), dtype=torch.int32, device=device)
-        self.weights = torch.zeros((capacity, 6), dtype=torch.float32, device=device)
-        self.active = torch.zeros(capacity, dtype=torch.bool, device=device)
+        self.activations = torch.zeros((self.chunk_rows, 5120), dtype=torch.bfloat16, device=device)
+        self.ids = torch.zeros((self.chunk_rows, 6), dtype=torch.int32, device=device)
+        self.weights = torch.zeros((self.chunk_rows, 6), dtype=torch.float32, device=device)
+        self.active = torch.zeros(self.chunk_rows, dtype=torch.bool, device=device)
 
     def make_layer(self, w13, w2, scale13, scale2):
         # The caller enables this path only for static expert placements.
@@ -64,8 +68,22 @@ class NativeW8PrefillLayer:
         if rows > owner.capacity:
             raise ValueError("Prefill rows exceed the native CP padding bound")
 
-        # All EP ranks submit the same capacity. Padded rows participate in
-        # the call with no expert assignments, including on an empty rank.
+        output = torch.empty_like(hidden_states)
+        # Even a DP with no local rows participates in both rounds, preserving
+        # the same EP collective order and the accumulation of counts.
+        for offset in (0, owner.chunk_rows):
+            start = min(offset, rows)
+            end = min(offset + owner.chunk_rows, rows)
+            mask = None if valid_mask is None else valid_mask[start:end]
+            result = self._run_chunk(hidden_states[start:end], indices[start:end],
+                                     probabilities[start:end], mask, expert_count)
+            if start != end:
+                output[start:end].copy_(result)
+        return output
+
+    def _run_chunk(self, hidden_states, indices, probabilities, valid_mask, expert_count):
+        owner = self.owner
+        rows = hidden_states.shape[0]
         owner.active[rows:].zero_()
         if valid_mask is None:
             owner.active[:rows].fill_(True)
@@ -77,7 +95,7 @@ class NativeW8PrefillLayer:
         owner.weights[rows:].zero_()
 
         activations = hidden_states
-        if rows != owner.capacity:
+        if rows != owner.chunk_rows:
             owner.activations[:rows].copy_(hidden_states)
             owner.activations[rows:].zero_()
             activations = owner.activations
