@@ -12,6 +12,11 @@ site=${7:-spare}
 profile=${9:-131072}
 slot_flag=${10:-1}
 predecessor=${11:-}
+prefill_budget=${12:-8192}
+case "$prefill_budget:$site:$profile:$slot_flag" in
+    8192:*|12288:primary:262144:1) ;;
+    *) exit 64 ;;
+esac
 case "$site:$profile" in
     spare:131072|primary:131072|primary:262144) ;;
     *) exit 64 ;;
@@ -83,11 +88,13 @@ for flag in "${slots[@]}"; do
         xargs -0 cp -p -t "$arm" --
     cp -a --reflink=auto -- "$control/arm/packed-source" "$arm/"
     (cd -- "$arm" && sha256sum --check --strict --quiet packed-overlay.sha256)
-    python3 -B - "$launcher" "$arm/launch.sh" <<'PY'
+    python3 -B - "$launcher" "$arm/launch.sh" "$prefill_budget" <<'PY'
+from hashlib import sha256
 from pathlib import Path
 import sys
 
-source, dest = map(Path, sys.argv[1:])
+source, dest = map(Path, sys.argv[1:3])
+budget = int(sys.argv[3])
 body = source.read_text()
 mounts = '"${prefill_mount[@]}" "${packed_mount[@]}" "${forward_mount[@]}" "${yoco_env[@]}"'
 paths = '''
@@ -105,6 +112,13 @@ for old, new in (("\nprefill_overlay=", paths+"\nprefill_overlay="),
                  ("    exec python3 -u /benchmark-adapter/",runtime_check+"    exec python3 -u /benchmark-adapter/")):
     assert body.count(old)==1
     body=body.replace(old,new)
+if budget != 8192:
+    pinned_control = "f70fe4c2f189661f3067350304fc15d5021179cc5b5fa1a0887afd529c1a056d"
+    old_budget = "--max-num-batched-tokens 8192 "
+    if sha256(body.encode()).hexdigest() != pinned_control or body.count(old_budget) != 1:
+        raise ValueError("The 12K arm must differ only from the qualified 8K slot-vote launch")
+    dest.with_name("prefill-budget-control.sha256").write_text(pinned_control + "\n")
+    body = body.replace(old_budget, f"--max-num-batched-tokens {budget} ", 1)
 dest.write_text(body)
 PY
     bash -n "$arm/launch.sh"
@@ -163,6 +177,9 @@ for flag in "${slots[@]}"; do
         bash "$arm/launch.sh" "$model" "$pool" formal >"arm-$flag.log" 2>&1
     run=$(realpath -e -- "$(cat "$arm/active-run.path")")
     [[ "$run" == "$root/deepinfer-pr285/single-run."* ]]
+    if [[ "$prefill_budget" != 8192 ]]; then
+        grep -Fq "max_num_batched_tokens=$prefill_budget," "$run/engine.log"
+    fi
     if [[ "$site" == spare ]]; then
         cmp -- "$original/fixed-answer-$profile.json" "$run/quality.json"
         cp -- "$run/quality.json" "$run/fixed-answer-$profile.json"
