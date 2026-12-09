@@ -42,7 +42,7 @@ timeout --kill-after=20 360 docker run --rm --runtime runc --privileged --networ
         set -e
         source /usr/local/Ascend/cann-9.3.0.P256/set_env.sh
         export LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:$LD_LIBRARY_PATH
-        export PYTHONPATH=/task/compat/runtime/g31:${PYTHONPATH:-}
+        export PYTHONPATH=/work:/task/compat/runtime/g31:${PYTHONPATH:-}
         export ASCEND_CUSTOM_OPP_PATH=/task/compat/vendor_strict_host_g2:${ASCEND_CUSTOM_OPP_PATH:-}
         exec python3 -B /work/probe_cann93_model_kernel_dispatch.py
     ' >kernel.stdout 2>kernel.log

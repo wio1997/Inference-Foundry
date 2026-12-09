@@ -43,10 +43,9 @@ def prepare(source, output):
 def _cann_9_3_inplace_partial_rotary_mul(x, cos, sin, **kwargs):
     if not detect_cann_version().startswith("9.3."):
         raise RuntimeError("Native partial rotary requires CANN 9.3.x")
-    from cann_ops_transformer.ops import inplace_partial_rotary_mul
+    from sglang_cann93_partial_rotary import rotate_partial
 
-    inplace_partial_rotary_mul(x, cos, sin, **kwargs)
-    return x''')
+    return rotate_partial(x, cos, sin, **kwargs)''')
         elif name == MHC:
             text = add_cann93_impl(text, "hyper_conn.mhc_post_dpskv4", '''@register_impl("hyper_conn.mhc_post_dpskv4", "cann_ops_transformers_cann930")
 def _cann_9_3_mhc_post(x, residual, post, comb):

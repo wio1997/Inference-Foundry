@@ -1,0 +1,32 @@
+{
+  "scope": "1017 interleaved 64-column in-place RoPE on CANN 9.3 P256 and Ascend 910C",
+  "native_operator_failure": {
+    "single_device_reference_passed": true,
+    "whole_model_target_graph_capture_completed_ranks": 0,
+    "worker_failure": "SIGSEGV in aclnnInplacePartialRotaryMulGetWorkspaceSize during target graph capture",
+    "server_log_sha256": "0bf0defb1007a5e80d34b532b59d9cf37063d54a912ee92414f6fa3ceb3221c7"
+  },
+  "replacement": {
+    "donor": "xLLM xllm-kernel/csrc/npu/triton_adapter/kernels/rope_inplace.py",
+    "donor_sha256": "7614ccd28cd051cf72ede0ad0e883c8161d8d11ceb8b49ec5df618041c1ccc44",
+    "adaptation": "Preserve the donor's interleaved FP32 math and in-place store. Use explicit token and head strides for SGLang query and KV views.",
+    "query_rows": 20,
+    "query_heads": 16,
+    "kv_heads": 1,
+    "wide_head_columns": 512,
+    "probe_exit": 0,
+    "query_max_absolute_error": 0.0,
+    "kv_max_absolute_error": 0.0,
+    "mhc_max_absolute_error": 0.0009765625,
+    "routing_max_absolute_error": 0.0,
+    "graph_replay_matches_eager": true,
+    "raw_stdout_sha256": "864446cf47c72905645c27bc88e5e4c6b798b516cd8dfd9367f41d9609bbc372"
+  },
+  "whole_model_retry": {
+    "launch_sha256": "88706d340a26feb574ebec9b030e6e07bbc852e59d87cdb4ee5a4e1f6c7f0928",
+    "container_started": true,
+    "native_shared_awaits_routed_control": true,
+    "formal_qualified": false
+  },
+  "formal_runner_preflight": "Prepared from the exact existing AISBench driver and activity checker. Validated the derivative image gate, fresh evidence directories with retained source logs, and observation of the active CANN 9.3 caches on the target host."
+}

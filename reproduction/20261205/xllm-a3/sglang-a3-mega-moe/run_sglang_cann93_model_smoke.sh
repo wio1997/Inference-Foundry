@@ -10,6 +10,8 @@ export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e -- "$5")
 mode=${6:-observe}
 case "$mode" in observe|routed-verify|shared-verify|native-routed|native-shared) ;; *) exit 64 ;; esac
+formal_profile=${10:-}
+case "$formal_profile" in ''|32768|65536|131072|262144) ;; *) exit 64 ;; esac
 cd "$stage"
 exec {guard}>smoke.lock
 flock -n "$guard"
@@ -120,9 +122,14 @@ if [[ "$mode" == shared-verify || "$mode" == native-* ]]; then
     cp -p sglang_shared_mega_moe.py overlay/
 fi
 if [[ "$mode" == native-* ]]; then
-    cp -p sglang_full_native_mega_moe.py overlay/
+    cp -p sglang_full_native_mega_moe.py sglang_cann93_partial_rotary.py overlay/
 fi
-python3 -B - "$reference" "$stage" "$name" "$image" "$mode" <<'PY' >launch-review.json
+if [[ -n "$formal_profile" ]]; then
+    printf '%s\n' '31943836107de94e76b160f86ced89f3e0745abcbec5ecacbc81d5d51411a8c1  export_sglang_receipt.py' |
+        sha256sum --check --strict
+    python3 -B prepare_cann93_formal_stage.py "$stage" "$image"
+fi
+python3 -B - "$reference" "$stage" "$name" "$image" "$mode" "$formal_profile" <<'PY' >launch-review.json
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -130,7 +137,7 @@ import shlex
 import sys
 
 old, stage = map(Path, sys.argv[1:3])
-name, image, mode = sys.argv[3:]
+name, image, mode, formal_profile = sys.argv[3:]
 args = shlex.split((old / "launch.sh").read_text())
 assert args[:2] == ["docker", "run"] and " --enable-decoder-swa-bounded-replay" in args[-1]
 base = "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517"
@@ -214,7 +221,7 @@ def initialize_before_private_metadata(model_runner):
     fuseep.write_text(body)
 compile(source, str(overlay), "exec")
 overlay.write_text(source)
-output = stage / "cann93-output"
+output = (stage / "runtime" if formal_profile else stage) / "cann93-output"
 output.mkdir()
 for key in ("TRITON_CACHE_DIR", "TORCH_EXTENSIONS_DIR", "XDG_CACHE_HOME"):
     at, = (i for i, value in enumerate(args) if value.startswith(key + "="))
@@ -222,13 +229,13 @@ for key in ("TRITON_CACHE_DIR", "TORCH_EXTENSIONS_DIR", "XDG_CACHE_HOME"):
     args[at] = f"{key}=/cann93-output/{key.lower()}"
 for key in ("SGLANG_G48_VALIDATE_DIR", "SGLANG_G95_ROUTE_CAPTURE_DIR", "SGLANG_QLI_LOCAL_WARM_VALIDATION"):
     for at, value in enumerate(args):
-        if value.startswith(key + "="):
+        if value.startswith(key + "=") and not (formal_profile and key == "SGLANG_QLI_LOCAL_WARM_VALIDATION"):
             (output / key.lower()).mkdir(exist_ok=True)
             args[at] = f"{key}=/cann93-output/{key.lower()}"
 mapping, = (i for i, value in enumerate(args) if value.startswith("SGLANG_G95_MAPPING_AUDIT_PLAN="))
 plan_path = Path(args[mapping].split("=", 1)[1]).relative_to("/task")
 plan = json.loads((stage / "runtime" / plan_path).read_bytes())
-plan["output_dir"] = "/cann93-output/mapping-audit"
+plan["output_dir"] = "/task/sglang_penalty133/mapping_audit" if formal_profile else "/cann93-output/mapping-audit"
 (output / "mapping-plan.json").write_text(json.dumps(plan, indent=2) + "\n")
 args[mapping] = "SGLANG_G95_MAPPING_AUDIT_PLAN=/cann93-output/mapping-plan.json"
 at = args.index("--entrypoint")
@@ -249,7 +256,8 @@ if mode in ("shared-verify", "native-shared"):
     args[at:at] = [
         "-v", f"{stage}/generated-shared/deepseek_v2.py:/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v2.py:ro",
     ]
-for audit in ("integration", "projection_hits", "smallHC_hits", "empty_sparse_hits", "vendor_hits"):
+audit_dirs = () if formal_profile else ("integration", "projection_hits", "smallHC_hits", "empty_sparse_hits", "vendor_hits")
+for audit in audit_dirs:
     destination = Path("sglang_penalty133") / audit
     assert (stage / "runtime" / destination).is_dir()
     fresh = output / destination
@@ -265,6 +273,7 @@ launch = shlex.join(args) + "\n"
 (stage / "launch.sh").write_text(launch)
 print(json.dumps({
     "image": image, "mode": mode, "baseline_launch_sha256": sha256((old / "launch.sh").read_bytes()).hexdigest(),
+    "formal_profile": int(formal_profile) if formal_profile else None,
     "candidate_launch_sha256": sha256(launch.encode()).hexdigest(),
     "startup_overlay_sha256": sha256(source.encode()).hexdigest(),
 }, indent=2))
@@ -285,6 +294,32 @@ until curl --fail --silent --noproxy '*' --max-time 8 http://127.0.0.1:18167/hea
     kill -0 "$pid" && ((SECONDS < deadline)) || exit 76
     sleep 15
 done
+if [[ -n "$formal_profile" ]]; then
+    printf 'cold-%s-aisbench\n' "$formal_profile" >smoke.phase
+    timeout --kill-after=40 4500 python3 -B runtime/run_benchmark.py --engine sglang \
+        --runtime-root "$stage/runtime" --model-path "$model" --server-container "$name" \
+        --benchmark-lock "$stage/aisbench.lock" --profiles "$formal_profile" --execute >aisbench.log 2>&1
+    printf 'cold-%s-fixed-answers\n' "$formal_profile" >smoke.phase
+    timeout --kill-after=20 1500 docker exec -i -e no_proxy=127.0.0.1,localhost "$name" \
+        python3 -B - a3-bounded-replay --input-tokens "$formal_profile" --url http://127.0.0.1:18167/v1/completions \
+        <probe_deepinfer_head32_quality.py >"fixed-answer-$formal_profile.json"
+    python3 -B - "fixed-answer-$formal_profile.json" "$formal_profile" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+receipt = json.loads(Path(sys.argv[1]).read_bytes())
+assert receipt["input_tokens"] == int(sys.argv[2])
+assert len(receipt["cases"]) == 16 and len(receipt["short_controls"]) == 2
+assert all(row["exact_rendered_answer"] for group in ("cases", "short_controls") for row in receipt[group])
+PY
+    report=$(find runtime/results/sglang -name accepted_phases.json -newer launch.sh -printf '%h\n' -quit)
+    test -n "$report"
+    python3 -B export_sglang_receipt.py "$report" --reference-tools runtime \
+        --profiles "$formal_profile" >formal-independent.json
+    printf 'cann93-formal-and-fixed-answers-verified\n' >smoke.phase
+    exit 0
+fi
 timeout --kill-after=10 240 docker exec -i -e no_proxy=127.0.0.1,localhost "$name" python3 -B - >short-controls.json <<'PY'
 import json
 from runpy import run_path
