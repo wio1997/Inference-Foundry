@@ -1,0 +1,70 @@
+{
+  "source_sha256": "a55e5f1cf3151c344f4472a46840c1731887ee8fa6fc7d3480c5320c5e9800e3",
+  "scope": "The observed scheduler intervals are a subset of each formal run. The four-leader sum ignores overlap. Worker and decode/prefill timings have nested scopes and are not added.",
+  "scheduler_source": {
+    "repository": "deepseek-ai/DeepInfer",
+    "revision": "61eaf4058d5aae1ba61eb725dded86b8117fdc8e",
+    "file": "csrc/engine/scheduler.hpp",
+    "source_sha256": "9c156c8cb92045bec85ec6c1fc7f1deb3a23241f0c7699e04be8212aff1f07ed",
+    "selected_patch_scope": "The retained native slot-vote patch preserves the second vote that switches the group to Decode if no rank actually scheduled Prefill."
+  },
+  "profiles": [
+    {
+      "input_tokens": 32768,
+      "required_wall_reduction_seconds": 33.60132479999447,
+      "observed_scheduler_steps_per_leader": 700,
+      "observed_scheduler_leader_sum_seconds": 0.83,
+      "sampled_inclusive_prefill_steps": {
+        "observed_calls_across_leaders": 64,
+        "call_weighted_mean_ms": 89.9765625
+      },
+      "sampled_inclusive_decode_steps": {
+        "observed_calls_across_leaders": 2601,
+        "call_weighted_mean_ms": 138.26524413687045
+      }
+    },
+    {
+      "input_tokens": 65536,
+      "required_wall_reduction_seconds": 20.23661645001266,
+      "observed_scheduler_steps_per_leader": 800,
+      "observed_scheduler_leader_sum_seconds": 0.92,
+      "sampled_inclusive_prefill_steps": {
+        "observed_calls_across_leaders": 128,
+        "call_weighted_mean_ms": 533.78828125
+      },
+      "sampled_inclusive_decode_steps": {
+        "observed_calls_across_leaders": 3020,
+        "call_weighted_mean_ms": 128.4503311258278
+      }
+    },
+    {
+      "input_tokens": 131072,
+      "required_wall_reduction_seconds": 27.56484022003133,
+      "observed_scheduler_steps_per_leader": 800,
+      "observed_scheduler_leader_sum_seconds": 0.96,
+      "sampled_inclusive_prefill_steps": {
+        "observed_calls_across_leaders": 256,
+        "call_weighted_mean_ms": 970.1566406249999
+      },
+      "sampled_inclusive_decode_steps": {
+        "observed_calls_across_leaders": 2761,
+        "call_weighted_mean_ms": 144.11010503440784
+      }
+    },
+    {
+      "input_tokens": 262144,
+      "required_wall_reduction_seconds": 65.86709892002636,
+      "observed_scheduler_steps_per_leader": 900,
+      "observed_scheduler_leader_sum_seconds": 6.060000000000001,
+      "sampled_inclusive_prefill_steps": {
+        "observed_calls_across_leaders": 980,
+        "call_weighted_mean_ms": 1428.4657142857143
+      },
+      "sampled_inclusive_decode_steps": {
+        "observed_calls_across_leaders": 2589,
+        "call_weighted_mean_ms": 127.2470065662418
+      }
+    }
+  ],
+  "decision": "The retained scheduler CPU intervals cannot explain the wall-time deficit. Prioritize device and synchronization decomposition in mixed Prefill/Decode while preserving request semantics."
+}
