@@ -134,8 +134,12 @@ for flag in "${slots[@]}"; do
         bash "$arm/launch.sh" "$model" "$pool" formal >"arm-$flag.log" 2>&1
     run=$(realpath -e -- "$(cat "$arm/active-run.path")")
     [[ "$run" == "$root/deepinfer-pr285/single-run."* ]]
-    cmp -- "$original/fixed-answer-131072.json" "$run/quality.json"
-    cp -- "$run/quality.json" "$run/fixed-answer-131072.json"
+    if [[ "$site" == spare ]]; then
+        cmp -- "$original/fixed-answer-131072.json" "$run/quality.json"
+        cp -- "$run/quality.json" "$run/fixed-answer-131072.json"
+    else
+        cmp -- "$original/fixed-answer-131072.json" "$run/fixed-answer-131072.json"
+    fi
     python3 -B - "$run/prefill-vote-runtime.json" "$flag" "$engine" <<'PY'
 import json
 from pathlib import Path
