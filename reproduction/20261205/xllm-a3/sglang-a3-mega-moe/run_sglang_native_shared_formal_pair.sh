@@ -36,6 +36,20 @@ until [[ -s "$sinkhorn/probe.exit" ]]; do
 done
 [[ $(cat "$sinkhorn/probe.exit") == 0 ]]
 cmp -- "$sinkhorn/sglang_cann93_prefill_sinkhorn.py" sglang_cann93_prefill_sinkhorn.py
+if [[ -n "${13:-}" ]]; then
+    predecessor=$(realpath -e -- "${13}")
+    printf 'waiting-for-deepinfer-cold32-compact-mc2\n' >pair.phase
+    if [[ ! -s "$predecessor/candidate.exit" ]]; then
+        pid=$(cat "$predecessor/candidate.pid")
+        deadline=$((SECONDS + 21600))
+        until [[ -s "$predecessor/candidate.exit" ]]; do
+            kill -0 "$pid" 2>/dev/null || [[ -s "$predecessor/candidate.exit" ]] || exit 76
+            ((SECONDS < deadline)) || exit 75
+            sleep 30
+        done
+    fi
+    [[ $(cat "$predecessor/candidate.exit") == 0 ]]
+fi
 
 for predecessor in "$routed_smoke" "$shared_smoke"; do
     printf 'waiting-for-%s\n' "${predecessor##*/}" >pair.phase

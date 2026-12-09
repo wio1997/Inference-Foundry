@@ -1,6 +1,7 @@
 """Bind the 1017 W8A8 shared expert to the existing target Verify MegaMoE."""
 
 from inspect import signature
+import os
 
 import torch
 import torch.distributed as dist
@@ -16,12 +17,16 @@ from sglang.srt.runtime_context import get_parallel
 
 
 _capture_selection_reported = False
+_capture_fallback_reported = False
 
 
 class SharedVerifyExpert:
     def __init__(self, routed, layer, shared_args):
         self.routed = routed
         self.shared_args = shared_args
+        self.minimum_verify_rows = int(os.environ.get("SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS", "1"))
+        if not 1 <= self.minimum_verify_rows <= 20:
+            raise ValueError("Shared Verify minimum must be between 1 and 20 rows")
         self.routed_scale = (
             1.0 if layer.routed_scaling_factor_fused_in_topk else float(layer.routed_scaling_factor)
         )
@@ -29,11 +34,16 @@ class SharedVerifyExpert:
             raise ValueError("Invalid 1017 routed scaling factor")
 
     def graph_dispatch_rows(self):
-        global _capture_selection_reported
+        global _capture_selection_reported, _capture_fallback_reported
         if not _in_target_verify_graph.get():
             return 0
         rows = self.routed.batch_dispatch_rows()
         if not 0 < rows <= 20:
+            return 0
+        if rows < self.minimum_verify_rows:
+            if not _capture_fallback_reported:
+                print(f"TASK18_SHARED_VERIFY_CAPTURE_FALLBACK rank={dist.get_rank()} rows={rows}", flush=True)
+                _capture_fallback_reported = True
             return 0
         if not _capture_selection_reported:
             print(f"TASK18_SHARED_VERIFY_CAPTURE_SELECTED rank={dist.get_rank()} rows={rows}", flush=True)

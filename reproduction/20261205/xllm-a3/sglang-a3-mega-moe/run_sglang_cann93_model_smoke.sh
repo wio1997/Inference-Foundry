@@ -154,6 +154,7 @@ fi
 python3 -B - "$reference" "$stage" "$name" "$image" "$mode" "$formal_profile" <<'PY' >launch-review.json
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import shlex
 import sys
@@ -278,6 +279,11 @@ if mode in ("shared-verify", "native-shared"):
     args[at:at] = [
         "-v", f"{stage}/generated-shared/deepseek_v2.py:/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v2.py:ro",
     ]
+    minimum = os.environ.get("SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS")
+    if minimum is not None:
+        if not minimum.isascii() or not minimum.isdecimal() or not 1 <= int(minimum) <= 20:
+            raise ValueError("Invalid Shared Verify minimum row configuration")
+        args[at:at] = ["-e", f"SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS={minimum}"]
 audit_dirs = () if formal_profile else ("integration", "projection_hits", "smallHC_hits", "empty_sparse_hits", "vendor_hits")
 for audit in audit_dirs:
     destination = Path("sglang_penalty133") / audit
@@ -328,6 +334,10 @@ if [[ "$mode" == shared-verify || "$mode" == native-shared ]]; then
     if [[ -n "$formal_profile" ]]; then
         grep -F TASK18_SHARED_VERIFY_CAPTURE_SELECTED server.log >shared-verify-capture.log
         [[ $(wc -l <shared-verify-capture.log) == 16 ]]
+        if [[ ${SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS:-1} -gt 5 ]]; then
+            grep -F TASK18_SHARED_VERIFY_CAPTURE_FALLBACK server.log >shared-verify-fallback.log
+            [[ $(wc -l <shared-verify-fallback.log) == 16 ]]
+        fi
     fi
 fi
 if [[ -n "$formal_profile" ]]; then
