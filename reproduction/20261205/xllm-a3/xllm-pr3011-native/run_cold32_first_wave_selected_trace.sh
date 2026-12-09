@@ -20,6 +20,13 @@ trap finish EXIT
 trap 'exit 143' TERM
 
 sha256sum --strict --check upload.sha256
+python3 -B - <<'PY'
+from runpy import run_path
+
+completion = run_path('analyze_xllm_completion_window.py')['COMPLETION']
+if not {'stamp', 'id', 'max', 'input', 'hits', 'output', 'ttft', 'total'} <= completion.groupindex.keys():
+    raise ValueError('The completion parser is missing required trace fields')
+PY
 [[ $(cat "$source_run/repeat.exit") == 0 ]]
 original_run=$(realpath -e -- "$(cat "$source_run/repeat-run.path")")
 root=$(dirname -- "$original_run")
@@ -76,7 +83,7 @@ bash "$runner" "$model" "$pool" "$root/log/cold32-benchmark.lock" 32768 >serving
 run=$(realpath -e -- "$(cat "$stage/run.path")")
 [[ "$run" == "$root/xllm-a3-pr3011-run."* ]]
 python3 -B audit_cold32_prefill_trace.py "$run" summarize_cold256_prefill_trace.py \
-    audit_xllm_formal_request_speculation.py --server-timezone Asia/Shanghai --phase warmup >first-wave-trace.json.next
+    analyze_xllm_completion_window.py --server-timezone Asia/Shanghai --phase warmup >first-wave-trace.json.next
 mv -f -- first-wave-trace.json.next first-wave-trace.json
 printf '%s\n' "$run" >run.path
 printf 'selected-cold32-first-wave-trace-captured\n' >trace.phase
