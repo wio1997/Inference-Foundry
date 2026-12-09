@@ -1,0 +1,20 @@
+{
+  "scope": "Guarded device comparison prepared; device execution follows the shared-expert probe.",
+  "source": "https://www.hiascend.com/en-sg/document/detail/en/CANNCommunityEdition/920/API/aolapi/context/ops-transformer/torchapi_mega_moe.md",
+  "guard": "Count all valid expert slots by receiver and fragment, then sum across the existing EP group. Count repeated slots separately to remain conservative if the runtime can combine routes.",
+  "dispatch": "Maximum <=8192 uses capped MegaMoE. Any over-cap fragment selects the original community route uniformly across EP. Invalid active expert IDs fail consistently before the capped operator.",
+  "cpu_partition_checks": 50,
+  "device_guard_cases": [
+    "exact receiver 8192 passes",
+    "receiver 8193 selects fallback",
+    "one malformed active expert ID is rejected",
+    "normal synthetic routes execute the capped kernel"
+  ],
+  "source_hashes": {
+    "moe_native_w8_prefill.py": "1123f8cb08be4749a95d5153ff2a72c061eb209ab13cee841bea55c5f0b346f2",
+    "probe_deepinfer_w8_prefill_memory_bounded.py": "c43dd696ee99f3829becb0e1d1e45dd5e55fa5f506a325d2421b02b7bb06c4db",
+    "probe_xllm_fused_ep.py": "f03cb24698c8a481c9915cb8fee183dc2ac29fa569136c8cc198f05f388f1e26",
+    "run_deepinfer_w8_guarded_cap_probe.sh": "8c4fad62ea7748c5060b77223be089730571e90b182c567c4dfc6d1a87be9e28",
+    "xllm_fused_ep_layout.py": "114659db6178b778f1bf663b81ba468f735b95d7edeefdb783d0721b02ba4d67"
+  }
+}
