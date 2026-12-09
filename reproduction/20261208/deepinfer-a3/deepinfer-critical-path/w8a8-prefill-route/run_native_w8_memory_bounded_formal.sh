@@ -32,7 +32,26 @@ until [[ -s "$adapter/probe.exit" ]]; do
     ((SECONDS < deadline)) || exit 75
     sleep 30
 done
-[[ $(cat "$adapter/probe.exit") == 0 ]] || exit 77
+probe_status=$(cat "$adapter/probe.exit")
+[[ "$probe_status" == 0 || "$probe_status" == 124 ]] || exit 77
+if [[ "$probe_status" == 124 ]]; then
+    python3 -B - "$adapter" <<'PYVERIFY'
+from pathlib import Path
+from hashlib import sha256
+import json,subprocess,sys
+stage=Path(sys.argv[1])
+d=json.loads((stage/"drained-ccl112-proof.json").read_bytes())
+if (d["native_context_closed_ranks"]!=list(range(16))
+    or d["remaining_container_processes"]!={"pt_elastic":1}
+    or d["physical_npus_without_processes"]!=8
+    or d["probe_stdout_sha256"]!=sha256((stage/"probe.jsonl").read_bytes()).hexdigest()):
+    raise ValueError("The complete adapter evidence does not show a drained launcher")
+n=f"task18-deepinfer-w8-bounded-{stage.name.rsplit('.',1)[-1]}"
+if subprocess.check_output(["docker","ps","--filter",f"label=task18.run={n}","--format","{{.Names}}"],
+                           text=True,timeout=15).strip():
+    raise ValueError("The adapter container still has its device scope")
+PYVERIFY
+fi
 python3 -B - "$adapter/probe.jsonl" <<'PY'
 import json
 from pathlib import Path
