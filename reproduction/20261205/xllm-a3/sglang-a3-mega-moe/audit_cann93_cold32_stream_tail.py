@@ -16,16 +16,23 @@ def formal(accepted, load_times, input_tokens=32768, predictions=None):
     phase, = (v for v in bundle["phase_checks"] if v["phase"] == "formal" and v["input_tokens"] == input_tokens)
     assert (phase["successful"], phase["output_tokens"], phase["max_concurrency"]) == (32, 1024, 16)
     assert phase["exact_actual_inputs_match_shared_dataset"] and not phase["steady_activity"]["observed_activity"]
-    details = (accepted.parent / phase["details"]).resolve(strict=True)
-    details.relative_to(accepted.parent)
+    return read_streams(accepted.parent, phase, load_times, predictions), sha256(raw).hexdigest()
+
+
+def read_streams(run, phase, load_times, predictions=None):
+    run = run.resolve(strict=True)
+    details = (run / phase["details"]).resolve(strict=True)
+    details.relative_to(run)
     source = details.read_bytes()
     assert sha256(source).hexdigest() == phase["details_sha256"]
     streams = {}
     with ExitStack() as stack:
         databases = {}
-        for line in source.splitlines():
+        for line in source.split(b"\n"):
+            if not line.strip():
+                continue
             row = json.loads(line)
-            assert (row["success"], row["input_tokens"], row["output_tokens"]) == (True, input_tokens, 1024)
+            assert (row["success"], row["input_tokens"], row["output_tokens"]) == (True, phase["input_tokens"], 1024)
             dbpath = (details.parent / "db_data" / row["db_name"]).resolve(strict=True)
             dbpath.relative_to(details.parent)
             if dbpath not in databases:
@@ -40,7 +47,7 @@ def formal(accepted, load_times, input_tokens=32768, predictions=None):
             if predictions is not None:
                 predictions[key] = row["prediction"]
     assert len(streams) == 32
-    return streams, sha256(raw).hexdigest()
+    return streams
 
 
 def stream_stats(times, origin):
