@@ -10,6 +10,12 @@ pool=$(realpath -e -- "$5")
 legacy=$(realpath -e -- "$6")
 audit=$(realpath -e -- "$7")
 receipt_tools=$(realpath -e -- "$8")
+mode=${9:-repeat}
+case "$mode" in
+    repeat) predecessor_kind=pair ;;
+    eager-cap2048) predecessor_kind=queue ;;
+    *) exit 64 ;;
+esac
 cd -- "$job"
 exec {guard}>repeat.lock
 flock -n "$guard"
@@ -41,15 +47,27 @@ printf '%s\n' \
 (cd -- "$root" && sha256sum --check --quiet --strict workload.sha256)
 (cd -- "$model" && sha256sum --check --quiet --strict "$root/model-controls.sha256")
 
-printf 'waiting-for-deepinfer-cold64-slot-vote-pair\n' >repeat.phase
-pid=$(cat "$predecessor/pair.pid")
+if [[ "$mode" == eager-cap2048 ]]; then
+    overlay=$(mktemp -d -- "$root/cold32-eager-cap2048.XXXXXX")
+    base_model="$root/reference-images/xllm-a3-pr3011/package/xllm/python/models/deepseek_v41.py"
+    python3 -B "$job/prepare_cold32_eager_cap2048.py" "$base_model" "$overlay/deepseek_v41.py"
+    printf '%s\n' "9b5a121dd9ec4810a8ed861e101115a6468de4a2ea8a97714076fa55209ef3a2  $root/run_xllm_aisbench.py" |
+        sha256sum --check --strict
+    cp -p -- "$root/run_xllm_aisbench.py" "$overlay/"
+    (cd -- "$overlay" && sha256sum deepseek_v41.py run_xllm_aisbench.py) >eager-overlay.sha256
+    printf '%s\n' "$overlay" >eager-overlay.path
+    export TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY="$overlay/deepseek_v41.py"
+fi
+
+printf 'waiting-for-predecessor-%s\n' "$mode" >repeat.phase
+pid=$(cat "$predecessor/$predecessor_kind.pid")
 deadline=$((SECONDS + 21600))
-until [[ -s "$predecessor/pair.exit" ]]; do
-    kill -0 "$pid" 2>/dev/null || [[ -s "$predecessor/pair.exit" ]] || exit 76
+until [[ -s "$predecessor/$predecessor_kind.exit" ]]; do
+    kill -0 "$pid" 2>/dev/null || [[ -s "$predecessor/$predecessor_kind.exit" ]] || exit 76
     ((SECONDS < deadline)) || exit 75
     sleep 30
 done
-[[ $(cat "$predecessor/pair.exit") == 0 ]] || exit 77
+[[ $(cat "$predecessor/$predecessor_kind.exit") == 0 ]] || exit 77
 
 export XLLM_RUNTIME_PROFILE=pr3011 TASK18_LEGACY_NPU_LOCK_DIR="$legacy"
 export TASK18_XLLM_DEVICE_WAIT_SECONDS=2700 TASK18_XLLM_PR3011_SCHEDULER_SHA="$engine_sha"
@@ -58,7 +76,7 @@ export TASK18_XLLM_PR3011_DECODE_OPPORTUNITY=0
 arm=$(mktemp -d -- "$root/pr3011-cold-tier.XXXXXX")
 cp --reflink=auto --preserve=mode -- "$engine" "$arm/xllm"
 printf '%s\n' "$arm" >arm.path
-printf 'running-primary-cold32-qualified-engine-repeat\n' >repeat.phase
+printf 'running-primary-cold32-%s\n' "$mode" >repeat.phase
 TASK18_XLLM_PR3011_RUN_STAGE="$arm" TASK18_XLLM_PR3011_SCHEDULER_ENGINE="$arm/xllm" \
     bash "$runner" "$model" "$pool" "$root/log/cold32-benchmark.lock" 32768 >serving.log 2>&1
 run=$(realpath -- "$(cat "$arm/run.path")")
@@ -66,7 +84,11 @@ run=$(realpath -- "$(cat "$arm/run.path")")
 [[ $(cat "$run/exclusive-decode-opportunity.txt") == 0 ]]
 cmp -- "$original/fixed-answer-32768.json" "$run/fixed-answer-32768.json"
 printf '%s\n' "$run" >repeat-run.path
+if [[ "$mode" == eager-cap2048 ]]; then
+    [[ $(cat "$run/mega-moe-eager-overlay.sha256") == "$(head -n1 eager-overlay.sha256 | cut -d ' ' -f1)" ]]
+    grep -H -m1 'TASK18_EAGER_MEGA_MOE dispatch_rows=[0-9]* call_rows=2048' "$run"/rank-*.log >eager-capacity-observed.log
+fi
 python3 -B "$audit" "$run" --engine xllm --profiles 32768 \
     --receipt-tools "$receipt_tools" --reference-tools "$root/aisbench-tools" >repeat-sqlite.json.next
 mv -f -- repeat-sqlite.json.next repeat-sqlite.json
-printf 'primary-cold32-qualified-engine-repeat-complete\n' >repeat.phase
+printf 'primary-cold32-%s-complete\n' "$mode" >repeat.phase
