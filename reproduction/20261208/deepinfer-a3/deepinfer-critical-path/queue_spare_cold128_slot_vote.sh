@@ -10,6 +10,8 @@ legacy=$(realpath -e -- "$5")
 bundle_source=$6
 site=${7:-spare}
 profile=${9:-131072}
+slot_flag=${10:-1}
+predecessor=${11:-}
 case "$site:$profile" in
     spare:131072|primary:131072|primary:262144) ;;
     *) exit 64 ;;
@@ -26,7 +28,10 @@ case "$site" in
         receipt_tools=$control
         ;;
     primary)
-        slots=(1)
+        case "$profile:$slot_flag" in
+            131072:1|262144:1|262144:0) slots=("$slot_flag") ;;
+            *) exit 64 ;;
+        esac
         base_launch=run_yoco140_alltoall_any8.sh
         previous_exit=pacing.exit
         launcher_sha=3048ef61a9bb6bb5f4b5e15edd8d582afbce138e995e085e97e2630834075273
@@ -107,7 +112,7 @@ done
 if [[ "$site" == spare ]]; then
     cmp -- "$job/arm-0/launch.sh" "$job/arm-1/launch.sh"
 fi
-sha256sum "$job/arm-1/launch.sh" >launcher.sha256
+sha256sum "$job/arm-${slots[0]}/launch.sh" >launcher.sha256
 
 printf 'receiving-slot-vote-native-extension\n' >pair.phase
 bundle="$job/bundle"
@@ -137,6 +142,19 @@ export DEEPINFER_910C_CPU_WV_LAYOUT=1 DEEPINFER_910C_CPU_MOE_LAYOUT=1 TASK18_DEE
 export TASK18_DEEPINFER_PACKED_PREFILL_AUDIT=0 TASK18_DEEPINFER_RETRY_PROFILES="$profile"
 export TASK18_DEEPINFER_DEVICE_WAIT_SECONDS=1200 TASK18_DEEPINFER_PHASE_SECONDS=1800
 unset TASK18_DEEPINFER_SEED_RUN
+
+if [[ -n "$predecessor" ]]; then
+    predecessor=$(realpath -e -- "$predecessor")
+    printf 'waiting-for-xllm-cold32-separate-shared-prefill\n' >pair.phase
+    pid=$(cat "$predecessor/repeat.pid")
+    deadline=$((SECONDS + 10800))
+    until [[ -s "$predecessor/repeat.exit" ]]; do
+        kill -0 "$pid" 2>/dev/null || [[ -s "$predecessor/repeat.exit" ]] || exit 76
+        ((SECONDS < deadline)) || exit 75
+        sleep 30
+    done
+    [[ $(cat "$predecessor/repeat.exit") == 0 ]]
+fi
 
 for flag in "${slots[@]}"; do
     arm="$job/arm-$flag"
