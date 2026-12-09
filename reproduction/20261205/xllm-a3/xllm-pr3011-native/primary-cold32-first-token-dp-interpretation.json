@@ -1,0 +1,11 @@
+{
+  "用途": "区分跨 DP 分配变化与 xLLM 首 token 分歧。",
+  "运行范围": "单机 Ascend 910C、原共享专家 Prefill、温度零、冷32K、单并发、生成一个 token。运行的是已验证的调度探针版本。",
+  "engine_sha256": "4c653544d82250a2e9e0ad3d6fec02166812dc33a224e4680def2c4b2816b675",
+  "证据": [
+    "primary-cold32-first-token-dp.json",
+    "primary-cold32-first-token-dp-token-proof.json"
+  ],
+  "结论": "四个重复输入各自均选择相同 DP，均经过 4 次 8192-token 选择，其中两对首 token 文本不同。DP 组变化不是这两对分歧的必要条件。8 条完成均未记录 Verify。",
+  "边界": "同 DP 不代表 kernel、临时缓冲状态或采样输入一致。客户端返回文本和 logprobs，未记录数字 token ID，也未记录层间数值。"
+}
