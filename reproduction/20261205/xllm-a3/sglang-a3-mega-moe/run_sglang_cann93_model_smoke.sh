@@ -133,7 +133,11 @@ fi
 if [[ -n "$formal_profile" ]]; then
     printf '%s\n' '31943836107de94e76b160f86ced89f3e0745abcbec5ecacbc81d5d51411a8c1  export_sglang_receipt.py' |
         sha256sum --check --strict
-    python3 -B prepare_cann93_formal_stage.py "$stage" "$image"
+    formal_args=()
+    if [[ "$mode" == native-* ]]; then
+        formal_args+=(--prefill-sinkhorn)
+    fi
+    python3 -B prepare_cann93_formal_stage.py "$stage" "$image" "${formal_args[@]}"
 fi
 python3 -B - "$reference" "$stage" "$name" "$image" "$mode" "$formal_profile" <<'PY' >launch-review.json
 from hashlib import sha256

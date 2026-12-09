@@ -9,18 +9,7 @@ import torch_npu  # Registers the NPU backend.
 import triton
 import triton.language as tl
 
-from sglang_cann93_prefill_sinkhorn import split
-
-
-def reference(mixes, scale, base, eps):
-    pre, post, comb = [(chunk * scale[index] + shift) for index, (chunk, shift) in
-                       enumerate(zip(mixes.split((4, 4, 16), -1), base.split((4, 4, 16)), strict=True))]
-    comb = comb.unflatten(-1, (4, 4)).softmax(-1) + eps
-    comb = comb / (comb.sum(-2, keepdim=True) + eps)
-    for _ in range(19):
-        comb = comb / (comb.sum(-1, keepdim=True) + eps)
-        comb = comb / (comb.sum(-2, keepdim=True) + eps)
-    return pre.sigmoid() + eps, 2 * post.sigmoid(), comb
+import sglang_cann93_prefill_sinkhorn as sinkhorn
 
 
 def main():
@@ -35,20 +24,26 @@ def main():
     generator = torch.Generator().manual_seed(18)
     device = torch.device("npu:0")
     outputs = []
+    sinkhorn.WITNESS_DIR = Path("/work/witness")
+    torch.distributed.init_process_group("gloo", init_method="file:///work/one-rank-gloo", rank=0, world_size=1)
     for rows in (2048, 4096):
         mixes = torch.randn((rows, 1, 24), generator=generator)
         scale = torch.tensor([0.5, 0.75, 1.25])
         base = torch.randn(24, generator=generator)
-        expected = reference(mixes, scale, base, 1e-6)
-        actual = split(mixes.to(device), scale.to(device), base.to(device), residual=None, fallback=fallback)
+        expected = sinkhorn.reference_split(mixes, scale, base, 1e-6)
+        actual = sinkhorn.split(mixes.to(device), scale.to(device), base.to(device), residual=None, fallback=fallback)
         errors = []
         for got, want in zip(actual, expected, strict=True):
             got = got.cpu()
             torch.testing.assert_close(got, want, atol=2e-5, rtol=2e-5)
             errors.append((got - want).abs().max().item())
         outputs.append({"rows": rows, "max_absolute_error_pre_post_comb": errors})
+    witness = json.loads((sinkhorn.WITNESS_DIR / "rank0.json").read_bytes())
+    assert witness["actual_input_strict_passed"] and witness["implementation"] == "sglang_triton"
+    assert witness["rows"] == 2048 and witness["max_abs"] == outputs[0]["max_absolute_error_pre_post_comb"]
+    torch.distributed.destroy_process_group()
     print(json.dumps({"sinkhorn_source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-                      "atol_rtol": [2e-5, 2e-5], "cases": outputs}, indent=2))
+                      "atol_rtol": [2e-5, 2e-5], "cases": outputs, "witness": witness}, indent=2))
 
 
 if __name__ == "__main__":

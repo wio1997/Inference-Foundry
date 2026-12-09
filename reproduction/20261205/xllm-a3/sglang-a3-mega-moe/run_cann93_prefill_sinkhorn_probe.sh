@@ -16,6 +16,7 @@ read -r image arch <"$image_receipt/candidate-image.txt"
 [[ "$image" =~ ^sha256:[a-f0-9]{64}$ && "$arch" == arm64 ]]
 source ./acquire_910c_node.sh
 acquire_910c_node "$pool" "$stage/device-ownership-before.txt" 1200 full
+mkdir -- "$stage/witness"
 
 timeout --kill-after=20 360 docker run --rm --runtime runc --privileged --network none --cpus 6 --memory 24g \
     --label task=TASK-18 --security-opt seccomp=unconfined \
@@ -24,6 +25,7 @@ timeout --kill-after=20 360 docker run --rm --runtime runc --privileged --networ
     -v /etc/ascend_install.info:/etc/ascend_install.info:ro \
     -v "$reference/runtime:/task:ro" -v "$stage:/work" \
     -e ASCEND_RT_VISIBLE_DEVICES=0 -e OMP_NUM_THREADS=1 -e TRITON_CACHE_DIR=/work/triton \
+    -e GLOO_SOCKET_IFNAME=lo \
     --entrypoint /bin/bash "$image" -c '
         set -e
         source /usr/local/Ascend/cann-9.3.0.P256/set_env.sh
