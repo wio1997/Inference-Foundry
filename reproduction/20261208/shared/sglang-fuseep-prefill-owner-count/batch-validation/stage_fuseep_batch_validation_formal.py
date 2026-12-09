@@ -38,7 +38,16 @@ def stage(control, new):
     launch = shlex.split(old.decode())
     if launch[:2] != ["docker", "run"]:
         raise ValueError("Unexpected control launcher entry")
-    excludes = [f"--exclude={name}" for name in EXCLUDE]
+    mapping_flag = "SGLANG_G95_MAPPING_AUDIT_PLAN="
+    plan_arg, = (a[len(mapping_flag):] for a in launch if a.startswith(mapping_flag))
+    runtime = control / "runtime"
+    plan_path = runtime / Path(plan_arg).relative_to("/task")
+    mapping_plan = json.loads(plan_path.read_bytes())
+    output = Path(mapping_plan["output_dir"]).relative_to("/task")
+    if not output.parts or ".." in output.parts:
+        raise ValueError("Unexpected mapping receipt output path")
+    audit_output = f"/runtime/{output.as_posix()}/"
+    excludes = [f"--exclude={name}" for name in (*EXCLUDE, audit_output)]
     subprocess.run(["rsync", "-a", *excludes, f"{control}/", f"{new}/"], check=True)
 
     locators = {}
@@ -96,9 +105,11 @@ def stage(control, new):
             continue
         assert launch[i - 1] == "-v" and before.replace(f"{control}/", f"{new}/", 1) == after
     assert not (new / "runtime/results/sglang").exists()
+    assert not (new / "runtime" / output).exists()
     (new / "batch-validation-launch.json").write_text(json.dumps({
         "control_launch_sha256":sha256(old).hexdigest(), "candidate_launch_sha256":digest(new_launch),
         "same_serving_args":True,"same_model_mount":True,"changed_mounted_sources":recorded,
+        "cleared_audit_output":audit_output,
     }, indent=2) + "\n")
 
 

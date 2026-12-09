@@ -1,0 +1,37 @@
+{
+  "scope": "CPU eligibility and receiving-row bounds. Device equivalence and performance still await the queued mixed-DP probe.",
+  "runtime_evidence": "The deployed eager ModelRunner invokes prepare_mlp_sync_batch before model forward. set_dp_buffer_len_from_batch publishes global_num_tokens_padded_cpu when present.",
+  "max_recv_formula": "4 EP source ranks per DP \u00d7 6 routes per row \u00d7 sum(min(padded_dp_rows, 2048)).",
+  "checked_cpu_cases": 20000,
+  "eligible_cases": 4116,
+  "verified_limits": [
+    {
+      "dp_rows": [
+        8192,
+        0,
+        0,
+        0
+      ],
+      "capacity": 49152
+    },
+    {
+      "dp_rows": [
+        8192,
+        4,
+        8,
+        0
+      ],
+      "capacity": 49440
+    },
+    {
+      "dp_rows": [
+        8192,
+        128,
+        128,
+        128
+      ],
+      "capacity": 58368
+    }
+  ],
+  "mixed_wrapper_sha256": "d2d8869f70d48a202da22b4947b887e99b214475e36256647a4064f205828883"
+}
