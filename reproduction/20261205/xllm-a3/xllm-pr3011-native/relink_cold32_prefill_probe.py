@@ -34,6 +34,11 @@ def relink(parent, stage):
 
     patched = stage / original_source.name
     source_sha = prepare(original_source, patched, stage / "prepare_cold256_prefill_probe.py")
+    rank_spread = stage / "prepare_xllm_prefill_rank_spread.py"
+    if rank_spread.is_file():
+        from runpy import run_path
+
+        source_sha = run_path(str(rank_spread))["prepare_after_trace"](patched)
     compiled = stage / OBJECT.name
     args = command(build, OBJECT)
     index, = [i for i, value in enumerate(args) if value == str(original_source)]

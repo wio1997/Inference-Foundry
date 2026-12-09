@@ -37,6 +37,7 @@ def summarize(run, selection):
             starts.append(right)
     longest = sorted(zip(ends, starts[1:]), key=lambda span: span[1] - span[0], reverse=True)[:3]
     groups = []
+    series = {}
     for rank in (0, 4, 8, 12):
         log = (run / f'rank-{rank}.log').read_bytes()
         intervals = []
@@ -49,6 +50,7 @@ def summarize(run, selection):
                 intervals.append((mode, model, int(rows), start, finish))
         if not intervals:
             raise ValueError(f'Missing serving-mode host forward events for rank {rank}')
+        series[rank] = intervals
         gaps = []
         for start, end in longest:
             matched = defaultdict(list)
@@ -63,12 +65,27 @@ def summarize(run, selection):
                                            for (mode, model), v in sorted(matched.items())]})
         groups.append({'rank': rank, 'phase_forward_events': len(intervals),
                        'rank_log_sha256': sha256(log).hexdigest(), 'gaps': gaps})
-    return {'scope': 'Host call times in one xLLM execution. Device work may be asynchronous.',
-            'selection_trace_sha256': sha256(raw).hexdigest(),
-            'warmup_receipt_sha256': sha256(source).hexdigest(),
-            'selection_groups': len(starts),
-            'longest_gaps': [{'start_s': a, 'end_s': b, 'gap_s': b-a} for a, b in longest],
-            'attention_group_leaders': groups}
+    result = {'scope': 'Host call times in one xLLM execution. Device work may be asynchronous.',
+              'selection_trace_sha256': sha256(raw).hexdigest(),
+              'warmup_receipt_sha256': sha256(source).hexdigest(),
+              'selection_groups': len(starts),
+              'longest_gaps': [{'start_s': a, 'end_s': b, 'gap_s': b-a} for a, b in longest],
+              'attention_group_leaders': groups}
+    signature = [tuple(row[:2] for row in intervals) for intervals in series.values()]
+    if all(seq == signature[0] for seq in signature):
+        joined = []
+        for start, end in longest:
+            ordinals = sorted({i for intervals in series.values() for i, row in enumerate(intervals)
+                               if row[3] < end and row[4] > start})
+            aligned = []
+            for i in ordinals:
+                mode, model = signature[0][i]
+                aligned.append({'ordinal_from_phase_start': i, 'mode': mode, 'model': model,
+                                'ranks': [{'rank': rank, 'rows': spans[i][2], 'start_s': spans[i][3], 'end_s': spans[i][4]}
+                                          for rank, spans in series.items()]})
+            joined.append(aligned)
+        result['calls_aligned_by_mode_model_order'] = joined
+    return result
 
 
 if __name__ == '__main__':
