@@ -33,6 +33,16 @@ case "$profile" in
         predecessor_kind=queue
         predecessor_label=sglang-cold256
         ;;
+    262144)
+        label=cold256
+        control_receipt=candidate-native-long.json
+        control_manifest_sha=857451047ade93de09917dbc6d98a70df12732ac4575d5eea5a522649db1ea1e
+        control_receipt_sha=a245800bae9cee4d0980537281fbea08b7d0f091266a835a2e4a1608c86f7f72
+        control_formal_sha=7f2f78dc5532a0ed1078008a87da3cdeea00eb3bffce34c0c8cc59d5c644b41c
+        control_quality_sha=de95a97ae3dd720967aaa22c0742bfbc99ccaf8433c73fe16df116fd51ea533b
+        predecessor_kind=repeat
+        predecessor_label=xllm-cold32-eager-cap2048
+        ;;
     *) exit 64 ;;
 esac
 cd -- "$stage"
@@ -65,7 +75,7 @@ cp -p -- "$control/pacing-inputs.sha256" .
 sha256sum --check --strict --quiet pacing-inputs.sha256
 cp -a --reflink=auto -- "$control/arm/packed-source" arm/
 (cd -- arm/packed-source && sha256sum --check --strict --quiet "$packed_manifest")
-if [[ "$profile" == 65536 ]]; then
+if [[ "$profile" != 131072 ]]; then
     sha256sum --check --strict --quiet upload.sha256
     cp -p -- seed_physical_ca.py arm/seed_physical_ca.py
 fi
