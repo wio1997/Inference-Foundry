@@ -4,6 +4,8 @@
 
 [单机四档阶段测试报告](reproduction/20261208/shared/main-host-benchmark-report.md)汇总主验收机的实际吞吐、首字延迟、每输出 token 耗时和达标情况。
 
+备用机冷 32K 按同一 60 万 KV token 上限实测，8 行回退与 20 行共享组合从 410.31 提高到 462.03 输出 token/s（+12.61%）。固定答案一致，P99 TPOT 从 49.9 降到 45.3 ms。主验收机已排队复验。 [正式配对及复验入口](reproduction/20261205/xllm-a3/sglang-a3-mega-moe/cann93-native-cold32-headroom-qualified.json)
+
 主验收机冷 64K 使用 CANN 9.3 原生共享 Verify，Prefill/Decode 间隔从 1 改为 2 后，吞吐从 261.34 增至 331.03 输出 token/s（+26.67%）。固定答案一致，纯流式缩短 28.33 秒。该档验收沿用同机 350.76 的正式结果。 [间隔对照](reproduction/20261205/xllm-a3/sglang-a3-mega-moe/cann93-primary-cold64-shared-interval2-qualified.json)
 
 冷 32K 的 8 行回退图与 20 行共享图均在 16 个 rank 上实际捕获。该轮预热在 Prefill MegaMoE 分配工作区时耗尽显存。已启动同机对照，两臂都将 KV token 上限从 110 万降至 60 万，并保留 C16 冻结负载。 [捕获、内存与复测回执](reproduction/20261205/xllm-a3/sglang-a3-mega-moe/cann93-native-cold32-aligned-singleton-preflight.json)

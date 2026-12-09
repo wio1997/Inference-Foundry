@@ -1,0 +1,30 @@
+{
+  "scope": "同一备用机 CANN 9.3、同镜像、显存回退后的 600000 token 上限。冷 32K，C16、四提案、16 条稳态预热、32 条 1024 输出的正式请求。",
+  "design": "同一容量和预热缓存。对照为原生 routed Verify，候选保留 20 行共享融合并启用 TP4 对齐的 8 行单请求 routed 回退。两臂对照同时改变共享和紧凑档配置，不能拆出单独收益。",
+  "actual_token_capacity": 599936,
+  "graph_capture": {
+    "fallback_8_rows": {"ranks": 16, "sha256": "83594e37d0aaf717b1c6550d346ab529cd2367064c7a6ed184b1d390c1508902"},
+    "shared_20_rows": {"ranks": 16, "sha256": "9ee07f957aa9ce2ab906296f7cb61cd48a64fff29ce650bc788fa137e5989c3f"}
+  },
+  "client_wall_state_s": {
+    "routed": {"waiting_only": 2.593767872895114, "streaming_only": 36.66254309914075, "waiting_and_streaming": 40.60598066588864},
+    "shared": {"waiting_only": 2.2539428420132026, "streaming_only": 33.84362099005375, "waiting_and_streaming": 34.823772292002104}
+  },
+  "formal_pair_receipt": "cann93-native-cold32-headroom-pair.json",
+  "formal_pair_receipt_sha256": "9bf119cdbb124e36d644213a2742d5f1536042ecadca656ba0732a5fc5bf6954",
+  "qualification": {
+    "pair_exit": 0,
+    "fixed_answers_match": true,
+    "ownership_samples": {"per_arm_warmup": 4, "per_arm_formal": 5, "task_processes_per_sample": 17, "foreign_processes_per_sample": 0},
+    "first_excluded_warmup_compile_files": {"routed": 18, "shared": 36},
+    "accepted_steady_warmup_and_formal_compile_changes": 0,
+    "routed_launch_sha256": "21670cc9027dc1fd486bb1e2c213ea62fbe3ce3114f41f047cba1b999f593278",
+    "shared_launch_sha256": "41d5de3baae3060de9dda2a0abc6b2ab3d06ed35428629440fa17fec46cba1c3"
+  },
+  "result": "吞吐 410.3063→462.0330 TPS，提高 12.61%。P99 TPOT 49.9→45.3 ms，平均 TTFT 4591.0→4732.2 ms。整轮少 8.94 秒，混跑少 5.78 秒，纯流式少 2.82 秒。两臂各一次合格正式测量。",
+  "primary_repeat": {
+    "launch_queue_sha256": "57c7a4620c64177495e1f7cc09da0ca13a37e324abf64f952fa436fea330b8cc",
+    "upload_manifest_sha256": "026cc7f403b2901ef5ddfbe4187241b1db3d5dbdf4d0be16190a2e1be9a1476e",
+    "status": "主验收机同档沿用 600000 token 上限及 8/20 行图，已排在 xLLM 短输出诊断后。主机已留种子只覆盖 64K，按原编译排除流程独立预热。"
+  }
+}
