@@ -8,6 +8,8 @@ diagnostic_elf=$(realpath -e -- "$3")
 model=$(realpath -e -- "$4")
 pool=$(realpath -e -- "$5")
 legacy=$(realpath -e -- "$6")
+mode=${7:-scheduler}
+[[ "$mode" == scheduler || "$mode" == host-forward ]]
 cd -- "$job"
 exec {guard}>trace.lock
 flock -n "$guard"
@@ -51,16 +53,24 @@ stage=$(mktemp -d -- "$root/pr3011-cold-tier.XXXXXX")
 runner=$(mktemp -- "$root/run-cold32-first-wave-trace.XXXXXX.sh")
 cp --reflink=auto --preserve=mode -- "$diagnostic_elf" "$stage/xllm"
 cp -p -- "$overlay/deepseek_v41.py" "$stage/"
-python3 -B - "$base_runner" "$runner" "$overlay/run_xllm_aisbench.py" "$stage/run_xllm_aisbench.py" <<'PY'
+if [[ "$mode" == host-forward ]]; then
+    executor="$root/reference-images/xllm-a3-pr3011/package/xllm/python/model_executor/executor.py"
+    python3 -B prepare_xllm_host_forward_trace.py "$executor" "$stage/executor.py" >executor-trace-overlay.json
+fi
+python3 -B - "$base_runner" "$runner" "$overlay/run_xllm_aisbench.py" "$stage/run_xllm_aisbench.py" "$mode" <<'PY'
 from pathlib import Path
 import sys
 
-launch, derived, client, wave_client = map(Path, sys.argv[1:])
+launch, derived, client, wave_client = map(Path, sys.argv[1:5])
 code = launch.read_text()
 anchor = '-e "XLLM_COLOCATED_DECODE_AFTER_PREFILL=$TASK18_XLLM_PR3011_DECODE_OPPORTUNITY")'
 if code.count(anchor) != 1 or 'XLLM_COLD32_PREFILL_TRACE' in code:
     raise ValueError('Unexpected scheduler trace launch boundary')
-derived.write_text(code.replace(anchor, anchor[:-1] + ' -e XLLM_COLD32_PREFILL_TRACE=1)'))
+extra = ' -e XLLM_COLD32_PREFILL_TRACE=1'
+if sys.argv[5] == 'host-forward':
+    extra += (' -e XLLM_TASK18_HOST_FORWARD_TRACE=1'
+              ' -v "$pr3011_run_stage/executor.py:$package/xllm/python/model_executor/executor.py:ro"')
+derived.write_text(code.replace(anchor, anchor[:-1] + extra + ')'))
 source = client.read_text()
 full = "for phase, count in (('warmup', 16), ('formal', 32)):"
 if source.count(full) != 1:
@@ -85,5 +95,9 @@ run=$(realpath -e -- "$(cat "$stage/run.path")")
 python3 -B audit_cold32_prefill_trace.py "$run" summarize_cold256_prefill_trace.py \
     analyze_xllm_completion_window.py --server-timezone Asia/Shanghai --phase warmup >first-wave-trace.json.next
 mv -f -- first-wave-trace.json.next first-wave-trace.json
+if [[ "$mode" == host-forward ]]; then
+    python3 -B audit_xllm_host_forward_envelopes.py "$run" first-wave-trace.json >host-forward-trace.json.next
+    mv -f -- host-forward-trace.json.next host-forward-trace.json
+fi
 printf '%s\n' "$run" >run.path
 printf 'selected-cold32-first-wave-trace-captured\n' >trace.phase
