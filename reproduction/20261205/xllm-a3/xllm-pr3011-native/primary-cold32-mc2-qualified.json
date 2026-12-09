@@ -1,0 +1,77 @@
+{
+  "scope": "主验收机 910C 同机 xLLM 冷 32K、1017 W8A8、C16、四提案、1024 输出。保留已合格原 ELF、调度和冻结数据，只把 enable_mega_moe 改为 false，沿用原 enable_fused_mc2=1。",
+  "engine_sha256": "824aa0808ad346c53ca5d5536e266d086655822b5be9391d610d2495aeb0e633",
+  "candidate_rank_launcher_sha256": "1cad45f9b74087db20947a49077f1c9682a4dc5eeb844669f0e443110fb5c40d",
+  "qualification": {
+    "requests_warmup_formal": [
+      16,
+      32
+    ],
+    "zero_prefix_hits_both": true,
+    "zero_new_compilation_both": true,
+    "fixed_answers_and_short_controls": [
+      {
+        "input_tokens": 32768,
+        "fixed_answer_exact": 16,
+        "short_positive_controls_exact": 2,
+        "receipt_sha256": "82dc83f8e082a29b0cb705cfadaa899ee0a83ff2e6e5d668b780f2057f7b86fe"
+      }
+    ],
+    "formal_ownership_samples": 10,
+    "all_ownership_samples": 18,
+    "owned_device_processes_per_sample": 16,
+    "foreign_device_processes_per_sample": 0,
+    "actual_rank_configs": 16,
+    "enable_mega_moe": false,
+    "enable_fused_mc2": 1,
+    "controller_exit": 0
+  },
+  "sqlite_export_sha256": "a6d048d4cc4142d3cf3ba79b89f145f7a58658d611602493cad976e17cca0ec0",
+  "rank_config_attestation_sha256": "beaa1d5ffacad2f5be9713da6587c653d72eb0c852951a392f64cff754e10f42",
+  "ownership_sha256": "538a0bbbcfac7b3498d263aa1d2cfccd1a839ebdeb0a84bb796a7364dba2831c",
+  "formal_tps": {
+    "megamoe": 323.2242943401869,
+    "mc2": 130.71358387065243,
+    "same_host_vllm": 367.74565785364604
+  },
+  "relative_mc2_change_pct": -59.55948047238087,
+  "formal_wall_s": {
+    "megamoe": 101.37851818004856,
+    "mc2": 250.68549901000006
+  },
+  "client_states_s": {
+    "megamoe": {
+      "waiting_only": 2.5351883600233123,
+      "mixed": 63.60374276014045,
+      "streaming_only": 35.2395870598848,
+      "idle": 0.0
+    },
+    "mc2": {
+      "waiting_only": 2.604969770000025,
+      "mixed": 202.2828575100002,
+      "streaming_only": 45.79767172999982,
+      "idle": 0.0
+    },
+    "mc2_minus_megamoe": {
+      "waiting_only": 0.0697814099767129,
+      "mixed": 138.67911474985976,
+      "streaming_only": 10.558084670115022,
+      "idle": 0.0
+    }
+  },
+  "latency_ms": {
+    "megamoe": {
+      "ttft_mean_ms": 12538.8,
+      "ttft_p99_ms": 35858.0,
+      "tpot_mean_ms": 33.3,
+      "tpot_p99_ms": 69.0
+    },
+    "mc2": {
+      "ttft_mean_ms": 43667.1,
+      "ttft_p99_ms": 121127.5,
+      "tpot_mean_ms": 69.8,
+      "tpot_p99_ms": 169.1
+    }
+  },
+  "decision": "保留原 MegaMoE 配方。整体切换到 MC2 增加混跑和纯流式区间，不能由此定位单个算子。"
+}
