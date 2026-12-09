@@ -33,7 +33,7 @@ def check_routed_dispatch(generated):
         captures.append((hidden, ids, probs, kwargs))
         return hidden, None
 
-    adapter = NS(banks=((), (), (), ()), dispatch=dispatch, context=None)
+    adapter = NS(banks=((), (), (), ()), dispatch=dispatch, context=None, top_k=k)
     shared = {"shared_expert_quant_out_dtype": torch.int8}
     result = invoke(adapter, source, topk, dispatch_rows=8, shared_args=shared, routed_scale=2.5)
     hidden, ids, probs, kwargs = captures[-1]
@@ -46,6 +46,10 @@ def check_routed_dispatch(generated):
     invoke(adapter, source, topk, dispatch_rows=8)
     assert "shared_expert_quant_out_dtype" not in captures[-1][3]
     assert (captures[-1][2][:2] == 0.25).all().item()
+    adapter.top_k = 3
+    draft = NS(topk_ids=topk.topk_ids[:, :3], topk_weights=topk.topk_weights[:, :3])
+    invoke(adapter, source, draft, dispatch_rows=8)
+    assert captures[-1][1].shape == captures[-1][2].shape == (8, 3)
 
 
 def check_model_hook(generated):
@@ -102,6 +106,7 @@ if __name__ == "__main__":
         "routed_scale_once": True,
         "unchanged_router_weights": True,
         "inactive_dispatch_rows_masked": True,
+        "draft_top3_padding": True,
         "shared_path_and_legacy_fallback": True,
         "empty_rank_keeps_fused_collective": True,
     }))

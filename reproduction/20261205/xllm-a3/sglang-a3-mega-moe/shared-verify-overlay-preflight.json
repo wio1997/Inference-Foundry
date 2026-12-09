@@ -2,16 +2,17 @@
   "task_scope": "SGLang 1017 W8A8 target Verify static graph, EP16, at most 20 common dispatch rows",
   "generated_sources": {
     "deepseek_v2_py_sha256": "ae7ddd81e349d35e841401aa440976446d0a51b1beb85e5f4b86aa1688397251",
-    "sglang_mega_moe_routed_py_sha256": "51f0ecbbcc98f37304b3af9a14b84661fb1e35953a2d0a9251f811a75dd1dead"
+    "sglang_mega_moe_routed_py_sha256": "b8e0b66af625955c315a43976ae797c024c6547ee2808d1d826d6c69b709a17c"
   },
-  "cpu_fixture_sha256": "7239c3bc9bd1a3ed020fb26944a5375224142121d42efdc8a057a8c8cc37ad2a",
+  "cpu_fixture_sha256": "3f1fbcf99da0e40653135b4f26619c62eeee09c1291c434403b2073972fd5091",
   "cpu_checks": [
     "The existing uncombined execution remains available when the graph gate does not select the candidate.",
     "The routed scale is applied once; the original top-k tensor is unchanged.",
-    "Padding is masked in the dispatch and an empty sender still calls the collective."
+    "Padding is masked in the dispatch and an empty sender still calls the collective.",
+    "The same routed adapter pads the top-3 draft and top-6 target independently."
   ],
   "startup_validation": "Reuse loaded transposed NZ shared INT8 projections and pack their channel scales. Validate one real target layer against the existing shared plus routed calculation before enabling the fused path.",
-  "startup_dependency": "The unmodified CANN 9.3 whole-model control must pass first. Explicit legacy FuseEP registration passed the component probe but was insufficient in the complete model. The current retry additionally verifies initialization of the model's EP communicator.",
+  "startup_dependency": "The CANN 9.3 native routed whole-model control must pass first. The target and draft EP16 component paths passed. The native shared model job waits for the native routed control on the same host.",
   "verified_on_model": false,
   "formal_qualified": false
 }

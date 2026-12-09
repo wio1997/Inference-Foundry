@@ -26,6 +26,33 @@ def prepare(routed_source, model_source, output):
     routed = pinned(routed_source, ROUTED_SHA256)
     routed = replace_once(
         routed,
+        """    if (layer.num_experts, layer.top_k) != (EXPERTS, TOP_K):
+        raise ValueError("Expected the target's 400 physical experts and top-6 routing")
+    if up.shape != (LOCAL_EXPERTS, HIDDEN, 2 * INTERMEDIATE) or down.shape != (
+        LOCAL_EXPERTS, INTERMEDIATE, HIDDEN,
+""",
+        """    if (layer.num_experts, layer.top_k) not in ((EXPERTS, TOP_K), (128, 3)):
+        raise ValueError("Expected the 1017 target or DSpark draft routing geometry")
+    local_experts = layer.num_experts // WORLD
+    if up.shape != (local_experts, HIDDEN, 2 * INTERMEDIATE) or down.shape != (
+        local_experts, INTERMEDIATE, HIDDEN,
+""",
+    )
+    for original in (
+        "scale.numel() != LOCAL_EXPERTS * columns",
+        "scale_up.view(LOCAL_EXPERTS, 2 * INTERMEDIATE)",
+        "scale_down.view(LOCAL_EXPERTS, HIDDEN)",
+    ):
+        routed = replace_once(routed, original, original.replace("LOCAL_EXPERTS", "local_experts"))
+    routed = replace_once(
+        routed,
+        "    def __init__(self, dispatch, context, banks):\n",
+        "    def __init__(self, dispatch, context, banks, *, top_k=TOP_K):\n        self.top_k = top_k\n",
+    )
+    for original in ("ids.new_zeros((dispatch_rows, TOP_K))", "probs.new_zeros((dispatch_rows, TOP_K))"):
+        routed = replace_once(routed, original, original.replace("TOP_K", "self.top_k"))
+    routed = replace_once(
+        routed,
         "    def __call__(self, hidden, topk, *, dispatch_rows=None):",
         "    def __call__(self, hidden, topk, *, dispatch_rows=None, shared_args=None, routed_scale=1.0):",
     )

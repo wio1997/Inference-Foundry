@@ -9,7 +9,7 @@ pool=$(realpath -e -- "$4")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e -- "$5")
 mode=${6:-observe}
-case "$mode" in observe|routed-verify|shared-verify) ;; *) exit 64 ;; esac
+case "$mode" in observe|routed-verify|shared-verify|native-routed|native-shared) ;; *) exit 64 ;; esac
 cd "$stage"
 exec {guard}>smoke.lock
 flock -n "$guard"
@@ -49,7 +49,37 @@ done <"$reference/inputs.sha256"
 cp -p inspect_shared_model.py probe_deepinfer_head32_quality.py overlay/
 model=$(realpath -e -- "$(cat "$reference/model.path")")
 (cd "$model" && sha256sum --check --strict --quiet "$stage/peer-support/model-controls.sha256")
-if [[ "$mode" != observe ]]; then
+if [[ "$mode" == native-* ]]; then
+    geometry=$(realpath -e -- "${7:?Expected the native EP16 geometry receipt}")
+    [[ $(cat "$geometry/geometry.exit") == 0 ]]
+    python3 -B - "$geometry/probe.jsonl" <<'PY'
+import json
+from pathlib import Path
+import re
+import sys
+
+raw = Path(sys.argv[1]).read_text()
+rows = [json.loads(match) for match in re.findall(r'\{"model_path"[^}]+\}', raw)]
+expected = {(kind, size, rank) for kind, size in (
+    ("target", 20), ("target", 2048), ("dspark", 4), ("dspark", 20),
+) for rank in range(16)}
+assert len(rows) == len(expected)
+assert {(row["model_path"], row["rows"], row["rank"]) for row in rows} == expected
+assert all(row["expert_counts_match"] for row in rows)
+PY
+    if [[ "$mode" == native-shared ]]; then
+        prior=$(realpath -e -- "${8:?Expected the native routed model control}")
+        printf 'waiting-for-native-routed-model-control\n' >smoke.phase
+        prior_pid=$(cat "$prior/smoke.pid")
+        deadline=$((SECONDS + 3600))
+        until [[ -s "$prior/smoke.exit" ]]; do
+            kill -0 "$prior_pid" 2>/dev/null || [[ -s "$prior/smoke.exit" ]] || exit 76
+            ((SECONDS < deadline)) || exit 75
+            sleep 20
+        done
+        [[ $(cat "$prior/smoke.exit") == 0 ]]
+    fi
+elif [[ "$mode" != observe ]]; then
     predecessor=$(realpath -e -- "${7:?Expected the whole-model CANN 9.3 startup control}")
     printf 'waiting-for-cann93-model-control\n' >smoke.phase
     predecessor_pid=$(cat "$predecessor/smoke.pid")
@@ -60,13 +90,15 @@ if [[ "$mode" != observe ]]; then
         sleep 20
     done
     [[ $(cat "$predecessor/smoke.exit") == 0 ]]
+fi
+if [[ "$mode" != observe ]]; then
     printf '%s\n' \
         'cfc19d2f0e5b14263c4b1c78e3e092372fa61b34166b7de446a3a963cd45b501  decode_cuda_graph_runner.py' \
         'c9878561432789c6d0bfc5e21b8720a0a7c3d27715cfe5f1424d42ec5661951e  fuseep_dsv41.py' |
         sha256sum --check --strict
     cp -p fuseep_dsv41.py external-inputs/0-fuseep_dsv41.py
 fi
-if [[ "$mode" == shared-verify ]]; then
+if [[ "$mode" == shared-verify || "$mode" == native-* ]]; then
     docker run --rm --runtime runc --network none --entrypoint cat \
         sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517 \
         /sgl-workspace/sglang/python/sglang/srt/models/deepseek_v2.py >original_deepseek_v2.py
@@ -74,6 +106,9 @@ if [[ "$mode" == shared-verify ]]; then
         original_deepseek_v2.py generated-shared
     cp -p generated-shared/sglang_mega_moe_routed.py external-inputs/2-sglang_mega_moe_routed.py
     cp -p sglang_shared_mega_moe.py overlay/
+fi
+if [[ "$mode" == native-* ]]; then
+    cp -p sglang_full_native_mega_moe.py overlay/
 fi
 python3 -B - "$reference" "$stage" "$name" "$image" "$mode" <<'PY' >launch-review.json
 from hashlib import sha256
@@ -98,9 +133,10 @@ assert args[-1].count(old_toolkit) == 3
 args[-1] = args[-1].replace(old_toolkit, new_toolkit)
 opp = "export ASCEND_CUSTOM_OPP_PATH=/task/compat/vendor_strict_host_g2:"
 assert args[-1].count(opp) == 1
-args[-1] = args[-1].replace(
-    opp, "export ASCEND_CUSTOM_OPP_PATH=$SGLANG_DSV41_FUSED_MOE_PROVIDER:/task/compat/vendor_strict_host_g2:", 1
-)
+if not mode.startswith("native-"):
+    args[-1] = args[-1].replace(
+        opp, "export ASCEND_CUSTOM_OPP_PATH=$SGLANG_DSV41_FUSED_MOE_PROVIDER:/task/compat/vendor_strict_host_g2:", 1
+    )
 overlay = stage / "external-inputs/1-a3_fuseep_startup.py"
 raw = overlay.read_bytes()
 assert sha256(raw).hexdigest() == "1edf0efd4debd22d7ffba9fb9210a38a7d9814730383d0a0e5fe3e0090288789"
@@ -131,6 +167,36 @@ if mode == "shared-verify":
     source = source.replace(routed, routed + """                from sglang_shared_mega_moe import prepare_shared_verify_experts
                 prepare_shared_verify_experts(model_runner.model, x, StandardTopKOutput(weights, ids, None))
 """, 1)
+if mode.startswith("native-"):
+    source = """from inspect_shared_model import inspect_shared_model
+from sglang_full_native_mega_moe import prepare_full_native_experts
+
+
+def initialize_before_private_metadata(model_runner):
+    is_draft = getattr(model_runner, "is_draft_worker", False)
+    if not is_draft:
+        inspect_shared_model(model_runner.model)
+    hidden, topk = prepare_full_native_experts(model_runner.model, is_draft=is_draft)
+"""
+    if mode == "native-shared":
+        source += """    if not is_draft:
+        from sglang_shared_mega_moe import prepare_shared_verify_experts
+        prepare_shared_verify_experts(model_runner.model, hidden, topk)
+"""
+    fuseep = stage / "external-inputs/0-fuseep_dsv41.py"
+    body = fuseep.read_text()
+    entry = '    routed_mega_moe = getattr(layer, "task18_routed_mega_moe", None)\n'
+    assert body.count(entry) == 1
+    body = body.replace(entry, """    native = getattr(layer, "task18_full_native_mega_moe", None)
+    if native is None:
+        raise RuntimeError("Native FuseEP layer reached dispatch before binding")
+    return native(hidden_states, topk_output, dispatch_rows=native.batch_dispatch_rows())
+""", 1)
+    # The generated whole-native module must not retain a callable legacy dispatch.
+    cutoff = body.index("    if routed_mega_moe is not None:", body.index("def forward_fuseep_dsv41("))
+    body = body[:cutoff]
+    compile(body, str(fuseep), "exec")
+    fuseep.write_text(body)
 compile(source, str(overlay), "exec")
 overlay.write_text(source)
 output = stage / "cann93-output"
@@ -163,7 +229,7 @@ if mode != "observe":
         "-v", f"{stage}/decode_cuda_graph_runner.py:"
         "/sgl-workspace/sglang/python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py:ro",
     ]
-if mode == "shared-verify":
+if mode in ("shared-verify", "native-shared"):
     at = args.index("--entrypoint")
     args[at:at] = [
         "-v", f"{stage}/generated-shared/deepseek_v2.py:/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v2.py:ro",
@@ -218,7 +284,12 @@ assert len(results) == 2 and all(case["exact_rendered_answer"] for case in resul
 print(json.dumps(results, indent=2))
 PY
 grep -F TASK18_SHARED_MODEL_LAYOUT server.log >shared-model-layout.jsonl
-if [[ "$mode" == shared-verify ]]; then
+if [[ "$mode" == native-* ]]; then
+    grep -F TASK18_CANN93_NATIVE_ROUTED_READY server.log >native-routing-readiness.log
+    [[ $(grep -c 'draft=True' native-routing-readiness.log) == 16 ]]
+    [[ $(grep -c 'draft=False' native-routing-readiness.log) == 16 ]]
+fi
+if [[ "$mode" == shared-verify || "$mode" == native-shared ]]; then
     grep -F TASK18_SHARED_MEGA_MOE_READY server.log >shared-mega-moe-readiness.log
     [[ $(wc -l <shared-mega-moe-readiness.log) == 16 ]]
 fi

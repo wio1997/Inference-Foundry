@@ -19,7 +19,10 @@ sha256sum --check --strict upload.sha256
 [[ $(cat "$runtime/preflight.exit") == 0 ]]
 read -r image arch <"$runtime/candidate-image.txt"
 [[ "$image" =~ ^sha256:[a-f0-9]{64}$ && "$arch" == arm64 ]]
-printf '%s\n' '982ce2e010d63154d7b94f0986aed6310ac9a170a7664bbaf5212608805bfa07  run_sglang_mega_moe.sh' |
+printf '%s\n' \
+    '982ce2e010d63154d7b94f0986aed6310ac9a170a7664bbaf5212608805bfa07  run_sglang_mega_moe.sh' \
+    'f03cb24698c8a481c9915cb8fee183dc2ac29fa569136c8cc198f05f388f1e26  probe_xllm_fused_ep.py' \
+    '79edc3b5202841616ec7bd7f79f81c632b79b80c9acc60d202a87fad0d11cee0  probe_sglang_mega_moe.py' |
     sha256sum --check --strict
 python3 -B - "$image" <<'PY'
 from pathlib import Path
