@@ -10,7 +10,7 @@ legacy=$(realpath -e -- "$5")
 mode=${6:-cold64-interval3}
 previous=${7:-}
 case "$mode" in
-    cold64-interval3|cold64-megamoe15|cold64-total-requests)
+    cold64-interval3|cold64-megamoe15|cold64-total-requests|cold64-compact-grid)
         profile=65536
         reference_receipt_sha=917fd50bbba7baef3397ad2f0b46452fa2791d28ed228aa0c55f6acea207e397
         reference_launch_sha=bbd5b1ad9566db198269004207965138d20cbf9ab60c9445a8588fde5da0699d
@@ -89,6 +89,10 @@ cp -a -- "$reference/peer-support" "$reference/smoke-reference" "$stage/"
 if [[ "$mode" == *cold32-cross-cycle ]]; then
     python3 -B "$job/prepare_refill_spare.py" "$reference/runtime/refill_route/balanced_refill.py" \
         "$stage/refill_cross_cycle.py"
+fi
+if [[ "$mode" == cold64-compact-grid ]]; then
+    python3 -B "$job/prepare_compact_verify_grid.py" "$pair/graph-overlay/decode_cuda_graph_runner.py" \
+        "$stage/compact_verify_grid.py"
 fi
 if [[ "$mode" == cold32-prefill24576 ]]; then
     readiness="$stage/peer-support/recipe/check_ready.py"
@@ -215,6 +219,20 @@ elif mode == "cold64-total-requests":
     assert sha256(controller.read_bytes()).hexdigest() == "970301ab91dde4edcb2edc53abe568b66004896df9bca16102fab30900b51d66"
     assert flag not in shlex.split(argv[-1])
     argv[-1] += f" {flag} {candidate}"
+elif mode == "cold64-compact-grid":
+    flag, original, candidate = "dspark_target_verify_graph", "static_20", "compact_8_12_16_20"
+    target = "/sgl-workspace/sglang/python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py"
+    suffix = f":{target}:ro"
+    mounts = [i for i, arg in enumerate(argv) if arg.endswith(suffix)]
+    index, = mounts
+    base = Path(argv[index][:-len(suffix)])
+    assert sha256(base.read_bytes()).hexdigest() == "cfc19d2f0e5b14263c4b1c78e3e092372fa61b34166b7de446a3a963cd45b501"
+    grid = stage / "compact_verify_grid.py"
+    assert not any(arg.startswith("SGLANG_RAGGED_VERIFY_MODE=") for arg in argv)
+    assert "--speculative-dspark-sps-table-path" not in shlex.split(argv[-1])
+    argv[index] = f"{grid}{suffix}"
+    pos = argv.index("--entrypoint")
+    argv[pos:pos] = ["-e", "SGLANG_RAGGED_VERIFY_MODE=compact"]
 elif mode.endswith("cold32-cross-cycle"):
     flag, original, candidate = "balanced_refill_cross_cycle_spare", 0, 1
     assert argv.count("SGLANG_BALANCED_REFILL_ROUTE=1") == 1
@@ -254,6 +272,8 @@ PY
             printf '%s\n' fuseep_verify_cap15.py
         elif [[ "$mode" == *cold32-cross-cycle ]]; then
             printf '%s\n' refill_cross_cycle.py
+        elif [[ "$mode" == cold64-compact-grid ]]; then
+            printf '%s\n' compact_verify_grid.py
         fi
     } | sort -u | xargs sha256sum >inputs.sha256
     bash -n launch.sh
@@ -331,6 +351,8 @@ if [[ "$mode" == cold64-megamoe15 ]]; then
     grep -qF 'TASK18_VERIFY_CAP15 rows=20 optimized=False' "$stage/docker.log"
 elif [[ "$mode" == cold64-total-requests ]]; then
     grep -qF "load_balance_method': 'total_requests'" "$stage/docker.log"
+elif [[ "$mode" == cold64-compact-grid ]]; then
+    grep -qF 'DSpark aligned compact target verify graph token tiers: [8, 12, 16, 20]' "$stage/docker.log"
 fi
 report=$(find "$stage/runtime/results/sglang" -name accepted_phases.json -printf '%h\n' -quit)
 test -n "$report"
