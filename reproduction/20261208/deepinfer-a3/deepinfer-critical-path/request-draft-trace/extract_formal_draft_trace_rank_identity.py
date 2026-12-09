@@ -1,17 +1,21 @@
-"""Bind the diagnostic counters to the exact cold128K formal client window."""
+"""Bind diagnostic counters to a validated formal client window."""
 
+import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
-import sys
 
 
-def summarize(run):
-    phase_path = run / "aisbench/formal_131072_validated.json"
+def summarize(run, profile=131072):
+    phase_path = run / f"aisbench/formal_{profile}_validated.json"
     raw = phase_path.read_bytes()
     phase = json.loads(raw)
-    if not phase["steady_activity_passed"] or not phase["request"]["exact_actual_inputs_match_shared_dataset"]:
-        raise ValueError("The diagnostic window is not a complete steady cold128K run")
+    request = phase["request"]
+    shape = (request["input_tokens"], request["successful"], request["output_tokens"], request["max_concurrency"])
+    if shape != (profile, 32, 1024, 16) or not (
+        phase["steady_activity_passed"] and request["exact_actual_inputs_match_shared_dataset"]
+    ):
+        raise ValueError("The diagnostic window does not match the frozen formal contract")
     start, stop = (phase["timing"][name] for name in ("SQLite_first_request_wall", "SQLite_last_request_wall"))
     rows, trace_sources = [], {}
     for path in sorted((run / "request-draft-trace").glob("request-drafts-*.jsonl")):
@@ -38,4 +42,8 @@ def summarize(run):
 
 
 if __name__ == "__main__":
-    print(json.dumps(summarize(Path(sys.argv[1]).resolve(strict=True)), indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run", type=Path)
+    parser.add_argument("--profile", type=int, default=131072, choices=(32768, 65536, 131072, 262144))
+    args = parser.parse_args()
+    print(json.dumps(summarize(args.run.resolve(strict=True), args.profile), indent=2))
