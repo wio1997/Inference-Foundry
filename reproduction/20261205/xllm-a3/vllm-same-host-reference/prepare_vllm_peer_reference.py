@@ -16,7 +16,7 @@ def digest(path):
     return checksum.hexdigest()
 
 
-def prepare(original, target, startup_fault_traces=False, donor_root=None):
+def prepare(original, target, startup_fault_traces=False, donor_root=None, model_root=None):
     earlier = original / "foundry-runs/spec4"
     donor_runtime = (donor_root or original) / "foundry-runs/spec4/runtime"
     review = json.loads((original / "preflight.json").read_bytes())
@@ -64,6 +64,23 @@ def prepare(original, target, startup_fault_traces=False, donor_root=None):
     name = f"task18-vllm-spec4-peer-{target.name.rsplit('.', 1)[-1]}"
     argv[pos] = f"{runtime}:/task"
     argv[argv.index("--name") + 1] = name
+    if model_root is not None:
+        model_root = model_root.resolve(strict=True)
+        model_position, = (
+            i for i, value in enumerate(argv)
+            if i and argv[i - 1] == "-v" and value.endswith(":/model:ro")
+        )
+        expected_hashes = json.loads((runtime / "datasets/manifest.json").read_bytes())["tokenizer_hashes"]
+        if any(digest(model_root / relative) != expected for relative, expected in expected_hashes.items()):
+            raise ValueError("The replacement model has different frozen controls")
+        state_path = runtime / "assets-state.json"
+        state = json.loads(state_path.read_bytes())
+        donor_model = argv[model_position].removesuffix(":/model:ro")
+        if state["phase"] != "assets_prepared" or Path(state["model"]) != Path(donor_model):
+            raise ValueError("The prepared model differs from the donor's verified mount")
+        state["model"] = str(model_root)
+        state_path.write_text(json.dumps(state, indent=2) + "\n")
+        argv[model_position] = f"{model_root}:/model:ro"
     if startup_fault_traces:
         entry = argv.index("--entrypoint")
         argv[entry:entry] = ["-e", "PYTHONFAULTHANDLER=1", "-e", "TORCH_SHOW_CPP_STACKTRACES=1"]
@@ -96,5 +113,7 @@ if __name__ == "__main__":
     cli.add_argument("target", type=Path)
     cli.add_argument("--startup-fault-traces", action="store_true")
     cli.add_argument("--donor-root", type=Path)
+    cli.add_argument("--model-root", type=Path)
     args = cli.parse_args()
-    prepare(args.original.resolve(strict=True), args.target.resolve(strict=True), args.startup_fault_traces, args.donor_root)
+    prepare(args.original.resolve(strict=True), args.target.resolve(strict=True),
+            args.startup_fault_traces, args.donor_root, args.model_root)
