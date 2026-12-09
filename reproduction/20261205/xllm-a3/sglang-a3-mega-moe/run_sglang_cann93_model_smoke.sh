@@ -142,6 +142,18 @@ fi
 if [[ "$mode" == native-* ]]; then
     cp -p sglang_full_native_mega_moe.py sglang_cann93_partial_rotary.py overlay/
 fi
+if [[ "$mode" == native-shared && -n "${SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS:-}" ]]; then
+    # Attention TP4 requires an aligned extent. A single live verify request
+    # uses five rows in an eight-row compact graph. Keep the original 20-row tier.
+    python3 -B prepare_compact_verify_grid.py decode_cuda_graph_runner.py decode_cuda_graph_runner.compact.py --singleton-only
+    mv -f -- decode_cuda_graph_runner.compact.py decode_cuda_graph_runner.py
+    python3 -B prepare_ragged_verify_metadata.py \
+        runtime/compat/runtime/g31/native/sglang/srt/hardware_backend/npu/attention/ascend_dsv4_backend.py
+    docker run --rm --runtime runc --network none --entrypoint cat \
+        sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517 \
+        /sgl-workspace/sglang/python/sglang/kernels/ops/speculative/dspark/dspark_verify_window.py >original_dspark_verify_window.py
+    python3 -B prepare_ragged_verify_window.py original_dspark_verify_window.py dspark_verify_window.py
+fi
 if [[ -n "$formal_profile" ]]; then
     printf '%s\n' '31943836107de94e76b160f86ced89f3e0745abcbec5ecacbc81d5d51411a8c1  export_sglang_receipt.py' |
         sha256sum --check --strict
@@ -185,6 +197,16 @@ if interval is not None:
     if args[-1].count(original_interval) != 1:
         raise ValueError("The formal launch did not contain the pinned interval")
     args[-1] = args[-1].replace(original_interval, f"--prefill-decode-interval {interval} ", 1)
+token_capacity = os.environ.get("TASK18_CANN93_MAX_TOTAL_TOKENS")
+if token_capacity is not None:
+    if formal_profile != "32768" or not token_capacity.isascii() or not token_capacity.isdecimal():
+        raise ValueError("Token capacity override requires the frozen cold 32K workload")
+    if not 16 * (32768 + 1024) <= int(token_capacity) <= 1100000:
+        raise ValueError("Token capacity must cover all 16 cold 32K requests and their outputs")
+    original_capacity = "--max-total-tokens 1100000 "
+    if args[-1].count(original_capacity) != 1:
+        raise ValueError("The formal launch did not contain the pinned token capacity")
+    args[-1] = args[-1].replace(original_capacity, f"--max-total-tokens {token_capacity} ", 1)
 opp = "export ASCEND_CUSTOM_OPP_PATH=/task/compat/vendor_strict_host_g2:"
 assert args[-1].count(opp) == 1
 if not mode.startswith("native-"):
@@ -306,8 +328,13 @@ if mode in ("shared-verify", "native-shared"):
     args[at:at] = [
         "-v", f"{stage}/generated-shared/deepseek_v2.py:/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v2.py:ro",
     ]
-    if minimum_shared_rows is not None:
-        args[at:at] = ["-e", f"SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS={minimum_shared_rows}"]
+    if mode == "native-shared" and minimum_shared_rows is not None:
+        args[at:at] = [
+            "-e", f"SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS={minimum_shared_rows}",
+            "-e", "SGLANG_RAGGED_VERIFY_MODE=compact",
+            "-v", f"{stage}/dspark_verify_window.py:"
+            "/sgl-workspace/sglang/python/sglang/kernels/ops/speculative/dspark/dspark_verify_window.py:ro",
+        ]
 audit_dirs = () if formal_profile else ("integration", "projection_hits", "smallHC_hits", "empty_sparse_hits", "vendor_hits")
 for audit in audit_dirs:
     destination = Path("sglang_penalty133") / audit
@@ -326,6 +353,7 @@ launch = shlex.join(args) + "\n"
 print(json.dumps({
     "image": image, "mode": mode, "baseline_launch_sha256": sha256((old / "launch.sh").read_bytes()).hexdigest(),
     "formal_profile": int(formal_profile) if formal_profile else None,
+    "token_capacity_override": int(token_capacity) if token_capacity is not None else None,
     "candidate_launch_sha256": sha256(launch.encode()).hexdigest(),
     "startup_overlay_sha256": sha256(source.encode()).hexdigest(),
 }, indent=2))

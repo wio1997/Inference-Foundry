@@ -70,12 +70,15 @@ if [[ -n "${12:-}" ]]; then
     read -r image _ <"$image_receipt/candidate-image.txt"
     python3 -B - "$routed/launch-review.json" "$profile" "$image" <<'PY'
 import json
+import os
 from pathlib import Path
 import sys
 
 path, profile, image = sys.argv[1:]
 launch = json.loads(Path(path).read_bytes())
 assert launch["mode"] == "native-routed" and launch["formal_profile"] == int(profile) and launch["image"] == image
+capacity = os.environ.get("TASK18_CANN93_MAX_TOTAL_TOKENS")
+assert launch.get("token_capacity_override") == (int(capacity) if capacity is not None else None)
 PY
     for file in sglang_full_native_mega_moe.py sglang_cann93_prefill_sinkhorn.py sglang_cann93_partial_rotary.py \
         prepare_cann93_formal_stage.py prepare_cann93_model_kernel_dispatch.py; do

@@ -1,0 +1,48 @@
+{
+  "scope": "备用机原生共享 Verify 冷32K，在 target 增加单请求捕获档，保留原四请求档。维持四提案固定请求。",
+  "previous_logical_bucket_attempt": {
+    "exit": 1,
+    "target_verify_request_capture_buckets": [
+      4
+    ],
+    "draft_verify_request_capture_buckets": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "shared_selected_ranks": 16,
+    "fallback_ranks": 0,
+    "formal_started": false
+  },
+  "alignment": "目标 Verify 每请求5行，Attention TP4要求对齐。对单请求采用8行紧凑图，保留原20行图。5行有效和3行填充的集合派发继续走原生 routed, 原4请求档继续共享。",
+  "verified_reuse": "复用原 CANN 路径已验证的 INT64 选路和 CPU query offsets 修复。正式质量与性能均待测。",
+  "cpu_check": "执行实际转换后的 token buckets 方法，两种路径返回 [8,20] 和 [20]，生成全档版本的 SHA 保持原值。",
+  "live_generated_hashes": {
+    "dspark_verify_window": "f6074e9baead64a8f709db98693ceaaa82da472eaab61cc0b98a84f2871a7da3",
+    "ascend_dsv4_backend": "afb9259797670df1681aeb2a13352a2497181d212b98d1d03a26da04e1021f72",
+    "decode_cuda_graph_runner": "01f30acbd4275cbbff8f8d67f003c43abc510c80f8c931f0976a0964afd67c9d",
+    "launch": "ce6655f3116c15185f6f0fdf4d54efe39918aac236f66740b291ae122ae9e2a0"
+  },
+  "device_attempt": {
+    "target_verify_graph_token_tiers": [8, 20],
+    "routed_fallback": {"logical_rows": 8, "dispatch_rows": 8, "rank_count": 16, "sha256": "b64c3716d9c581d1f41b43f507feb68fbdb171f74e1b9d2664a1eceac32fbbd5"},
+    "shared_selected": {"logical_rows": 20, "dispatch_rows": 20, "rank_count": 16, "sha256": "c359f11a118fbee65ef9309b35ff15353e4275734251d9705f9612c35cae3f1a"},
+    "scheduler_available_after_capture_gib": {"previous_native_routed": 5.65, "aligned_singleton": 4.97},
+    "failure": "正式预热的 Prefill 在原生 routed MegaMoE 工作区分配 1.89 GiB 时 NPU OOM。当时可用显存为 1.90 GiB。",
+    "server_log_sha256": "752629a35735a1bd276976fa159485e1c410d697b9bb2695b4233c45ae7f8c5d",
+    "warmup_log_sha256": "ce569cbba3e6fa382df2fd02e9dad0e0153769c822d1702d76f251c84355c4e5",
+    "exit": 1,
+    "formal_started": false
+  },
+  "recovery_pair": {
+    "reason": "释放 Prefill 工作区所需显存。routed 和 shared 两臂都调整 KV token 上限，保持输入、输出、并发和其他启动配置。",
+    "token_capacity_previous": 1100000,
+    "token_capacity_both_arms": 600000,
+    "frozen_workload_max_input_plus_output_tokens": 540672,
+    "capacity_override_cpu_checks": 5,
+    "candidate_routed_launch_sha256": "21670cc9027dc1fd486bb1e2c213ea62fbe3ce3114f41f047cba1b999f593278",
+    "upload_manifest_sha256": "b2353331b00f0240f67f1a9ec0296698f44e562356f0ce1fc3578ebbd58da8b1",
+    "stage": "同机 routed 组已起服。共享组在 routed 通过后接续。端到端效果和固定答案待验证。"
+  }
+}

@@ -14,7 +14,7 @@ def replace_once(code, old, new):
     return code.replace(old, new, 1)
 
 
-def prepare(source):
+def prepare(source, singleton_only=False):
     raw = source.read_bytes()
     if sha256(raw).hexdigest() != BASE_SHA256:
         raise ValueError("Unexpected decode graph runner")
@@ -44,6 +44,8 @@ def prepare(source):
         buckets = sorted({bs * self.captured_req_width for bs in self.capture_bs})
 """
     code = replace_once(code, old, new)
+    if singleton_only:
+        code = replace_once(code, "for bs in range(1, self.max_bs + 1)]", "for bs in (1, self.max_bs)]")
     old = """        capture_range = (
             tqdm.tqdm(list(reversed(self.capture_bs)))
             if get_parallel().tp_rank == 0
@@ -92,6 +94,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--singleton-only", action="store_true")
     args = parser.parse_args()
     with args.output.open("x") as stream:
-        stream.write(prepare(args.source))
+        stream.write(prepare(args.source, args.singleton_only))
