@@ -1,0 +1,81 @@
+--- a/csrc/engine/scheduler.hpp
++++ b/csrc/engine/scheduler.hpp
+@@ -111,6 +111,8 @@
+         dp_rank = dp_group->getRank();
+         prefill_min_ready_ranks = py::getattr(scheduler_config, "prefill_min_ready_ranks", py::int_(0)).cast<int>();
+         prefill_vote_requires_free_slot = py::getattr(scheduler_config, "prefill_vote_requires_free_slot", py::bool_(false)).cast<bool>();
++        max_consecutive_prefill_steps = py::getattr(scheduler_config, "max_consecutive_prefill_steps", py::int_(0)).cast<int>();
++        TORCH_CHECK_GE(max_consecutive_prefill_steps, 0);
+         TORCH_CHECK(prefill_min_ready_ranks >= 0 && prefill_min_ready_ranks <= dp_size,
+                     "prefill_min_ready_ranks must be between 0 and DP size");
+         prompt_limit = chunked_prefill ? max_model_len : std::min(max_model_len, max_num_batched_tokens);
+@@ -309,8 +311,23 @@
+             // prompt step 会把 decode_step 清零（见 schedule()），所以刚做完 prefill 的下一步
+             // decode_step==0，又落在 ALL 点上：想连着 prefill 同样要全员有活。
+             // decode_step 各 rank 一致，投票的次数和语义全组对得上，不会卡在 allreduce。
++            const bool resume_prefill = resume_prefill_after_yield;
++            resume_prefill_after_yield = false;
++            if (max_consecutive_prefill_steps > 0 && consecutive_prefill_steps >= max_consecutive_prefill_steps) {
++                consecutive_prefill_steps = 0;
++                // Completed prompts can still be waiting in prompted for their first decode step.
++                const bool local_decode_ready = std::any_of(running.begin(), running.end(),
++                    [](const SequencePtr &seq) { return !seq->is_finished(); }) ||
++                    std::any_of(prompted.begin(), prompted.end(),
++                        [](const auto &entry) { return !std::get<0>(entry)->is_finished(); });
++                if (_dp_allreduce(local_decode_ready ? 0 : 1, c10d::ReduceOp::MIN) == 0) {
++                    resume_prefill_after_yield = true;
++                    return _schedule_decode(acquire);
++                }
++            }
+             bool is_any_point = (decode_step != 0) && (decode_step % prefill_any_attempt_interval == 0);
+-            bool is_all_point = (decode_step % prefill_attempt_interval == 0);
++            // The dedicated decode opportunity does not defer Prefill until the next periodic vote.
++            bool is_all_point = resume_prefill || (decode_step % prefill_attempt_interval == 0);
+             if (!is_any_point && !is_all_point) {
+                 return _schedule_decode(acquire);
+             }
+@@ -686,9 +703,13 @@
+         schedule_counter += 1;
+         if (scheduler_outputs.prompt_run) {
+             decode_step = 0;
++            if (engine_type == EngineType::NORMAL && max_consecutive_prefill_steps > 0) {
++                ++consecutive_prefill_steps;
++            }
+         } else {
+             running = scheduler_outputs.scheduled_seqs;
+             decode_step += 1;
++            consecutive_prefill_steps = 0;
+             if (nextn > 0) {
+                 TORCH_CHECK(get_num_used_mtp_info_slots() == static_cast<int64_t>(running.size()),
+                     "The number of used MTP info slots must match the running queue size: used=", get_num_used_mtp_info_slots(),
+@@ -1204,6 +1225,9 @@
+     int prefill_any_attempt_interval;
+     int prefill_min_ready_ranks;
+     bool prefill_vote_requires_free_slot;
++    int max_consecutive_prefill_steps;
++    int consecutive_prefill_steps = 0;
++    bool resume_prefill_after_yield = false;
+ };
+ 
+ inline void process_MTPInfo(
+--- a/deepinfer/config.py
++++ b/deepinfer/config.py
+@@ -205,6 +205,7 @@
+         self.prefill_any_attempt_interval = prefill_any_attempt_interval
+         self.prefill_min_ready_ranks = envs.DEEPINFER_PREFILL_MIN_READY_RANKS
+         self.prefill_vote_requires_free_slot = envs.DEEPINFER_PREFILL_VOTE_REQUIRES_FREE_SLOT
++        self.max_consecutive_prefill_steps = envs.DEEPINFER_MAX_CONSECUTIVE_PREFILL_STEPS
+         self._verify_args()
+ 
+     def _verify_args(self) -> None:
+--- a/deepinfer/environ.py
++++ b/deepinfer/environ.py
+@@ -190,6 +190,8 @@
+     "Minimum DP ranks ready at a regular Prefill vote. Zero requires all ranks."
+     DEEPINFER_PREFILL_VOTE_REQUIRES_FREE_SLOT = EnvVar.bool()
+     "Require an open running slot for a regular Prefill vote."
++    DEEPINFER_MAX_CONSECUTIVE_PREFILL_STEPS = EnvVar.int(default=0)
++    "In normal serving, allow one Decode step after this many successive Prefills when a request can decode. Zero disables it."
+     "ANY 保底间隔：任一 rank 有活就集体 prefill，孤立 rank 最多等这么多个 decode step"
+     DEEPINFER_ZERO_OVERHEAD_SCHEDULING = EnvVar.bool()
+ 
