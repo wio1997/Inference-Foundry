@@ -53,6 +53,8 @@ cp -- "$probe/candidate.py" arm/attention_prefill_packed.py
     cd arm
     sha256sum attention_backend.py attention_prefill_packed.py "$relative" >packed-overlay.sha256
     sha256sum --check --strict --quiet packed-overlay.sha256
+    python3 -B ../prepare_packed_merge_seed_helper.py seed_physical_ca.py seed_physical_ca.next.py
+    mv -f -- seed_physical_ca.next.py seed_physical_ca.py
 )
 bash -n arm/run_yoco140_alltoall_any8.sh
 
