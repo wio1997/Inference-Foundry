@@ -1,0 +1,63 @@
+{
+  "用途": "首 token 诊断",
+  "唯一预期差异": "撤去共享专家 Prefill 覆盖，保留原模型、引擎、生成参数和冻结输入。两臂分别起服。",
+  "设备和负载": "同一 Ascend 910C 节点、冷 32768 输入、单并发、1 个输出 token、温度 0、请求两项 logprobs。",
+  "engine_sha256": "824aa0808ad346c53ca5d5536e266d086655822b5be9391d610d2495aeb0e633",
+  "source_formal_receipt_sha256": "6d40a3858e5e20469e2751ce006c1b2f117a61621d0ecce9b4461c69257b62ca",
+  "arms": {
+    "shared_prefill": {
+      "receipt": "primary-cold32-one-token-c1-verified.json",
+      "sha256": "8d4f70e6f3a6c877bd6101c858914feedffa6c0e28b60fa7af75436bb68ef5f8",
+      "completed": 8,
+      "matched_repeated_pairs": 2,
+      "recorded_verify_rounds": 0
+    },
+    "original_prefill": {
+      "receipt": "primary-cold32-one-token-original-prefill-verified.json",
+      "sha256": "0a5c9c3c22121e3453cb92d6c7a7094b04b8a7e7ba8586f2190c055825dca1ce",
+      "completed": 8,
+      "matched_repeated_pairs": 2,
+      "recorded_verify_rounds": 0
+    }
+  },
+  "per_input": [
+    {
+      "input_sha256": "11670f1f344d7f248bbb3c1acd9635323a6f550c6c60c96fa51d30159a5ea9b3",
+      "shared_prefill_repeated_text_matches": false,
+      "original_prefill_repeated_text_matches": false,
+      "same_round_text_matches_across_modes": [
+        false,
+        false
+      ]
+    },
+    {
+      "input_sha256": "2085417485235be5407532ba5fd16aaf161554fb923a548513f29136bfb36a8a",
+      "shared_prefill_repeated_text_matches": false,
+      "original_prefill_repeated_text_matches": true,
+      "same_round_text_matches_across_modes": [
+        false,
+        true
+      ]
+    },
+    {
+      "input_sha256": "238e270c17afc429d5e1ed7b640678bc5523d4695dfe4eb3a214388644e2f0c2",
+      "shared_prefill_repeated_text_matches": true,
+      "original_prefill_repeated_text_matches": true,
+      "same_round_text_matches_across_modes": [
+        true,
+        true
+      ]
+    },
+    {
+      "input_sha256": "27bdfc08dae8c78d7b098eb786bf469194c8662d0a048d3cc4c743d66e9cdddc",
+      "shared_prefill_repeated_text_matches": true,
+      "original_prefill_repeated_text_matches": false,
+      "same_round_text_matches_across_modes": [
+        false,
+        false
+      ]
+    }
+  ],
+  "结论": "两臂四对中各有两对首 token 文本不同。原 Prefill 路径复现分歧，后续需用实际 DP 分组与首采样输入定位。",
+  "范围": "只观察客户端解码文本的摘要。周期完成日志由 rank 0 输出，无法确认分配到哪个 DP。两次运行的样本量不支持比较分歧概率。"
+}
