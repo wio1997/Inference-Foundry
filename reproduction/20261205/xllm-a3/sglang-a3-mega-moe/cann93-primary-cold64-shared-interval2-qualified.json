@@ -1,0 +1,38 @@
+{
+  "scope": "主验收机冷 64K，原生 CANN 9.3 和共享 Verify，同镜像同模型冻结输入，C16、四提案、1024 输出。",
+  "actual_launch_difference": "忽略运行目录和容器名称，两次 Docker 参数共 314 项。只有服务命令中的 --prefill-decode-interval 从 1 改为 2。",
+  "compiled_cache": "间隔 1 从首次预热生成同镜像缓存，间隔 2 启动前装入这批缓存。两臂采用的稳态预热和计分均无新增编译。",
+  "formal_tps": {
+    "interval1": 261.33688611557454,
+    "interval2": 331.0309125162071,
+    "current_selected": 350.76123408762965,
+    "target": 393.905068282827
+  },
+  "improvement_pct_vs_interval1": 26.668270000665274,
+  "formal_wall_s": {"interval1": 125.38605049999933, "interval2": 98.98773426000116},
+  "client_wall_state_s": {
+    "interval1": {"waiting_only": 4.4917266399988875, "waiting_and_streaming": 62.847221079999144, "streaming_only": 58.047102780001296, "idle": 0.0},
+    "interval2": {"waiting_only": 4.483533910000915, "waiting_and_streaming": 64.78586309999991, "streaming_only": 29.71833725000033, "idle": 0.0}
+  },
+  "latency_ms": {
+    "interval1": {"ttft_mean_ms": 8999.7, "ttft_p99_ms": 18937.9, "tpot_mean_ms": 37.2, "tpot_p99_ms": 68.1},
+    "interval2": {"ttft_mean_ms": 9812.4, "ttft_p99_ms": 20358.0, "tpot_mean_ms": 34.4, "tpot_p99_ms": 63.4}
+  },
+  "qualification": {
+    "exit": 0,
+    "warmup_successful": 16,
+    "formal_successful": 32,
+    "fixed_answers_exact": 16,
+    "short_controls_exact": 2,
+    "fixed_answer_sha256_same_as_interval1": "bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057",
+    "ownership": {"warmup_samples": 4, "formal_samples": 5, "task_processes_per_sample": 17, "foreign_processes_per_sample": 0, "sha256": "e720837c7c9a1f23b6c56ef01955d3ed4223d4d3ccd58ec28765e6fa378626fa"},
+    "shared_verify_capture_ranks": 16,
+    "shared_verify_capture_sha256": "ad139980fbd994e9f531633bab35df17933e7ce0abc1ebdc82f96a2e67c5468d",
+    "image_config": "sha256:bbb10e3c5a1ca8afa06547b4a98f29886754355f52125a9187dd565ff99c6101",
+    "launch_sha256": "b2ee0cb9812e20ccbd8b403daf6ce7921ca05d03a79d2b408f06f1f47af0f9eb",
+    "local_seed_manifest_sha256": "8ea146d02aea0e94acfac47f676358ba73000e6e08bdbe342c56e5776ca31ea8",
+    "independent_receipt_sha256": "e371de0e65cc10f716b409808b800cb2d22b72b35641ee3c767ab618987984f2"
+  },
+  "interpretation": "端到端缩短 26.40 秒，纯流式缩短 28.33 秒，混跑增加 1.94 秒。两组均为一次合格测量。客户端窗口仅反映阶段分布，未量化设备端调度成本。",
+  "decision": "原生 CANN 9.3 后续候选沿用间隔 2。该档验收继续保留 350.7612 TPS 的同机正式结果。若采用新版栈，距 1.5 倍门槛尚需整轮缩短 15.80 秒。"
+}
