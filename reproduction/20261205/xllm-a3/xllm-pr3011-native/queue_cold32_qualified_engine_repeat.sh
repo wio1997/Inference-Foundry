@@ -16,6 +16,7 @@ case "$mode" in
     eager-cap2048) predecessor_kind=queue ;;
     mc2-cold32) predecessor_kind=pacing ;;
     separate-shared-prefill) predecessor_kind=pair ;;
+    repeat-serial-shared-prefill) predecessor_kind=primary ;;
     overlap-shared-prefill) predecessor_kind=pair ;;
     reuse-dispatch-shared-prefill) predecessor_kind=primary ;;
     *) exit 64 ;;
