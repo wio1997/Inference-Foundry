@@ -34,9 +34,19 @@ sha256sum --check --strict upload.sha256
 [[ $(cat "$reference/formal.exit") == 0 && $(cat "$prepared/preflight.exit") == 0 ]]
 read -r image arch <"$prepared/candidate-image.txt"
 [[ "$image" =~ ^sha256:[a-f0-9]{64}$ && "$arch" == arm64 ]]
+reference_launch=$(sha256sum "$reference/launch.sh" | cut -d ' ' -f1)
+case "$reference_launch" in
+    7267c3b4b8db1c9aad6e773088798b6adbe5d986a3fb3219980be4657e67fd92)
+        reference_inputs=cfb52895212cac5bcf38de5eb6db13c4fc32a8ec0e6034b9f9eca59134165bbc
+        ;;
+    27a1a3262e3738ce7805b4b56ef585dec503c1669756dcc2372a5f64e7e72379)
+        reference_inputs=5c39b1ecd845887074651b9b096aa03aacf52cf30a67efc93683b86927dd2494
+        ;;
+    *) exit 65 ;;
+esac
 printf '%s\n' \
-    "7267c3b4b8db1c9aad6e773088798b6adbe5d986a3fb3219980be4657e67fd92  $reference/launch.sh" \
-    "cfb52895212cac5bcf38de5eb6db13c4fc32a8ec0e6034b9f9eca59134165bbc  $reference/inputs.sha256" \
+    "$reference_launch  $reference/launch.sh" \
+    "$reference_inputs  $reference/inputs.sha256" \
     "e3d3b6757ecc179d66ccba33e25b97d38262fb0c13d7d52c5f83a0257ec3303a  $reference/probe_deepinfer_head32_quality.py" |
     sha256sum --check --strict
 (cd "$reference" && sha256sum --check --strict --quiet inputs.sha256)
