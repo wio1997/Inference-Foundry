@@ -1,0 +1,11 @@
+{
+  "scope": "Prepare a single-logical-device operator comparison following the 10-106 guarded cold 256K run.",
+  "source_packed_prefill_sha256": "5865bd743ebb5d388f92568ab5c87149a91f09ed904c9c56ca1421366231d6e2",
+  "prepared_candidate_sha256": "4d3b2c815e16ec4a65f768ce4ee3533455928fb4c34c2282ac7402592611ffde",
+  "controlled_change": "Merge BF16 page output and FP32 LSE in one device kernel. Keep the same paged attention calls, mask, page order, indices and single sink.",
+  "cpu_mask_sink_cases": 512,
+  "timing_motivation": "The same-host control emitted a 502.8 ms prefill_core_attn estimate in its step-599 100-step pure-Prefill interval. The timer extrapolates a representative layer by its group size; this does not isolate page merging.",
+  "device_motivation": "Avoid materializing and repeatedly reading a float32 [rows,pages,heads,dim] tensor.",
+  "device_queue": "The probe follows the guarded local-sync formal candidate after verified completion.",
+  "device_result": null
+}
