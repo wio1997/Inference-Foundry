@@ -35,18 +35,22 @@ class SharedVerifyExpert:
 
     def graph_dispatch_rows(self):
         global _capture_selection_reported, _capture_fallback_reported
-        if not _in_target_verify_graph.get():
+        captured_rows = _in_target_verify_graph.get()
+        if not captured_rows:
             return 0
         rows = self.routed.batch_dispatch_rows()
         if not 0 < rows <= 20:
             return 0
-        if rows < self.minimum_verify_rows:
+        # The EP dispatch buffer may be padded to the maximum bucket even
+        # when the graph is captured for fewer verification requests.
+        logical_rows = captured_rows if type(captured_rows) is int else rows
+        if logical_rows < self.minimum_verify_rows:
             if not _capture_fallback_reported:
-                print(f"TASK18_SHARED_VERIFY_CAPTURE_FALLBACK rank={dist.get_rank()} rows={rows}", flush=True)
+                print(f"TASK18_SHARED_VERIFY_CAPTURE_FALLBACK rank={dist.get_rank()} rows={logical_rows} dispatch={rows}", flush=True)
                 _capture_fallback_reported = True
             return 0
         if not _capture_selection_reported:
-            print(f"TASK18_SHARED_VERIFY_CAPTURE_SELECTED rank={dist.get_rank()} rows={rows}", flush=True)
+            print(f"TASK18_SHARED_VERIFY_CAPTURE_SELECTED rank={dist.get_rank()} rows={logical_rows} dispatch={rows}", flush=True)
             _capture_selection_reported = True
         return rows
 

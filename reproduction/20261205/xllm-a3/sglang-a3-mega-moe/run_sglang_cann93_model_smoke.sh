@@ -161,6 +161,10 @@ import sys
 
 old, stage = map(Path, sys.argv[1:3])
 name, image, mode, formal_profile = sys.argv[3:]
+minimum_shared_rows = os.environ.get("SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS")
+if minimum_shared_rows is not None and (not minimum_shared_rows.isascii()
+        or not minimum_shared_rows.isdecimal() or not 1 <= int(minimum_shared_rows) <= 20):
+    raise ValueError("Invalid Shared Verify minimum row configuration")
 args = shlex.split((old / "launch.sh").read_text())
 assert args[:2] == ["docker", "run"] and " --enable-decoder-swa-bounded-replay" in args[-1]
 base = "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517"
@@ -173,6 +177,14 @@ args[run_label] = "task18.run=" + name
 old_toolkit, new_toolkit = "/usr/local/Ascend/cann-9.2.0", "/usr/local/Ascend/cann-9.3.0.P256"
 assert args[-1].count(old_toolkit) == 3
 args[-1] = args[-1].replace(old_toolkit, new_toolkit)
+interval = os.environ.get("TASK18_CANN93_PREFILL_DECODE_INTERVAL")
+if interval is not None:
+    if not interval.isascii() or not interval.isdecimal() or int(interval) < 1:
+        raise ValueError("Expected a positive Prefill/Decode interval")
+    original_interval = "--prefill-decode-interval 1 "
+    if args[-1].count(original_interval) != 1:
+        raise ValueError("The formal launch did not contain the pinned interval")
+    args[-1] = args[-1].replace(original_interval, f"--prefill-decode-interval {interval} ", 1)
 opp = "export ASCEND_CUSTOM_OPP_PATH=/task/compat/vendor_strict_host_g2:"
 assert args[-1].count(opp) == 1
 if not mode.startswith("native-"):
@@ -240,6 +252,21 @@ def initialize_before_private_metadata(model_runner):
     # The generated whole-native module must not retain a callable legacy dispatch.
     cutoff = body.index("    if routed_mega_moe is not None:", body.index("def forward_fuseep_dsv41("))
     body = body[:cutoff]
+    if mode == "native-shared" and minimum_shared_rows is not None:
+        # Select the scoped variant by its captured logical bucket while
+        # leaving the common EP dispatch geometry unchanged.
+        signature = "def target_verify_graph_mega_moe():\n    token = _in_target_verify_graph.set(True)\n"
+        assert body.count(signature) == 1
+        body = body.replace(signature,
+            "def target_verify_graph_mega_moe(rows=None):\n"
+            "    token = _in_target_verify_graph.set(True if rows is None else rows)\n", 1)
+        runner = stage / "decode_cuda_graph_runner.py"
+        graph_code = runner.read_text()
+        old_call = "moe_scope = target_verify_graph_mega_moe()"
+        assert graph_code.count(old_call) == 1
+        graph_code = graph_code.replace(old_call, "moe_scope = target_verify_graph_mega_moe(num_tokens)", 1)
+        compile(graph_code, str(runner), "exec")
+        runner.write_text(graph_code)
     compile(body, str(fuseep), "exec")
     fuseep.write_text(body)
 compile(source, str(overlay), "exec")
@@ -279,11 +306,8 @@ if mode in ("shared-verify", "native-shared"):
     args[at:at] = [
         "-v", f"{stage}/generated-shared/deepseek_v2.py:/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v2.py:ro",
     ]
-    minimum = os.environ.get("SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS")
-    if minimum is not None:
-        if not minimum.isascii() or not minimum.isdecimal() or not 1 <= int(minimum) <= 20:
-            raise ValueError("Invalid Shared Verify minimum row configuration")
-        args[at:at] = ["-e", f"SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS={minimum}"]
+    if minimum_shared_rows is not None:
+        args[at:at] = ["-e", f"SGLANG_TASK18_SHARED_VERIFY_MIN_ROWS={minimum_shared_rows}"]
 audit_dirs = () if formal_profile else ("integration", "projection_hits", "smallHC_hits", "empty_sparse_hits", "vendor_hits")
 for audit in audit_dirs:
     destination = Path("sglang_penalty133") / audit
