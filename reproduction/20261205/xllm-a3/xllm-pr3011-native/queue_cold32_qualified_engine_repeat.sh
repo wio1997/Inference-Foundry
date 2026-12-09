@@ -19,6 +19,7 @@ case "$mode" in
     repeat-serial-shared-prefill) predecessor_kind=primary ;;
     prefix-diagnostic-shared-prefill) predecessor_kind=primary ;;
     one-token-diagnostic-shared-prefill|one-token-c1-diagnostic-shared-prefill) predecessor_kind=pair ;;
+    one-token-c1-control) predecessor_kind=repeat ;;
     overlap-shared-prefill) predecessor_kind=pair ;;
     reuse-dispatch-shared-prefill) predecessor_kind=primary ;;
     *) exit 64 ;;
@@ -112,7 +113,7 @@ case "$mode" in
         diagnostic=probe_xllm_cold32_prefix_repeat.py
         diagnostic_report=prefix-diagnostic.json
         ;;
-    one-token-diagnostic-shared-prefill|one-token-c1-diagnostic-shared-prefill)
+    one-token-diagnostic-shared-prefill|one-token-c1-diagnostic-shared-prefill|one-token-c1-control)
         diagnostic=probe_xllm_cold32_one_token_repeat.py
         diagnostic_report=one-token-diagnostic.json
         ;;
@@ -158,8 +159,11 @@ PY
     export TASK18_PREFIX_DIAGNOSTIC="$job/$diagnostic"
     export TASK18_PREFIX_REPORT="$diagnostic_report"
     export TASK18_PREFIX_SOURCE_RUN="$original"
-    if [[ "$mode" == one-token-c1-diagnostic-shared-prefill ]]; then
+    if [[ "$mode" == one-token-c1-diagnostic-shared-prefill || "$mode" == one-token-c1-control ]]; then
         export TASK18_PREFIX_C1_ONLY=1
+    fi
+    if [[ "$mode" == one-token-c1-control ]]; then
+        unset TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY
     fi
 fi
 
@@ -188,6 +192,9 @@ run=$(realpath -- "$(cat "$arm/run.path")")
 [[ $(cat "$run/exclusive-decode-opportunity.txt") == 0 ]]
 if [[ -n "$diagnostic" ]]; then
     [[ -s "$run/$diagnostic_report" ]]
+    if [[ "$mode" == one-token-c1-control ]]; then
+        [[ ! -e "$run/mega-moe-eager-overlay.sha256" ]]
+    fi
     printf '%s\n' "$run" >repeat-run.path
     printf 'primary-cold32-%s-complete\n' "${mode%-shared-prefill}" >repeat.phase
     exit 0
