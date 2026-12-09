@@ -4,6 +4,11 @@ umask 077
 job=$(realpath -e -- "$1")
 prior=$(realpath -e -- "$2")
 coord=$(realpath -e -- "$3")
+script=${4:-probe_engram_lookup_tiled.py}
+case "$script" in
+    probe_engram_lookup_tiled.py|probe_engram_lookup_rowloop.py) ;;
+    *) exit 64 ;;
+esac
 cd "$job"
 exec {guard}>probe.lock
 flock -n "$guard"
@@ -62,12 +67,13 @@ timeout --kill-after=20 300 docker run --rm --name "$name" --cidfile "$job/conta
     --label task=TASK-18 --label "task18.run=$name" \
     -e ASCEND_VISIBLE_DEVICES=0 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
     -e PYTHONDONTWRITEBYTECODE=1 -e ASCEND_PROCESS_LOG_PATH=/output/ascend \
-    -e TRITON_CACHE_DIR=/output/triton -v "$job:/probe:ro" -v "$g31:/g31:ro" \
+    -e TRITON_CACHE_DIR=/output/triton -e "ENGRAM_PROBE_SCRIPT=$script" \
+    -v "$job:/probe:ro" -v "$g31:/g31:ro" \
     -v "$job/artifacts:/output" --entrypoint /bin/bash "$image" -c '
         set -e
         source /usr/local/Ascend/cann-9.2.0/set_env.sh
         export PYTHONPATH="/probe:/g31${PYTHONPATH:+:$PYTHONPATH}"
-        exec python3 -Bu /probe/probe_engram_lookup_tiled.py
+        exec python3 -Bu "/probe/$ENGRAM_PROBE_SCRIPT"
     ' >device.jsonl 2>device.log || status=$?
 if docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null | grep -qx true; then
     docker wait "$name" >container.wait || true
