@@ -1,4 +1,4 @@
-"""Compare merged client frames for the selected cold32K or cold64K SGLang recipes."""
+"""Compare merged client frames for measured SGLang owner-count recipes."""
 
 import argparse
 from datetime import datetime, timezone
@@ -17,6 +17,10 @@ PROFILES = {
     65536: (393.905068282827, {
         "previous": ("7d93edfbb4db6196e32b8758cba241f1ff05a36bfc5d9ad5045668f20443de3d", 350.76123408762965),
         "owner_counts": ("1c0b94fea90850c2881669a1b9c16b5d171eba4333182b6bbb90fcd1950598cb", 358.9147640002416),
+    }),
+    262144: (164.2437922518834, {
+        "previous": ("1396e2c88ed356d927cd3a8e623c80f1f507c08e9573b9d70b0be1e1889352e8", 150.9603200084194),
+        "owner_counts": ("211788b2dcdcdd08609ceae9a6e0c46d718635d50edc76879e15acd522ad6cac", 32768 / 236.0449758),
     }),
 }
 PREFILL = re.compile(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?) DP(\d+) TP\d+ EP\d+ PID\d+\] "
