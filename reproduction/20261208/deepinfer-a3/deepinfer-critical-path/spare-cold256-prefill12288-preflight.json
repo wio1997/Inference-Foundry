@@ -1,0 +1,22 @@
+{
+  "scope": "备用机 910C 冷 256K，原生 DeepInfer ANY8、C16、四提案、1024 输出。已有同机正式对照采用 8192 token 调度预算。",
+  "qualified_reference_tps": 56.88063798490075,
+  "same_host_vllm_tps": 71.4294,
+  "only_serving_argument_changed": ["--max-num-batched-tokens", 8192, 12288],
+  "hypothesis": "单请求满额切分的理想轮数从 32 降至 22，可减少干扰流式解码的 Prefill 调度轮。实际每轮预算、排队分配和工作区容量仍以设备回执为准。",
+  "qualification": "相同模型、MoE 布局、物理编译缓存来源、ANY8 和显存占比。既有协议核对 16 预热、32 正式、零前缀、零编译变化以及固定答案。",
+  "first_attempt": {
+    "exit": 1,
+    "container_created": false,
+    "reason": "把已计分的 256K 对照误用为物理 CA 缓存源，现有校验固定读取 128K 正式回执，建容器前退出。"
+  },
+  "repair": {
+    "change": "复用 8192 对照实际采用且原始 SHA 已封存的 128K 物理 CA 缓存源。候选模型、调度和计分档仍为 256K。",
+    "control_launcher_sha256": "359b53230cb63f5f9d068d7a204c77114f50b63d4402027cd8271d15981e880d",
+    "candidate_launcher_sha256": "068ef7a25424306953d06e3d8e2bcf5f2409fda5b35a37a6c69a0b407d03e3ee",
+    "launcher_contrast_sha256": "fd23a53d76edcafb71fa61796270a56a423229e4ac4e3ec7664bb218b526d553",
+    "validated_128k_material_sha256": "76906a43f3dbd6afc47178a9736330ae0a857084bef54dca32b04f156e60e40c",
+    "upload_manifest_sha256": "564899c412da8c23c2b1d4664b406e54df9c681752c428ea1c91396607598386",
+    "status": "已通过物理 CA 缓存门禁，实际容器在初始化，暂无正式成绩。"
+  }
+}

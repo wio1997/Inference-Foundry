@@ -2,6 +2,8 @@
 
 这里归档 TASK-18 的 DeepInfer 单框架适配与调优。现有 cold C16 测量仍有差距，冷 128K 紧邻同机四提案对照是 65.71 对 151.98 输出 token/s。历史分支曾在约 90% KV 命中、C8 下领先 vLLM，相关原件也已建立索引。
 
+主验收机冷 256K 的当前合格方案为 68.96 TPS，同机 vLLM 为 80.06 TPS。最长流超过 1 秒的间隔中，有 308.76 秒与其他请求等待首词重叠。备用机已接续 12K 分块验证。 [原始时间线复算](reproduction/20261208/deepinfer-a3/deepinfer-critical-path/primary-cold256-slot-vote-on-critical-stream.json) · [验证入口](reproduction/20261208/deepinfer-a3/deepinfer-critical-path/spare-cold256-prefill12288-preflight.json)
+
 | 入口 | 内容 |
 | --- | --- |
 | [复现环境与启动步骤](docs/task-18-deepinfer/REPRODUCTION.md) | PR #285、A3 镜像、CPU 权重布局、原生算子、配卡和冻结负载 |
