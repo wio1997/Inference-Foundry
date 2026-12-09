@@ -307,6 +307,11 @@ print(json.dumps({
 }, indent=2))
 PY
 bash -n launch.sh
+if [[ -n "$formal_profile" && -n "${TASK18_CANN93_TRITON_SEED:-}" ]]; then
+    seed=$(realpath -e -- "$TASK18_CANN93_TRITON_SEED")
+    python3 -B seed_cann93_triton_warmup.py "$seed" install "$stage/runtime" "$image" "$formal_profile"
+    sha256sum "$seed/manifest.json" | cut -d ' ' -f1 >warmup-triton-seed.sha256
+fi
 printf '%s\n' "$name" >name
 printf 'acquiring-full-node\n' >smoke.phase
 source ./acquire_910c_node.sh
