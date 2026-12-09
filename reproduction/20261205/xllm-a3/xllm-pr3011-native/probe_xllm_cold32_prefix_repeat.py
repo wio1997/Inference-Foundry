@@ -120,6 +120,7 @@ if __name__ == "__main__":
         "c1": summarize(c1),
         "c16": summarize(c16),
         "c1_vs_c16_first_wave": {key: c1[0][key][1] == c16[0][key][1] for key in keys[:4]},
-        "server_verified_rounds": verify_completions(args.service_run / "rank-0.log", ids),
     }
+    (args.service_run / "prefix-diagnostic-before-server-gates.json").write_text(json.dumps(result, indent=2))
+    result["server_verified_rounds"] = verify_completions(args.service_run / "rank-0.log", ids)
     print(json.dumps(result, indent=2))

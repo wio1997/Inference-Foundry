@@ -6,6 +6,8 @@
 
 两次串行冷 32K 正式的 32 条输入逐字节相同，服务端温度均为 0，32 条长输出均有差异，共同前缀中位数为 2 字符。现已接续短输出 C1/C16 对照。 [真实输入及输出复算](reproduction/20261205/xllm-a3/xllm-pr3011-native/primary-cold32-payload-repeat-qualified.json)
 
+短输出诊断的重复轮命中了 32512 token 前缀，触发冷态门禁。现已排队复测，两轮都关闭前缀缓存。 [缓存命中和恢复入口](reproduction/20261205/xllm-a3/xllm-pr3011-native/primary-cold32-prefix-diagnostic-cold-cache-recovery.json)
+
 | 入口 | 内容 |
 | --- | --- |
 | [复现环境与启动步骤](docs/task-18-xllm/REPRODUCTION.md) | 官方 A3 镜像、精确源码与运行包、512 行 Engram 门控、冷负载和核查命令 |

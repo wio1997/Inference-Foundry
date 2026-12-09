@@ -17,7 +17,7 @@ case "$mode" in
     mc2-cold32) predecessor_kind=pacing ;;
     separate-shared-prefill) predecessor_kind=pair ;;
     repeat-serial-shared-prefill) predecessor_kind=primary ;;
-    prefix-diagnostic-shared-prefill) predecessor_kind=repeat ;;
+    prefix-diagnostic-shared-prefill) predecessor_kind=primary ;;
     overlap-shared-prefill) predecessor_kind=pair ;;
     reuse-dispatch-shared-prefill) predecessor_kind=primary ;;
     *) exit 64 ;;
@@ -105,13 +105,26 @@ PY
     runner=$revised_runner
 fi
 if [[ "$mode" == prefix-diagnostic-shared-prefill ]]; then
+    diagnostic_ranks=$(mktemp -- "$root/launch-pr3011-cold32-prefix-diagnostic.XXXXXX.sh")
     diagnostic_runner=$(mktemp -- "$root/run-pr3011-cold32-prefix-diagnostic.XXXXXX.sh")
-    python3 -B - "$runner" "$diagnostic_runner" <<'PY'
+    python3 -B - "$root/launch_xllm_pr2844_ranks.sh" "$diagnostic_ranks" "$runner" "$diagnostic_runner" <<'PY'
+from hashlib import sha256
 from pathlib import Path
 import sys
 
-original, diagnostic = map(Path, sys.argv[1:])
+rank_source, rank_diagnostic, original, diagnostic = map(Path, sys.argv[1:])
+raw = rank_source.read_bytes()
+if sha256(raw).hexdigest() != "1c14db441013e759a355c2e265b136136f92d2347596e3d8a5343b085830fb30":
+    raise ValueError("Unexpected prefix diagnostic rank source")
+prefix = b"--enable_prefix_cache=true "
+if raw.count(prefix) != 1:
+    raise ValueError("Expected exactly one prefix cache flag")
+rank_diagnostic.write_bytes(raw.replace(prefix, b"--enable_prefix_cache=false ", 1))
 source = original.read_text()
+rank_anchor = "$XLLM_TASK_ROOT/launch_xllm_pr2844_ranks.sh"
+if source.count(rank_anchor) != 2:
+    raise ValueError("Expected the pinned launcher rank entry points")
+source = source.replace(rank_anchor, "$XLLM_TASK_ROOT/" + rank_diagnostic.name)
 anchor = 'date -Iseconds >"$run/smoke-passed"\n'
 if source.count(anchor) != 1:
     raise ValueError("Expected the pinned launcher readiness boundary")
@@ -121,9 +134,12 @@ exit 0
 """
 diagnostic.write_text(source.replace(anchor, anchor + extra, 1))
 PY
+    bash -n "$diagnostic_ranks"
     bash -n "$diagnostic_runner"
+    sha256sum "$diagnostic_ranks" "$diagnostic_runner" >prefix-diagnostic-launchers.sha256
     runner=$diagnostic_runner
     export TASK18_PREFIX_DIAGNOSTIC="$job/probe_xllm_cold32_prefix_repeat.py"
+    export TASK18_PREFIX_SOURCE_RUN="$original"
 fi
 
 printf 'waiting-for-predecessor-%s\n' "$mode" >repeat.phase
@@ -135,10 +151,6 @@ until [[ -s "$predecessor/$predecessor_kind.exit" ]]; do
     sleep 30
 done
 [[ $(cat "$predecessor/$predecessor_kind.exit") == 0 ]] || exit 77
-if [[ "$mode" == prefix-diagnostic-shared-prefill ]]; then
-    export TASK18_PREFIX_SOURCE_RUN
-    TASK18_PREFIX_SOURCE_RUN=$(realpath -e -- "$(cat "$predecessor/repeat-run.path")")
-fi
 
 export XLLM_RUNTIME_PROFILE=pr3011 TASK18_LEGACY_NPU_LOCK_DIR="$legacy"
 export TASK18_XLLM_DEVICE_WAIT_SECONDS=2700 TASK18_XLLM_PR3011_SCHEDULER_SHA="$engine_sha"
