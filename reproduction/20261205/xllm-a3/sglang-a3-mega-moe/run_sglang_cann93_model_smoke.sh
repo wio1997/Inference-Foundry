@@ -294,6 +294,20 @@ until curl --fail --silent --noproxy '*' --max-time 8 http://127.0.0.1:18167/hea
     kill -0 "$pid" && ((SECONDS < deadline)) || exit 76
     sleep 15
 done
+grep -F TASK18_SHARED_MODEL_LAYOUT server.log >shared-model-layout.jsonl
+if [[ "$mode" == native-* ]]; then
+    grep -F TASK18_CANN93_NATIVE_ROUTED_READY server.log >native-routing-readiness.log
+    [[ $(grep -c 'draft=True' native-routing-readiness.log) == 16 ]]
+    [[ $(grep -c 'draft=False' native-routing-readiness.log) == 16 ]]
+fi
+if [[ "$mode" == shared-verify || "$mode" == native-shared ]]; then
+    grep -F TASK18_SHARED_MEGA_MOE_READY server.log >shared-mega-moe-readiness.log
+    [[ $(wc -l <shared-mega-moe-readiness.log) == 16 ]]
+    if [[ -n "$formal_profile" ]]; then
+        grep -F TASK18_SHARED_VERIFY_CAPTURE_SELECTED server.log >shared-verify-capture.log
+        [[ $(wc -l <shared-verify-capture.log) == 16 ]]
+    fi
+fi
 if [[ -n "$formal_profile" ]]; then
     printf 'cold-%s-aisbench\n' "$formal_profile" >smoke.phase
     timeout --kill-after=40 4500 python3 -B runtime/run_benchmark.py --engine sglang \
@@ -333,14 +347,4 @@ results = fixtures["evaluate"](
 assert len(results) == 2 and all(case["exact_rendered_answer"] for case in results)
 print(json.dumps(results, indent=2))
 PY
-grep -F TASK18_SHARED_MODEL_LAYOUT server.log >shared-model-layout.jsonl
-if [[ "$mode" == native-* ]]; then
-    grep -F TASK18_CANN93_NATIVE_ROUTED_READY server.log >native-routing-readiness.log
-    [[ $(grep -c 'draft=True' native-routing-readiness.log) == 16 ]]
-    [[ $(grep -c 'draft=False' native-routing-readiness.log) == 16 ]]
-fi
-if [[ "$mode" == shared-verify || "$mode" == native-shared ]]; then
-    grep -F TASK18_SHARED_MEGA_MOE_READY server.log >shared-mega-moe-readiness.log
-    [[ $(wc -l <shared-mega-moe-readiness.log) == 16 ]]
-fi
 printf 'cann93-model-short-controls-verified\n' >smoke.phase

@@ -59,6 +59,20 @@ def _cann_9_3_mhc_post(x, residual, post, comb):
             text = replace_once(text, 'if not cann_version.startswith("9.2."):', 'if not cann_version.startswith(("9.2.", "9.3.")):')
             text = replace_once(text, "requires CANN 9.2.x, got", "requires CANN 9.2.x or 9.3.x, got")
             text = replace_once(text, "    if norm_type == 2:\n", '    if norm_type == 2 and cann_version.startswith("9.2."):\n')
+            anchor = '    op = getattr(torch.ops.npu, "npu_moe_gating_top_k", None)\n'
+            text = replace_once(text, anchor, '''    if (
+        cann_version.startswith("9.3.") and norm_type == 2
+        and input_ids is None and tid2eid is None and k_group == group_count == 1
+    ):
+        # The non-hash, ungrouped reference is a device-only composition.
+        # Avoid the A3 fused kernel fault seen while capturing the 1017 model.
+        reference = get_impl_by_name("moe.moe_gating_top_k", "torch_native")
+        return reference(
+            x, k, bias=bias, k_group=k_group, group_count=group_count,
+            group_select_mode=group_select_mode, renorm=renorm, norm_type=norm_type,
+            out_flag=out_flag, routed_scaling_factor=routed_scaling_factor, eps=eps,
+        )
+''' + anchor)
         compile(text, name, "exec")
         outputs[name] = text
     output.mkdir(exist_ok=False)

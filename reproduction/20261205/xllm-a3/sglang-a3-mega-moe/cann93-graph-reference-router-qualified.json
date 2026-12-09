@@ -1,0 +1,31 @@
+{
+  "scope": "1017 non-hash, ungrouped sqrt-softplus routing on one 910C logical device under CANN 9.3 P256. All arithmetic remains on the device.",
+  "preceding_whole_model_failure": {
+    "kernel": "MoeGatingTopK",
+    "device_error": "Vector core reports invalid GM access during target Verify capture, observed at a later synchronizing operation.",
+    "device_plog_sha256": "dae68b549909164b7e76d576ca0edc8ccfb7b2ec28904221b142b30df77a7721",
+    "server_log_sha256": "aa21a8214c5c5c58e878d33dc779d4dabeebd019b2b8cdd2795eca992cf1a94"
+  },
+  "replacement": "Keep the installed Torch reference for non-hash norm2 only in the CANN 9.3 wrapper. Preserve score, bias, top-k, renormalization, the routed scale, and int32 route IDs.",
+  "probe": {
+    "kernel_exit": 0,
+    "raw_stdout_sha256": "12a996a230e09e468f7c7a1be1813fd0cb66b84c06d6837acfacab6ccca2ced3",
+    "target_rows": 5,
+    "draft_rows": 20,
+    "routing_geometries": [[384, 6], [128, 3]],
+    "bias_used_only_for_selection": true,
+    "routing_max_absolute_error": 0.0,
+    "graph_replay_matches_eager": true
+  },
+  "model_retry": {
+    "candidate_launch_sha256": "2dcecce44a2ef31eb280445061c6863d8a3f8788d77efece623e63f5a4290bbe",
+    "container_started": true,
+    "formal_qualified": false,
+    "pending_same_host_formal_pair": {
+      "input_tokens": 65536,
+      "variants": ["native-routed", "native-shared"],
+      "entry_point": "run_sglang_native_shared_formal_pair.sh",
+      "predecessors": "Both whole-model routed and shared smoke runs have to pass. Each scored attempt gets a fresh process and runtime audit directory."
+    }
+  }
+}

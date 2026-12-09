@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+pair=$(realpath -e -- "$1")
+reference=$(realpath -e -- "$2")
+image_receipt=$(realpath -e -- "$3")
+pool=$(realpath -e -- "$4")
+legacy=$(realpath -e -- "$5")
+geometry=$(realpath -e -- "$6")
+kernel=$(realpath -e -- "$7")
+routed_smoke=$(realpath -e -- "$8")
+shared_smoke=$(realpath -e -- "$9")
+profile=${10}
+case "$profile" in 32768|65536|131072|262144) ;; *) exit 64 ;; esac
+cd "$pair"
+exec {guard}>pair.lock
+flock -n "$guard"
+finish() {
+    local status=$?
+    printf '%s\n' "$status" >pair.exit.next
+    mv -f -- pair.exit.next pair.exit
+}
+trap finish EXIT
+trap 'exit 143' TERM
+sha256sum --check --strict upload.sha256
+
+for predecessor in "$routed_smoke" "$shared_smoke"; do
+    printf 'waiting-for-%s\n' "${predecessor##*/}" >pair.phase
+    pid=$(cat "$predecessor/smoke.pid")
+    deadline=$((SECONDS + 5400))
+    until [[ -s "$predecessor/smoke.exit" ]]; do
+        kill -0 "$pid" 2>/dev/null || [[ -s "$predecessor/smoke.exit" ]] || exit 76
+        ((SECONDS < deadline)) || exit 75
+        sleep 30
+    done
+    [[ $(cat "$predecessor/smoke.exit") == 0 ]]
+done
+
+for mode in native-routed native-shared; do
+    arm=$(mktemp -d "$pair/$mode.XXXXXX")
+    printf '%s\n' "$arm" >"$mode.path"
+    while read -r _ file; do
+        cp -p -- "$file" "$arm/$file"
+    done <upload.sha256
+    cp -p upload.sha256 "$arm/"
+    prior=-
+    if [[ "$mode" == native-shared ]]; then
+        prior=$(cat native-routed.path)
+    fi
+    printf 'running-%s-cold%s\n' "$mode" "$((profile / 1024))" >pair.phase
+    bash "$arm/run_sglang_cann93_model_smoke.sh" "$arm" "$reference" "$image_receipt" "$pool" \
+        "$legacy" "$mode" "$geometry" "$prior" "$kernel" "$profile" >"$arm/controller.log" 2>&1
+    [[ $(cat "$arm/smoke.exit") == 0 && -s "$arm/formal-independent.json" ]]
+done
+
+routed=$(cat native-routed.path)
+shared=$(cat native-shared.path)
+cmp -- "$routed/fixed-answer-$profile.json" "$shared/fixed-answer-$profile.json"
+python3 -B - "$routed" "$shared" "$profile" <<'PY' >qualified-pair.json
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+control, candidate = map(Path, sys.argv[1:3])
+profile = int(sys.argv[3])
+arms = {}
+for arm in (control, candidate):
+    raw = (arm / "formal-independent.json").read_bytes()
+    report = json.loads(raw)
+    assert report["engine"] == "sglang"
+    warmup, formal = report["phases"]
+    for n, phase in ((16, warmup), (32, formal)):
+        assert (phase["input_tokens"], phase["valid_requests"], phase["peak_client_concurrency"],
+                phase["output_tokens_per_request"]) == (profile, n, 16, 1024)
+        assert not phase["steady_activity"]["observed_activity"]
+    names = ("ttft_mean_ms", "ttft_p99_ms", "tpot_mean_ms", "tpot_p99_ms")
+    metric, = report["formal_metrics"]
+    tag = "routed" if arm == control else "shared"
+    arms[tag] = {
+        "output_tps": formal["output_tokens_per_s"],
+        "client_duration_s": formal["client_duration_s"],
+        "latency_ms": {name: metric[name] for name in names},
+        "receipt_sha256": sha256(raw).hexdigest(),
+    }
+quality = (control / f"fixed-answer-{profile}.json").read_bytes()
+print(json.dumps({
+    "scope": "Same-host 1017 W8A8 native routed versus native shared Verify under CANN 9.3.",
+    "input_tokens": profile,
+    "fixed_answer_sha256": sha256(quality).hexdigest(),
+    "arms": arms,
+    "shared_tps_change_pct": 100 * (arms["shared"]["output_tps"] / arms["routed"]["output_tps"] - 1),
+}, indent=2))
+PY
+printf 'native-routed-and-shared-formal-verified\n' >pair.phase

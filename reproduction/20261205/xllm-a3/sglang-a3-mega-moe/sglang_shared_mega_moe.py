@@ -3,6 +3,7 @@
 from inspect import signature
 
 import torch
+import torch.distributed as dist
 import torch_npu
 
 from sglang.srt.hardware_backend.npu.moe.fuseep_dsv41 import _in_target_verify_graph
@@ -12,6 +13,9 @@ from sglang.srt.hardware_backend.npu.moe.sglang_mega_moe_routed import (
     raise_if_any_rank_failed,
 )
 from sglang.srt.runtime_context import get_parallel
+
+
+_capture_selection_reported = False
 
 
 class SharedVerifyExpert:
@@ -25,10 +29,16 @@ class SharedVerifyExpert:
             raise ValueError("Invalid 1017 routed scaling factor")
 
     def graph_dispatch_rows(self):
+        global _capture_selection_reported
         if not _in_target_verify_graph.get():
             return 0
         rows = self.routed.batch_dispatch_rows()
-        return rows if 0 < rows <= 20 else 0
+        if not 0 < rows <= 20:
+            return 0
+        if not _capture_selection_reported:
+            print(f"TASK18_SHARED_VERIFY_CAPTURE_SELECTED rank={dist.get_rank()} rows={rows}", flush=True)
+            _capture_selection_reported = True
+        return rows
 
     def __call__(self, hidden, topk, *, dispatch_rows):
         return self.routed(

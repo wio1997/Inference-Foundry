@@ -35,11 +35,13 @@ def main():
     mhc_cpu = reference_mhc(x, residual, post, comb)
     args_rope = tuple(t.npu() for t in (x_rope, cos, sin))
     args_mhc = tuple(t.npu() for t in (x, residual, post, comb))
-    inputs = [
-        (torch.linspace(-3, 4, experts).repeat(rows, 1), k)
-        for experts, k in ((384, 6), (128, 3))
-    ]
-    args_router = [(value.npu(), k) for value, k in inputs]
+    inputs = []
+    for experts, k, router_rows in ((384, 6, 5), (128, 3, 20)):
+        logits = torch.linspace(-3, 4, experts).repeat(router_rows, 1)
+        bias = torch.linspace(0.15, -0.15, experts)
+        bias[experts // 2:experts // 2 + 3] += 2
+        inputs.append((logits, k, bias))
+    args_router = [(value.npu(), k, bias.npu()) for value, k, bias in inputs]
 
     def forward():
         q, cos_arg, sin_arg = args_rope
@@ -47,8 +49,8 @@ def main():
         rotated = inplace_partial_rotary_mul(q_clone[:, :, :16, :], cos_arg, sin_arg, **rope_kwargs)
         kv = inplace_partial_rotary_mul(q_clone[:, :, 16:, :], cos_arg, sin_arg, **rope_kwargs)
         result = mhc_post_dpskv4(*args_mhc)
-        router = [moe_gating_top_k(logits, k, norm_type=2, routed_scaling_factor=1.5)[:2]
-                  for logits, k in args_router]
+        router = [moe_gating_top_k(logits, k, bias=bias, norm_type=2, routed_scaling_factor=1.5)[:2]
+                  for logits, k, bias in args_router]
         return rotated, kv, result, router
 
     eager = forward()
@@ -60,8 +62,10 @@ def main():
     torch.testing.assert_close(kv.cpu().float(), kv_rope_cpu.float(), rtol=0.015, atol=0.005)
     torch.testing.assert_close(mhc.cpu().float(), mhc_cpu.float(), rtol=0.015, atol=0.005)
     max_routing_error = 0.0
-    for (logits, k), (weights, indices) in zip(inputs, routing, strict=True):
-        val, idx = torch.nn.functional.softplus(logits).sqrt().topk(k)
+    for (logits, k, bias), (weights, indices) in zip(inputs, routing, strict=True):
+        scores = torch.nn.functional.softplus(logits).sqrt()
+        idx = (scores + bias).topk(k).indices
+        val = scores.gather(-1, idx)
         expected = val / val.sum(dim=-1, keepdim=True) * 1.5
         order = indices.cpu().argsort(dim=-1)
         reference_order = idx.argsort(dim=-1)
@@ -91,6 +95,8 @@ def main():
         "mhc_max_absolute_error": float((mhc.cpu().float() - mhc_cpu.float()).abs().max()),
         "routing_max_absolute_error": max_routing_error,
         "routing_geometries": [[384, 6], [128, 3]],
+        "routing_rows": [5, 20],
+        "bias_used_only_for_selection": True,
         "graph_replay_matches_eager": True,
     }), flush=True)
 
