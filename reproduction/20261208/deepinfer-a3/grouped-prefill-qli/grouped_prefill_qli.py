@@ -93,6 +93,8 @@ def shadow_bucket(operations):
     if MODE != "shadow":
         return None
     _, _, _, longest, _ = operations
+    if longest < SHADOW_BUCKETS[0]:
+        return None
     bucket = sum(longest >= boundary for boundary in SHADOW_BUCKETS)
     if bucket in shadowed_buckets:
         return None
@@ -101,8 +103,12 @@ def shadow_bucket(operations):
 
 
 def check_shadow(bucket, operations, grouped, baseline):
+    from deepinfer.utils import allow_cuda_sync
+
     _, _, geometry, longest, groups = operations
-    equivalent = torch.equal(grouped, baseline)
+    mismatch = (grouped != baseline).any()
+    with allow_cuda_sync():
+        equivalent = not mismatch.cpu().item()
     distributed = torch.distributed
     print(json.dumps({
         "event": "deepinfer-grouped-prefill-qli-shadow",

@@ -51,6 +51,24 @@ def stage_launcher(source, destination):
     anchor = '  "${prefill_mount[@]}" "${packed_mount[@]}" "${forward_mount[@]}" "${yoco_env[@]}" "${vote_mount[@]}" \\\n'
     mount = '  -e "DEEPINFER_TASK18_QLI_GROUPING=${DEEPINFER_TASK18_QLI_GROUPING:-off}" \\\n'
     code = replace_once(code, anchor, anchor + mount)
+    anchor = "    exec python3 -u /benchmark-adapter/task18_deepinfer_pr285.py --model /model "
+    preflight = '''    if [[ "$DEEPINFER_TASK18_QLI_GROUPING" == shadow ]]; then
+        python3 -B - <<"QLI_SHADOW_PREFLIGHT"
+import torch
+from deepinfer import PLATFORM
+from deepinfer.utils import allow_cuda_sync, forbid_cuda_sync
+
+assert PLATFORM.is_ascend_910c
+probe = torch.zeros((4,), dtype=torch.int32, device="npu")
+with forbid_cuda_sync():
+    mismatch = (probe != probe).any()
+    with allow_cuda_sync():
+        assert not mismatch.cpu().item()
+print("DeepInfer grouped QLI shadow synchronization preflight passed", flush=True)
+QLI_SHADOW_PREFLIGHT
+    fi
+'''
+    code = replace_once(code, anchor, preflight + anchor)
     destination.write_text(code)
 
 
