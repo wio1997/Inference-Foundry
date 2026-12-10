@@ -26,10 +26,10 @@ def milestones(stage, audit, expected):
         if first <= timestamp and timestamp + 1 <= last:
             by_dp[dp].append(timestamp - first)
     ordered = sorted(t for times in by_dp.values() for t in times)
-    assert len(ordered) == expected == 256 and all(by_dp.values())
+    assert len(ordered) == expected and all(by_dp.values())
     return {
         "prefill_batch_milestones_since_first_submission_s": {
-            n: round(ordered[n - 1], 3) for n in (64, 128, 192, 224, 256)
+            n: round(ordered[n - 1], 3) for n in (64, 128, 192, 224, 256) if n <= expected
         },
         "last_prefill_log_by_dp_since_first_submission_s": {
             dp: round(max(times), 3) for dp, times in by_dp.items()
