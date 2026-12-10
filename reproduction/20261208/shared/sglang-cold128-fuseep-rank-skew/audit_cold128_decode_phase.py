@@ -34,10 +34,11 @@ def client_segments(intervals):
     return segments
 
 
-def classify(stage, receipt):
+def classify(stage, receipt, input_tokens=131072):
     accepted, = (stage / "runtime/results/sglang").glob("*/accepted_phases.json")
     raw = accepted.read_bytes()
-    item, = (p for p in json.loads(raw)["phase_checks"] if p["input_tokens"] == 131072 and p["phase"] == "formal")
+    item, = (p for p in json.loads(raw)["phase_checks"]
+             if p["input_tokens"] == input_tokens and p["phase"] == "formal")
     clock = item["SQLite_timestamp_contract"]
     assert clock["SQLite_contained_by_CLI_wall"]
     baseline_wall = clock["SQLite_first_request_wall"]

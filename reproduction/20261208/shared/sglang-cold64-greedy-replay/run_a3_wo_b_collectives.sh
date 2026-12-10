@@ -8,9 +8,11 @@ pool=$(realpath -e "$3")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$4")
 settings=()
+probe=()
 case "${5:-}" in
     "") ;;
     true) settings=(-e HCCL_DETERMINISTIC=true) ;;
+    aicpu-group) probe=(--aicpu-group) ;;
     *) exit 64 ;;
 esac
 cd "$job"
@@ -46,7 +48,7 @@ timeout --kill-after=30 550 docker run --rm --runtime ascend --network host --na
     "${settings[@]}" \
     -v "$model:/model:ro" -v "$job:/probe:ro" -v "$output:/output" --entrypoint python3 "$image" \
     -B /probe/clone3_compat_exec.py python3 -Bu /probe/run_compact_probe_ranks.py \
-    /probe/probe_a3_wo_b_collectives.py /model /output >"$job/device.log" 2>&1 || status=$?
+    /probe/probe_a3_wo_b_collectives.py /model /output "${probe[@]}" >"$job/device.log" 2>&1 || status=$?
 if [[ $(docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null || true) == true ]]; then
     docker wait "$name" >"$job/container.wait" || true
 fi

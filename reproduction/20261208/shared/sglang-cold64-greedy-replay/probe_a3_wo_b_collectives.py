@@ -59,14 +59,19 @@ def inspect(method, reference):
 
 
 @torch.inference_mode()
-def run(model, output):
+def run(model, output, aicpu_group=False):
     rank = int(os.environ["RANK"])
     device = torch.device("npu", int(os.environ["LOCAL_RANK"]))
     torch.npu.set_device(device)
     dist.init_process_group("hccl", timeout=timedelta(seconds=80))
     assert dist.get_world_size() == WORLD
+    options = None
+    if aicpu_group:
+        options = torch_npu._C._distributed_c10d.ProcessGroupHCCL.Options()
+        # The serving image's hccl_types.h defines 2 as AI_CPU.
+        options.hccl_config = {"hccl_op_expansion_mode": 2}
     for start in range(0, WORLD, TP):
-        group = dist.new_group(list(range(start, start + TP)), backend="hccl")
+        group = dist.new_group(list(range(start, start + TP)), backend="hccl", pg_options=options)
         if start <= rank < start + TP:
             attention_group = group
 
@@ -97,6 +102,8 @@ def run(model, output):
     destination = output / f"rank-{rank:02}.json"
     receipt = {"rank": rank, "input": [ROWS, LOCAL_K], "weight_sha256": weight_sha256,
                "hccl_deterministic": os.environ.get("HCCL_DETERMINISTIC"),
+               "hccl_process_expansion": os.environ.get("HCCL_OP_EXPANSION_MODE"),
+               "hccl_group_expansion": "AI_CPU" if aicpu_group else None,
                "output_width": WIDTH, "weight": WEIGHT}
 
     def save():
@@ -128,5 +135,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--aicpu-group", action="store_true")
     args = parser.parse_args()
-    run(args.model, args.output)
+    run(args.model, args.output, args.aicpu_group)
