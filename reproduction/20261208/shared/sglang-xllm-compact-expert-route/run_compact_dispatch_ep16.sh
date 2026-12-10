@@ -12,7 +12,24 @@ TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$6")
 preceding_probe=${7:-}
 route_width=${8:-6}
 runtime=${9:-xllm93}
+kind=${10:-analytic}
 [[ "$route_width" == 6 || "$route_width" == 8 ]]
+configurations=(reference:packed clamp10:packed clamp10:per-expert)
+incumbent_mount=()
+incumbent_provider=
+incumbent_binding=
+case "$kind" in
+    analytic) ;;
+    paired)
+        [[ "$runtime" == sglang92 && "$route_width" == 6 ]]
+        incumbent_root=$(realpath -e "${11}")
+        incumbent_mount=(-v "$incumbent_root:/incumbent:ro")
+        incumbent_provider=/incumbent/continuation_G58_provider_isolation_20261115/provider4/custom_transformer
+        incumbent_binding=/incumbent/continuation_G57_binding_isolation_20261115/build/sglang_dsv41_fused_hidden.so
+        configurations=(clamp10:per-expert)
+        ;;
+    *) exit 64 ;;
+esac
 case "$runtime" in
     xllm93)
         image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
@@ -92,16 +109,24 @@ TASK18_MAX_IDLE_HBM_MIB=16384 acquire_910c_node "$pool" "$job/npu-before.txt" 90
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
 printf '%s\n' "$image" >runtime.image
 
-for configuration in reference:packed clamp10:packed clamp10:per-expert; do
+for configuration in "${configurations[@]}"; do
     IFS=: read -r arm layout <<<"$configuration"
     printf 'running-%s-%s\n' "$arm" "$layout" >probe.phase
     suffix=$(basename "$job" | cut -d. -f2)
     name=task18-compact-dispatch-$arm-$layout-$suffix
     provider=/package/packages/vendors/task18_xllm_compact
     mkdir -p "$job/results/$arm-$layout/ascend"
-    arguments=()
-    if [[ "$arm" == clamp10 ]]; then
-        arguments+=(--clamp10)
+    opp="$provider"
+    if [[ "$kind" == paired ]]; then
+        opp="$provider:$incumbent_provider"
+        probe=(/probe/compare_small_row_fuseep_ep16.py "$incumbent_binding"
+               "$incumbent_provider/op_api/lib/libcust_opapi.so" "/binding/$binding" /output)
+    else
+        probe=(/probe/probe_compact_dispatch_ep16.py "$provider" "/binding/$binding" /output
+               --layout "$layout" --route-width "$route_width")
+        if [[ "$arm" == clamp10 ]]; then
+            probe+=(--clamp10)
+        fi
     fi
     status=0
     timeout --kill-after=30 600 docker run --rm --runtime ascend --network host --name "$name" \
@@ -111,12 +136,10 @@ for configuration in reference:packed clamp10:packed clamp10:per-expert; do
         -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
         -e HCCL_OP_EXPANSION_MODE=AIV -e HCCL_BUFFSIZE=1024 -e HCCL_IF_BASE_PORT=62004 \
         -e HCCL_CONNECT_TIMEOUT=120 -e HCCL_EXEC_TIMEOUT=90 -e ASCEND_PROCESS_LOG_PATH=/output/ascend \
-        -e "ASCEND_CUSTOM_OPP_PATH=$provider" \
+        -e "ASCEND_CUSTOM_OPP_PATH=$opp" "${incumbent_mount[@]}" \
         -v "$native/package-$arm:/package:ro" -v "$bridge:/binding:ro" -v "$job:/probe:ro" \
         -v "$job/results/$arm-$layout:/output" --entrypoint python3 "$image" \
-        -B /probe/clone3_compat_exec.py python3 -Bu /probe/run_compact_probe_ranks.py \
-        /probe/probe_compact_dispatch_ep16.py \
-        "$provider" "/binding/$binding" /output --layout "$layout" --route-width "$route_width" "${arguments[@]}" \
+        -B /probe/clone3_compat_exec.py python3 -Bu /probe/run_compact_probe_ranks.py "${probe[@]}" \
         >"$arm-$layout.log" 2>&1 || status=$?
     if [[ $(docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null || true) == true ]]; then
         docker wait "$name" >"$arm-$layout.wait" || true

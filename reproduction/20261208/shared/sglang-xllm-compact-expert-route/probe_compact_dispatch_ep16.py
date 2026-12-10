@@ -45,20 +45,20 @@ def swiglu(value, clamp_enabled):
     return gate * linear / (1.0 + exp(-gate))
 
 
-def create_weights(torch, torch_npu, layout, device):
-    gate_up = torch.zeros((PER_RANK, HIDDEN, 2 * INTERMEDIATE), dtype=torch.int8, device=device)
-    down = torch.zeros((PER_RANK, INTERMEDIATE, HIDDEN), dtype=torch.int8, device=device)
+def create_weights(torch, torch_npu, layout, device, experts=PER_RANK):
+    gate_up = torch.zeros((experts, HIDDEN, 2 * INTERMEDIATE), dtype=torch.int8, device=device)
+    down = torch.zeros((experts, INTERMEDIATE, HIDDEN), dtype=torch.int8, device=device)
     gate_up[:, 0, 0] = 1
     gate_up[:, 0, INTERMEDIATE] = 1
     down[:, 0, 0] = 1
-    gate_scales = torch.ones((PER_RANK, 2 * INTERMEDIATE), dtype=torch.float32, device=device)
-    down_scales = torch.ones((PER_RANK, HIDDEN), dtype=torch.float32, device=device)
+    gate_scales = torch.ones((experts, 2 * INTERMEDIATE), dtype=torch.float32, device=device)
+    down_scales = torch.ones((experts, HIDDEN), dtype=torch.float32, device=device)
     packed_gate = torch_npu.npu_format_cast(gate_up, FRACTAL_NZ)
     packed_down = torch_npu.npu_format_cast(down, FRACTAL_NZ)
     if layout == "per-expert":
         views = []
         for packed in (packed_gate, packed_down):
-            expert_views = [packed.select(0, index) for index in range(PER_RANK)]
+            expert_views = [packed.select(0, index) for index in range(experts)]
             storage_pointer = packed.untyped_storage().data_ptr()
             assert all(view.untyped_storage().data_ptr() == storage_pointer for view in expert_views)
             assert all(view.storage_offset() == index * view.numel()
