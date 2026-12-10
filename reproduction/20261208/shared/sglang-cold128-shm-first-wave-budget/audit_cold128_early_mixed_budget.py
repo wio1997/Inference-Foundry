@@ -12,13 +12,13 @@ ACCEPTED = "b6ecccedc7dda2e70628c3e1c647a1dc793c19ab4312241af4c67cc4b71e748c"
 TARGETS = "f48b36767348322d94e27e5ffdeca4e1b678ea334973276725553a814627c848"
 
 
-def audit(accepted, matrix_path, replay, formal, timeline):
+def audit(accepted, matrix_path, replay, formal, timeline, accepted_pin=ACCEPTED, target_pin=TARGETS):
     target_bytes = matrix_path.read_bytes()
-    assert sha256(target_bytes).hexdigest() == TARGETS
+    assert sha256(target_bytes).hexdigest() == target_pin
     reference, = (p["metrics"] for p in json.loads(target_bytes)["profiles"] if p["input_tokens"] == PROFILE)
     goals = {key: value["fusion_target"] for key, value in reference.items()}
     rows, digest = formal(accepted, timeline, PROFILE)
-    assert digest == ACCEPTED and len(rows) == 32
+    assert digest == accepted_pin and len(rows) == 32
 
     ordered = sorted(rows.values(), key=lambda times: times[0])
     start = ordered[0][0]
@@ -49,7 +49,7 @@ def audit(accepted, matrix_path, replay, formal, timeline):
 
     return {
         "scope": "Conditional client time-axis replay; only the mixed part of selected no-frame intervals is removed. Request order, token counts and all other time remain fixed. Gaps are not attributed to a device component.",
-        "accepted_phases_sha256": digest, "joint_targets_sha256": TARGETS,
+        "accepted_phases_sha256": digest, "joint_targets_sha256": target_pin,
         "first_wave_last_first_token_s": boundary, "original": original, "targets": goals,
         "before_initial_wave_finished_prefill": summary(early),
         "after_initial_wave_finished_prefill": summary(late),
@@ -61,7 +61,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("accepted", "matrix", "replay", "formal", "timeline"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--accepted-sha256", default=ACCEPTED)
+    parser.add_argument("--targets-sha256", default=TARGETS)
     args = parser.parse_args()
     print(json.dumps(audit(args.accepted, args.matrix, run_path(str(args.replay)),
-                           run_path(str(args.formal))["formal"], run_path(str(args.timeline))["load_times"]),
+                           run_path(str(args.formal))["formal"], run_path(str(args.timeline))["load_times"],
+                           args.accepted_sha256, args.targets_sha256),
                      indent=2))
