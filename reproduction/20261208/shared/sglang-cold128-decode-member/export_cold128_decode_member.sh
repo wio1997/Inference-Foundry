@@ -37,8 +37,10 @@ mapfile -t files < <(python3 -B -c \
 (( ${#files[@]} == 2 ))
 nice -n 15 python3 -B "$tools/analyse_ascend_profile.py" "${files[1]}" \
     --work "$out/python" --cann-root "$cann" >"$out/export.json" 2>"$out/export.log"
-mapfile -t views < <(python3 -B -c \
-    'import json,sys; x=json.load(open(sys.argv[1])); print(x["trace_view"]); print(x["kernel_details"])' "$out/export.json")
-(( ${#views[@]} == 2 ))
-nice -n 15 python3 -B "$tools/summarize_sglang_decode_graph_replay.py" "${files[0]}" "${views[@]}" >"$out/graph-replay.json.next"
+mapfile -t views < <(find "$out/python" -type f -name trace_view.json)
+(( ${#views[@]} == 1 ))
+kernels="${views[0]%/*}/kernel_details.csv"
+[[ -s "${views[0]}" && -s "$kernels" ]]
+nice -n 15 python3 -B "$tools/summarize_sglang_decode_graph_replay.py" \
+    "${files[0]}" "${views[0]}" "$kernels" >"$out/graph-replay.json.next"
 mv -f -- "$out/graph-replay.json.next" "$out/graph-replay.json"
