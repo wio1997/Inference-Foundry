@@ -55,7 +55,8 @@ if __name__ == "__main__":
     for arg in ("pair_audit", "accepted", "tools", "replay"):
         p.add_argument(arg, type=Path)
     p.add_argument("--comparison", default="deterministic_all_reduce_vs_original",
-                   choices=("deterministic_all_reduce_vs_original", "reduce_scatter_vs_deterministic_all_reduce"))
+                   choices=("deterministic_all_reduce_vs_original", "reduce_scatter_vs_deterministic_all_reduce",
+                            "scoped_vs_global"))
     a = p.parse_args()
     print(json.dumps(estimate(a.pair_audit, a.accepted, a.tools, a.replay, a.comparison),
                      indent=2, allow_nan=False))
