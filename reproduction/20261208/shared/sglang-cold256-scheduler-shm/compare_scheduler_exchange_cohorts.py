@@ -71,7 +71,11 @@ def compare(control, candidate, profile, pair_path, formal, load_times):
     old_text, new_text = {}, {}
     old, old_sha = formal(a, load_times, profile, predictions=old_text)
     new, new_sha = formal(b, load_times, profile, predictions=new_text)
-    assert (old_sha, new_sha) == (pair["control_accepted_sha256"], pair["candidate_accepted_sha256"])
+    if "dynamic_batch_tokenizer" in pair:
+        expected = tuple(pair[key]["accepted_phases_sha256"] for key in ("baseline", "dynamic_batch_tokenizer"))
+    else:
+        expected = (pair["control_accepted_sha256"], pair["candidate_accepted_sha256"])
+    assert (old_sha, new_sha) == expected
     assert old.keys() == new.keys() and len(old) == 32
     initial = [set(sorted(d, key=lambda k: d[k][0])[:16]) for d in (old, new)]
     shared = initial[0] & initial[1]
