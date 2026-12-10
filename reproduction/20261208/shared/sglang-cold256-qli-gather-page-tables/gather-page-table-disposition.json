@@ -1,0 +1,66 @@
+{
+  "scope": "同一镜像原页表准备和反查写入候选，CPU解释器与真实910C逐字段验证。",
+  "coverage": "8组实际设备输入均等值，含小形状、全部无效候选、两种长前缀稀疏样本和均匀样本。每组A-B-B-A，每臂每次6个事件样本。",
+  "timings_ms": [
+    {
+      "rows": 2048,
+      "causal_end": 196608,
+      "candidate_blocks": 2048,
+      "distribution": "uniform",
+      "exact_fields": [
+        "logical",
+        "physical",
+        "virtual_candidates",
+        "used_keys",
+        "cu_query",
+        "group_capacity"
+      ],
+      "baseline_ms": 10.961864948272705,
+      "candidate_ms": 21.487329959869385
+    },
+    {
+      "rows": 2048,
+      "causal_end": 262144,
+      "candidate_blocks": 2048,
+      "distribution": "sparse",
+      "exact_fields": [
+        "logical",
+        "physical",
+        "virtual_candidates",
+        "used_keys",
+        "cu_query",
+        "group_capacity"
+      ],
+      "baseline_ms": 11.786284923553467,
+      "candidate_ms": 15.296570062637329
+    },
+    {
+      "rows": 2048,
+      "causal_end": 262137,
+      "candidate_blocks": 2048,
+      "distribution": "sparse",
+      "exact_fields": [
+        "logical",
+        "physical",
+        "virtual_candidates",
+        "used_keys",
+        "cu_query",
+        "group_capacity"
+      ],
+      "baseline_ms": 11.781414985656738,
+      "candidate_ms": 15.320940017700195
+    }
+  ],
+  "perturbation": "同一个候选位图、前缀和候选映射，只替换原页表输出构建。",
+  "decision": "保留Torch页表准备，不将反查写入加入正式配方。",
+  "node": "bm-jn-zs-zone1-910C-64G-10-169",
+  "physical": 1,
+  "logical": 2,
+  "device_exit": 0,
+  "idle_physical_devices_after": 8,
+  "evidence_sha256": {
+    "device.log": "9cc73f8f7a6ba47be4d14c70d3d2e9f758757a71315810eaf674ea689a08201e",
+    "npu-before.txt": "1eeb05974d7c745f2eaa4025944df48eb89e28e9dc3ad2b850e2987c36468e57",
+    "npu-after.txt": "6dc14954cff7339684074c799efd069f6608de577786e79fb209882cd9700571"
+  }
+}

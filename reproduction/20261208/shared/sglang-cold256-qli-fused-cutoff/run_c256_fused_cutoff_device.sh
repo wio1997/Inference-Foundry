@@ -10,6 +10,7 @@ physical=${4:-0}
 [[ "$physical" =~ ^[0-7]$ ]]
 logical=$((2 * physical))
 mode=${5:-runtime}
+fixture=${6:-cutoff}
 cd "$job"
 exec {guard}>probe.lock
 flock -n "$guard"
@@ -34,6 +35,16 @@ case "$mode" in
         ;;
     *) exit 64 ;;
 esac
+case "$fixture" in
+    cutoff)
+        probe=(/proof/check_c256_fused_cutoff.py /proof/reference --device npu --timing --receipt /proof/device.json)
+        ;;
+    gather-pages)
+        probe=(/proof/check_gather_page_tables.py /proof/reference/qli_virtual_pages.py
+               /proof/qli_virtual_pages_gathered.py --device npu --receipt /proof/device.json)
+        ;;
+    *) exit 64 ;;
+esac
 printf 'acquiring-%s-%s\n' "$scope" "$physical" >probe.phase
 acquire_910c_node "$pool" "$job/npu-before.txt" 90 "$scope" "$physical"
 task18_910c_node_idle "$job/npu-before.txt" 4096
@@ -53,8 +64,8 @@ timeout --kill-after=20 420 docker run --rm "${access[@]}" --network none --name
         set -e
         source /usr/local/Ascend/cann-9.2.0/set_env.sh
         export LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:${LD_LIBRARY_PATH:-}
-        exec python3 -B /proof/check_c256_fused_cutoff.py /proof/reference --device npu --timing --receipt /proof/device.json
-    ' >device.log 2>&1 || status=$?
+        exec python3 -B "$@"
+    ' _ "${probe[@]}" >device.log 2>&1 || status=$?
 if docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null | grep -qx true; then
     docker wait "$name" >container.wait || true
 fi
