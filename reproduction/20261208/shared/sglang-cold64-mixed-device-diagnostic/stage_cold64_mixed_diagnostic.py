@@ -27,22 +27,27 @@ IMAGE = "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
 BINDER_SHA = "8974123c1def3acc1c5b78fca0403c4e0a7abaaba57583432acc52a815d0a771"
 
 
-def stage(reference, candidate, observers, original_binder, completion, target_path, profiler):
+def stage(reference, candidate, observers, original_binder, completion, target_path, profiler, *,
+          pins=PIN, copy_inputs=immutable_inputs, require_external_runner=True,
+          name_prefix="task18-sglang-cold64-mixed-trace"):
     assert (reference/"formal.exit").read_text().strip()=="0"
-    assert all(digest(reference/name)==checksum for name,checksum in PIN.items())
+    assert all(digest(reference/name)==checksum for name,checksum in pins.items())
     assert all(digest(observers/name)==checksum for name,checksum in OBSERVERS.items())
     assert digest(original_binder)==BINDER_SHA and not any(candidate.iterdir())
     original=shlex.split((reference/"launch.sh").read_text())
     flag="SGLANG_G95_MAPPING_AUDIT_PLAN="
     plan,=(Path(arg.removeprefix(flag)).relative_to("/task") for arg in original if arg.startswith(flag))
     output=Path(json.loads((reference/"runtime"/plan).read_bytes())["output_dir"]).relative_to("/task")
-    inputs,seeds=immutable_inputs(reference,candidate,original,output)
+    inputs,seeds=copy_inputs(reference,candidate,original,output)
     # This read-only runner is frozen by the selected launch overlay, which
     # was added after the original transport inventory.
     external=reference/GRAPH_RUNNER
-    assert digest(external)==GRAPH_RUNNER_SHA
-    (candidate/GRAPH_RUNNER).parent.mkdir(parents=True,exist_ok=True)
-    copyfile(external,candidate/GRAPH_RUNNER)
+    pinned_external = []
+    if require_external_runner or external.exists():
+        assert digest(external)==GRAPH_RUNNER_SHA
+        (candidate/GRAPH_RUNNER).parent.mkdir(parents=True,exist_ok=True)
+        copyfile(external,candidate/GRAPH_RUNNER)
+        pinned_external.append(candidate/GRAPH_RUNNER)
     (candidate/"runtime/baseline/sglang").mkdir(parents=True,exist_ok=True)
     (candidate/"runtime/request-trace").mkdir()
     overlay=candidate/"trace-overlay"
@@ -54,7 +59,7 @@ def stage(reference, candidate, observers, original_binder, completion, target_p
     target=json.loads(target_path.read_bytes())
     rid=target["target_request_id"]
     run_args=original.copy()
-    name="task18-sglang-cold64-mixed-trace-"+candidate.name.rsplit(".",1)[-1]
+    name=name_prefix+"-"+candidate.name.rsplit(".",1)[-1]
     run_args[run_args.index("--name")+1]=name
     label,=(i for i,v in enumerate(run_args) if v.startswith("task18.run="))
     run_args[label]="task18.run="+name
@@ -93,7 +98,7 @@ def stage(reference, candidate, observers, original_binder, completion, target_p
     review.write_text(json.dumps(details,indent=2)+"\n")
     manifest=candidate/"inputs.sha256"
     entries=read_manifest(manifest)
-    for path in [candidate/"name",launcher,review,candidate/GRAPH_RUNNER,*sorted(overlay.iterdir())]:
+    for path in [candidate/"name",launcher,review,*pinned_external,*sorted(overlay.iterdir())]:
         entries[path.relative_to(candidate).as_posix()]=digest(path)
     manifest.write_text("".join(f"{entries[p]}  {p}\n" for p in sorted(entries)))
 
@@ -108,8 +113,8 @@ def stage(reference, candidate, observers, original_binder, completion, target_p
     (candidate/"rid-binding.json").write_text(json.dumps(result,indent=2)+"\n")
     subprocess.run(["sha256sum","--check","--strict","--quiet",manifest.name],check=True,cwd=candidate)
     subprocess.run(["bash","-n",str(launcher)],check=True)
-    return {"scope":"Timing and device diagnostic only. The model, request inputs, placement and serving arguments equal the cold64 control.",
-            "reference_launch_sha256":PIN["launch.sh"],"candidate_launch_sha256":digest(launcher),
+    return {"scope":"Timing and device diagnostic only. The model, request inputs, placement and serving arguments equal the reference.",
+            "reference_launch_sha256":pins["launch.sh"],"candidate_launch_sha256":digest(launcher),
             "frozen_inputs_copied":inputs,"compile_seed_files":seeds,"profiler_sha256":digest(profiler),
             "rid_binding":result}
 
