@@ -47,9 +47,12 @@ def analyze(member_file, trace_file, kernels_file):
         marker, = (event for event in ranged if event.get("cat") == "cpu_op" and event.get("name") == label)
         assert str(marker["pid"]) == str(member["pid"])
         start, finish = span(marker)
+        # CANN assigns the ACL lane a synthetic PID while retaining the worker's
+        # OS TID, both as the event's thread and in the recorded call arguments.
         launches = [event for event in ranged
                     if event.get("name") == "AscendCL@aclmdlRIExecuteAsync"
-                    and event.get("pid") == marker["pid"] and event.get("tid") == marker["tid"]
+                    and str(event.get("tid")) == str(marker["tid"])
+                    and str(event.get("args", {}).get("Thread Id")) == str(marker["tid"])
                     and start <= span(event)[0] < span(event)[1] <= finish]
         reports[phase] = {"host_marker_ms": float((finish - start) / 1000), "graphs": []}
         for launch in launches:
