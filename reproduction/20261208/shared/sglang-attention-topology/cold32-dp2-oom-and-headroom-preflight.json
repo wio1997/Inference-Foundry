@@ -1,0 +1,50 @@
+{
+  "trial_exit": 1,
+  "server_log_sha256": "ac0e98c093f0e1c5f4577bf773badadc719777569198ed6f51b2bf47132d7c8b",
+  "owned_windows": [
+    {
+      "tag": "32768_warmup_before",
+      "own": 17,
+      "foreign_count": 0
+    },
+    {
+      "tag": "32768_warmup_during",
+      "own": 5,
+      "foreign_count": 4
+    }
+  ],
+  "qli_16384_dispatch_ranks": [
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "target_verify_graph_captures": 16,
+  "draft_verify_graph_captures": 16,
+  "failing_workspace": "Engram rotation, g33/engram_npu_uva.py line 165, x.float().reshape(-1, 32) @ rotation.T",
+  "first_npu_allocator_error": "Tried to allocate 82.00 MiB (NPU 8; 61.27 GiB total capacity; 53.63 GiB already allocated; 53.63 GiB current active; 410.18 MiB free; 53.95 GiB reserved in total by PyTorch).If reserved memory is >> allocated memory try setting max_split_size_mb to avoid fragmentation.",
+  "formal_score_available": false,
+  "cpu_candidate": {
+    "baseline_launch_sha256": "cb27abd2af5cde081e733cfb3f295a8247ef01e1adcf4abb0869262b967d366f",
+    "candidate_launch_sha256": "046ccc7e56de0a79d55152d10bbe1d765d9601e663f0a2e7b1ce59004cb5e426",
+    "gate_source_sha256": "e1d1a3ede48fd3e476c361aa2a8618a26fa6119161a7bf82697623d63d5968cf",
+    "env_contrast": {
+      "SGLANG_NPU_ENGRAM_GATE_CHUNK_ROWS": [
+        1024,
+        256
+      ]
+    },
+    "gate_tensor_allocation_mib": [
+      80,
+      20
+    ]
+  },
+  "device_launched_for_followup": false,
+  "scope": "One Ascend 910C exploratory TP8 x DP2, EP16 cold32K. QLI dispatch was logged on the eight ranks of one attention group. No full-group parity receipt or score was produced.",
+  "failure_order": "A3 runtime logged the first 82 MiB allocation failure during warmup before the client ownership assertion. The initial sample had no external NPU process and the later sample identified four foreign PIDs. External stop or kill attribution is unresolved, and the node was left unreclaimed.",
+  "candidate_scope": "CPU staged against the actual failed launcher and pinned mounted source. The sole launcher change reduces row batch 1024 to 256. Raw FP32 dense product result is 80 to 20 MiB; observed allocator charge may differ. Device correctness, total peak and throughput remain unverified."
+}
