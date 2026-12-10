@@ -59,12 +59,13 @@ def copy_table(mapping, source):
     return pages
 
 
-def sync_errors(group, error):
-    errors = [None] * group.world_size
-    dist.all_gather_object(errors, error, group=group.cpu_group)
-    failures = [(rank, message) for rank, message in enumerate(errors) if message]
+def gather_state(group, error, value=None):
+    states = [None] * group.world_size
+    dist.all_gather_object(states, (error, value), group=group.cpu_group)
+    failures = [(rank, message) for rank, (message, _) in enumerate(states) if message]
     if failures:
         raise RuntimeError(f"Engram replica setup failed: {failures}")
+    return [value for _, value in states]
 
 
 def create_or_refresh_replica(table, current, rows, width, device, label):
@@ -92,8 +93,7 @@ def create_or_refresh_replica(table, current, rows, width, device, label):
             if current is None and fd is not None:
                 os.close(fd)
             error = str(exc)
-    sync_errors(group, error)
-    pid, owner_fd = group.broadcast_object(owner, src=OWNER)
+    pid, owner_fd = gather_state(group, error, owner)[OWNER]
 
     replica = current
     error = None
@@ -106,5 +106,5 @@ def create_or_refresh_replica(table, current, rows, width, device, label):
             replica = Replica(fd, mapping, make_pointer_tables(address, rows, width, device))
         except (OSError, RuntimeError, ValueError) as exc:
             error = str(exc)
-    sync_errors(group, error)
+    gather_state(group, error)
     return replica
