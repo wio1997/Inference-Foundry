@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 
-def build(root):
+def build(root, static_logging=None):
     from torch.utils.cpp_extension import load
     import torch_npu
 
@@ -16,13 +16,23 @@ def build(root):
     output = root / "torch-build"
     output.mkdir(exist_ok=True)
     os.environ["MAX_JOBS"] = "1"
+    includes = [str(root), str(npu / "include"), str(npu / "include/third_party/op-plugin"),
+                str(cann / "include")]
+    cflags = ["-O2", "-fvisibility=hidden"]
+    ldflags = [f"-L{npu / 'lib'}", f"-L{cann / 'lib64'}", "-ltorch_npu", "-ldl"]
+    if static_logging is None:
+        ldflags.append("-lglog")
+    else:
+        archive = (static_logging / "lib/libglog.a").resolve(strict=True)
+        includes.append(str(static_logging / "include"))
+        cflags.extend(("-DGLOG_STATIC_DEFINE=1", "-DC10_USE_GLOG=1"))
+        ldflags.extend((str(archive), "-Wl,--exclude-libs,libglog.a"))
     binding = load(
         name="task18_compact_dispatch_probe",
         sources=[str(root / "dispatch_probe_module.cpp")],
-        extra_cflags=["-O2", "-fvisibility=hidden"],
-        extra_include_paths=[str(root), str(npu / "include"),
-                             str(npu / "include/third_party/op-plugin"), str(cann / "include")],
-        extra_ldflags=[f"-L{npu / 'lib'}", f"-L{cann / 'lib64'}", "-ltorch_npu", "-lglog", "-ldl"],
+        extra_cflags=cflags,
+        extra_include_paths=includes,
+        extra_ldflags=ldflags,
         build_directory=str(output),
         verbose=False,
     )
@@ -39,5 +49,13 @@ def build(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--static-logging", type=Path)
+    parser.add_argument("--receipt", type=Path)
     args = parser.parse_args()
-    print(json.dumps(build(args.root.resolve(strict=True)), indent=2))
+    receipt = json.dumps(build(args.root.resolve(strict=True), args.static_logging), indent=2) + "\n"
+    if args.receipt is None:
+        print(receipt, end="")
+    else:
+        pending = args.receipt.with_suffix(".next")
+        pending.write_text(receipt)
+        pending.replace(args.receipt)

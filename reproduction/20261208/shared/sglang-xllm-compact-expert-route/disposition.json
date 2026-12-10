@@ -1,6 +1,9 @@
 {
   "source": "xLLM PR #3011 W8A8 DispatchGmmCombineDecode and grouped matmul SwiGLU code from the project-pinned tree.",
-  "cold128_active_dispatch_shapes": [32, 2048],
+  "cold128_active_dispatch_shapes": [
+    32,
+    2048
+  ],
   "xllm_tiler_sha256": "1de5575d98ae7a1f3e518f6bc4d026f50c3eb2b6646e56c132de81d03d5805c5",
   "xllm_clamp_reference_sha256": "7315b2cd4a6c69136fd93e74e72c59c4e9e3772403e8eb5debbd38d6403ba5da",
   "tiler_constraints": "The donor limits each sender to 256 rows and each rank's routed experts to half the platform AIV count. With 48 AIV lanes that gives 24 experts. The current EP16 placement uses 25 slots per rank. Use the donor for the small-row path only, with the wider path still served by the incumbent.",
@@ -8,7 +11,9 @@
   "epilogue": "The isolated W8A8 candidate applies the same upper gate and symmetric linear clamp as the donor grouped-MatMul implementation. The exact emitted branch passed 576 finite FP32 element checks using CPU stand-ins for AscendC operations.",
   "build_status": "ARM64 CANN 9.3 P256 built and installed both reference and clamp10 packages for the exact BF16/W8A8/NZ signature. Eleven of thirteen package files are byte-identical. The compiled kernel object and its kernel metadata are the two differences. The independent Torch NPU bridge compiled and imported without an accelerator workload.",
   "build_recovery": "The local Docker 20.10.8 policy returns EPERM for clone3. A deny-only filter returning ENOSYS makes glibc fall back while keeping the default policy. GNU Make works with that filter. The SDK-generated Ninja file failed on a dollar escape. Compiling only the retained signature avoids unrelated variants in this diagnostic build.",
-  "device_status": "The path-list recovery reached the reference ACLNN workspace call on 10-106. CANN rejected ND weights against the selected NZ signature. The probe now enables TorchNPU internal formats before allocation, checks observed NZ format before submitting the operator, and uses zero-copy per-expert views for its list case. A direct rank launcher fails fast on a worker error. The corrected run is queued after the prior launcher exits. EP16 numeric and timing results remain pending.",
+  "device_status": "True NZ inputs reached the reference kernel in three EP16 cases. Every case reported ACL error 507015. The row-max vector reduction for a width of 1152 uses an unaligned offset of 144 bytes. After folding the remaining 128 columns into a power-of-two prefix, all 16 ranks passed analytic output and route count checks for 32, 20 and 5 rows in packed reference, packed clamp10 and per-expert clamp10.",
   "nz_views": "On 10-103 with the pinned SGLang CANN 9.2 runtime, both expert weight shapes supported select and narrow/squeeze. All 12 checked slices had format 29, preserved storage and expected offset, and reproduced their logical values.",
-  "sglang_weight_adapter": "The layer-20 rank-6 fixture tested the 24-slot adapter with 46 zero-copy weight views, two supplied relocated tensors, 48 exact scale vectors decoded from mode-2 INT64 containers, and 12 active or padded route indices. Tests used synthetic weights of the real shapes and the real placement map. They cover TorchNPU views, scale conversion and local assembly. Producer-to-consumer ACLNN list behavior and the real checkpoint relocation loader remain separate verification items."
+  "sglang_weight_adapter": "The layer-20 rank-6 fixture tested the 24-slot adapter with 46 zero-copy weight views, two supplied relocated tensors, 48 exact scale vectors decoded from mode-2 INT64 containers, and 12 active or padded route indices. Tests used synthetic weights of the real shapes and the real placement map. They cover TorchNPU views, scale conversion and local assembly. Producer-to-consumer ACLNN list behavior and the real checkpoint relocation loader remain separate verification items.",
+  "sglang92_binding": "A bridge compiled in the pinned CANN 9.2 SGLang image with statically linked glog imports both bindings. The same image loads the exact CANN 9.3 provider and resolves the workspace and execution symbols. Runtime compatibility still requires an NPU check.",
+  "row_bounds": "For the 2304-column quant tile, seven row strides are allocated. The baseline continuous Max mask selects eight rows. The bounded candidate uses tileRow times eight lanes for the interleaved Max and keeps the separate WholeReduceMax mask. prepare_aligned_quant_reduction.py --bound-rows verifies the resulting address bounds. Bounded NPU runs are pending."
 }

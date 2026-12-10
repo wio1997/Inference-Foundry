@@ -10,6 +10,20 @@ pool=$(realpath -e "$5")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$6")
 preceding_probe=${7:-}
+route_width=${8:-6}
+runtime=${9:-xllm93}
+[[ "$route_width" == 6 || "$route_width" == 8 ]]
+case "$runtime" in
+    xllm93)
+        image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
+        bridge_check=build
+        ;;
+    sglang92)
+        image=sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
+        bridge_check=verify
+        ;;
+    *) exit 64 ;;
+esac
 cd "$job"
 exec {guard}>probe.lock
 flock -n "$guard"
@@ -36,12 +50,12 @@ wait_job() {
 
 printf 'waiting-for-cann-packages\n' >probe.phase
 wait_job "$native" build
-wait_job "$bridge" build
-[[ $(cat "$native/build.exit") == 0 && $(cat "$bridge/build.exit") == 0 ]]
+wait_job "$bridge" "$bridge_check"
+[[ $(cat "$native/build.exit") == 0 && $(cat "$bridge/$bridge_check.exit") == 0 ]]
 for arm in reference clamp10; do
     (cd "$native" && sha256sum --check --strict --quiet "$arm.output.sha256")
 done
-binding=$(python3 -B - "$bridge" <<'PY'
+binding=$(python3 -B - "$bridge" "$native" "$runtime" <<'PY'
 from hashlib import sha256
 from pathlib import Path
 import json
@@ -51,6 +65,12 @@ data = json.loads((root / "binding-build.json").read_bytes())
 file = (root / data["compiled_binding"]).resolve(strict=True)
 file.relative_to(root)
 assert sha256(file.read_bytes()).hexdigest() == data["sha256"]
+if sys.argv[3] == "sglang92":
+    verified = json.loads((root / "sglang92-binding-verified.json").read_bytes())
+    assert verified["binding_sha256"] == data["sha256"]
+    for arm in ("reference", "clamp10"):
+        api = Path(sys.argv[2]) / f"package-{arm}/packages/vendors/task18_xllm_compact/op_api/lib/libcust_opapi.so"
+        assert sha256(api.read_bytes()).hexdigest() == verified["opapi_sha256"]
 print(data["compiled_binding"])
 PY
 )
@@ -69,8 +89,8 @@ fi
 source ./acquire_910c_node.sh
 TASK18_MAX_IDLE_HBM_MIB=16384 acquire_910c_node "$pool" "$job/npu-before.txt" 900
 [[ -z $(ss -Hl 'sport = :29597') ]]
-image=sha256:344fde946796c9099acc1723b0457baa60a1df8de31b649fa0f283f40972d06c
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
+printf '%s\n' "$image" >runtime.image
 
 for configuration in reference:packed clamp10:packed clamp10:per-expert; do
     IFS=: read -r arm layout <<<"$configuration"
@@ -88,6 +108,7 @@ for configuration in reference:packed clamp10:packed clamp10:per-expert; do
         --cpus=24 --memory=64g --ulimit core=0:0 --label task=TASK-18 --label "task18.run=$name" \
         -e ASCEND_VISIBLE_DEVICES=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 \
         -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e PYTHONDONTWRITEBYTECODE=1 \
+        -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
         -e HCCL_OP_EXPANSION_MODE=AIV -e HCCL_BUFFSIZE=1024 -e HCCL_IF_BASE_PORT=62004 \
         -e HCCL_CONNECT_TIMEOUT=120 -e HCCL_EXEC_TIMEOUT=90 -e ASCEND_PROCESS_LOG_PATH=/output/ascend \
         -e "ASCEND_CUSTOM_OPP_PATH=$provider" \
@@ -95,7 +116,7 @@ for configuration in reference:packed clamp10:packed clamp10:per-expert; do
         -v "$job/results/$arm-$layout:/output" --entrypoint python3 "$image" \
         -B /probe/clone3_compat_exec.py python3 -Bu /probe/run_compact_probe_ranks.py \
         /probe/probe_compact_dispatch_ep16.py \
-        "$provider" "/binding/$binding" /output --layout "$layout" "${arguments[@]}" \
+        "$provider" "/binding/$binding" /output --layout "$layout" --route-width "$route_width" "${arguments[@]}" \
         >"$arm-$layout.log" 2>&1 || status=$?
     if [[ $(docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null || true) == true ]]; then
         docker wait "$name" >"$arm-$layout.wait" || true

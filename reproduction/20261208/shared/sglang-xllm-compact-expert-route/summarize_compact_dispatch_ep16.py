@@ -9,7 +9,7 @@ from statistics import median
 
 
 RANKS = set(range(16))
-ROWS = (5, 20, 32)
+ROWS = (32, 20, 5)
 ARMS = (("reference-packed", "packed", False),
         ("clamp10-packed", "packed", True),
         ("clamp10-per-expert", "per-expert", True))
@@ -17,7 +17,7 @@ ARMS = (("reference-packed", "packed", False),
 
 def summarize(job):
     assert (job / "probe.exit").read_text().strip() == "0"
-    result, bindings = {}, set()
+    result, bindings, widths = {}, set(), set()
     for name, layout, clamp in ARMS:
         ranks, sources = {}, {}
         for path in sorted((job / "results" / name).glob("rank-*.json")):
@@ -27,6 +27,7 @@ def summarize(job):
             assert rank not in ranks and path.name == f"rank-{rank:02}.json"
             assert row["weight_layout"] == layout and row["clamp10"] is clamp
             assert tuple(case["rows"] for case in row["cases"]) == ROWS
+            widths.update(case["route_width"] for case in row["cases"])
             bindings.add(row["binding_sha256"])
             ranks[rank] = {case["rows"]: case for case in row["cases"]}
             sources[path.name] = sha256(raw).hexdigest()
@@ -43,8 +44,9 @@ def summarize(job):
                           "max_rank_stream_median_ms": max(elapsed)})
         result[name] = {"cases": cases, "rank_receipt_sha256": sources}
     binding, = bindings
+    width, = widths
     return {"scope": "One synthetic EP16 device suite. Rank timing summaries do not establish serving TPS.",
-            "binding_sha256": binding, "arms": result}
+            "binding_sha256": binding, "route_width": width, "arms": result}
 
 
 if __name__ == "__main__":
