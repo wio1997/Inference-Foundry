@@ -8,6 +8,7 @@ preceding=$(realpath -e "$3")
 pool=$(realpath -e "$4")
 legacy=$(realpath -e "$5")
 recipe=$(realpath -e "$6")
+base=$(realpath -e "$7")
 cd "$job"
 exec {guard}>trial.lock
 flock -n "$guard"
@@ -36,7 +37,7 @@ done
 printf 'staging-target-only-layer-replay\n' >trial.phase
 stage=$(mktemp -d "$job/diagnostic.XXXXXX")
 printf '%s\n' "$stage" >candidate.path
-python3 -B stage_cold64_layer_replay.py "$reference" "$stage" >launch-contrast.json
+PYTHONPATH="$(dirname "$reference")" python3 -B stage_cold64_layer_replay.py "$reference" "$base" "$stage" >launch-contrast.json
 printf 'running-target-only-layer-replay\n' >trial.phase
 bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$reference/smoke-reference" \
     "$pool" "$legacy" "$recipe" "" 65536 >diagnostic.log 2>&1

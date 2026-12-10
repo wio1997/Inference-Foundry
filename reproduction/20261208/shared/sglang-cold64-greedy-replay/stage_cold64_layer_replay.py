@@ -9,9 +9,6 @@ import shlex
 from shutil import copy2
 import subprocess
 
-from dp_sync_shm import SharedExchange
-
-
 PINS = {
     "inputs.sha256": "3cba0ff1fc0794d415271a723bf574e845f06c87e23a504ac600bd0d51dce796",
     "launch.sh": "c541447b0427db2807757adab41feb86ade131890cb03baaacc8f8059cba7ac2",
@@ -84,42 +81,33 @@ def seed(reference, candidate, args):
     return count
 
 
-def stage(reference, candidate):
+def normalized_launch(args, root):
+    result = [value.replace(str(root), "/reference-stage") for value in args]
+    result[result.index("--name") + 1] = "normalized"
+    label, = (i for i, value in enumerate(result) if value.startswith("task18.run="))
+    result[label] = "task18.run=normalized"
+    return result
+
+
+def stage(reference, base, candidate):
+    from stage_cold64_greedy_replay import prepare
+
     assert not any(candidate.iterdir())
     assert (reference / "formal.exit").read_text().strip() == "0"
     assert all(digest(reference / k) == v for k, v in PINS.items())
+    prepare(base, candidate, target_only=True)
     entries = {}
-    for line in (reference / "inputs.sha256").read_text().splitlines():
+    for line in (candidate / "inputs.sha256").read_text().splitlines():
         wanted, name = line.split(maxsplit=1)
-        path = reference / name
-        path.resolve(strict=True).relative_to(reference)
-        assert not path.is_symlink() and digest(path) == wanted
-        (candidate / name).parent.mkdir(exist_ok=True, parents=True)
-        copy2(path, candidate / name)
         entries[name] = wanted
     original = shlex.split((reference / "launch.sh").read_text())
-    args = original.copy()
-    for i, value in enumerate(original[1:], 1):
-        if original[i - 1] != "-v":
-            continue
-        host, dest, *mode = value.split(":")
-        source = Path(host)
-        if source.is_relative_to(reference):
-            target = candidate / source.relative_to(reference)
-            if source.is_dir():
-                target.mkdir(exist_ok=True, parents=True)
-            target.resolve(strict=True).relative_to(candidate)
-            args[i] = ":".join((str(target), dest, *mode))
+    args = shlex.split((candidate / "launch.sh").read_text())
+    assert normalized_launch(original, reference) == normalized_launch(args, candidate)
     pin, = (token.split(":")[0] for token in args if token.endswith(f":{DESTINATION}:ro"))
     model = Path(pin)
     model.write_text(bind(model))
     seeds = seed(reference, candidate, args)
 
-    shared = candidate / "runtime/dp-sync-shm"
-    state = shared / "exchange.bin"
-    assert not state.exists() and state.relative_to(candidate).as_posix() not in entries
-    exchange = SharedExchange(shared / "libdp_sync_shm.so", state, 16, 13, create=True)
-    exchange.close()
     probe = candidate / "runtime/greedy-replay"
     for name in (OBSERVER, WORKLOAD):
         copy2(Path(__file__).with_name(name), probe / name)
@@ -159,6 +147,7 @@ def stage(reference, candidate):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
+    parser.add_argument("base", type=Path)
     parser.add_argument("candidate", type=Path)
     a = parser.parse_args()
-    print(json.dumps(stage(a.reference.resolve(strict=True), a.candidate.resolve(strict=True)), indent=2))
+    print(json.dumps(stage(*(value.resolve(strict=True) for value in vars(a).values())), indent=2))
