@@ -70,10 +70,21 @@ def stage(control, candidate):
     (candidate / "runtime/baseline/sglang").mkdir(parents=True, exist_ok=True)
     subprocess.run(["bash", "-n", str(launcher)], check=True)
     subprocess.run(["sha256sum", "--check", "--quiet", "--strict", manifest.name], cwd=candidate, check=True)
+    reuse = candidate.parent / "validated-allocator-source.path"
+    reused = None
+    if reuse.is_file():
+        from seed_qualified_allocator_and_owner_cache import seed
+
+        donor = Path(reuse.read_text().strip()).resolve(strict=True)
+        proof = seed(candidate, donor, control)
+        receipt = candidate / "qualified-kernel-cache-reuse.json"
+        receipt.write_text(json.dumps(proof, indent=2) + "\n")
+        reused = {"groups": len(proof["cache_groups"]), "receipt_sha256": digest(receipt)}
     return {
         "scope": "128K only, one native serving flag, same image, datasets, worker layout and exact model.",
         "reference_launch_sha256": CONTROL, "candidate_launch_sha256": digest(launcher),
         "only_serving_arg_added": FLAG, "frozen_input_files": files, "compile_seed_files": seeds,
+        "allocator_and_owner_cache_reuse": reused,
     }
 
 

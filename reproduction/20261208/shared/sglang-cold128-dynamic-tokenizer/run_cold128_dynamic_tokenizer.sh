@@ -45,9 +45,12 @@ timeout --kill-after=15 300 docker run --rm --runtime runc --network none --cpus
     -e PYTHONPATH=/sgl-workspace/sglang/python -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
     -e ASCEND_VISIBLE_DEVICES=void -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
     -e TOKENIZERS_PARALLELISM=true -e RAYON_NUM_THREADS=4 \
+    -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro \
     -v "$model:/model:ro" -v "$dataset:/formal_input_131072.jsonl:ro" -v "$job:/diagnostic" \
     --entrypoint /bin/bash "$image" -c '
         set -e
+        source /usr/local/Ascend/cann-9.2.0/set_env.sh
+        export LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:${LD_LIBRARY_PATH:-}
         s=/sgl-workspace/sglang/python/sglang/srt
         printf "%s\n" \
             "edb5490cc635cad957df411b9d663152048ad180d054f707fd68d1c372babdfa  $s/managers/tokenizer_manager.py" \
