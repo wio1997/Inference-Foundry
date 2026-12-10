@@ -7,8 +7,8 @@ from pathlib import Path
 from runpy import run_path
 
 
-def estimate(pair_audit, accepted, tools, replay):
-    claim = json.loads(pair_audit.read_bytes())["deterministic_all_reduce_vs_original"]
+def estimate(pair_audit, accepted, tools, replay, comparison):
+    claim = json.loads(pair_audit.read_bytes())[comparison]
     math = run_path(str(replay))
     formal = run_path(str(tools / "audit_cann93_cold32_stream_tail.py"))["formal"]
     timeline = run_path(str(tools / "analyze_stream_timeline.py"))["load_times"]
@@ -41,6 +41,7 @@ def estimate(pair_audit, accepted, tools, replay):
     return {
         "accepted_phases_sha256": pin,
         "independent_score_sha256": sha256(pair_audit.read_bytes()).hexdigest(),
+        "comparison": comparison,
         "replay_code_sha256": sha256(replay.read_bytes()).hexdigest(),
         "observed": observed,
         "scenarios": scenarios,
@@ -53,5 +54,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for arg in ("pair_audit", "accepted", "tools", "replay"):
         p.add_argument(arg, type=Path)
+    p.add_argument("--comparison", default="deterministic_all_reduce_vs_original",
+                   choices=("deterministic_all_reduce_vs_original", "reduce_scatter_vs_deterministic_all_reduce"))
     a = p.parse_args()
-    print(json.dumps(estimate(a.pair_audit, a.accepted, a.tools, a.replay), indent=2, allow_nan=False))
+    print(json.dumps(estimate(a.pair_audit, a.accepted, a.tools, a.replay, a.comparison),
+                     indent=2, allow_nan=False))

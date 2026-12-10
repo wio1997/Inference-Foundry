@@ -15,6 +15,7 @@ case "${trace_args[*]}" in
     "--sublayers --attention --aligned-attention --deterministic-collectives") ;;
     "--sublayers --attention --aligned-attention --deterministic-collectives --row-reduce-scatter") ;;
     "--sublayers --attention --aligned-attention --row-reduce-scatter --aicpu-row-group") ;;
+    "--sublayers --attention --aligned-attention --aicpu-row-group --aicpu-row-all-reduce") ;;
     *) exit 64 ;;
 esac
 cd "$job"
@@ -55,7 +56,7 @@ summary_args=()
 case "${trace_args[*]}" in
     --sublayers) summary_args=(--require-sublayers) ;;
     "--sublayers --attention") summary_args=(--require-sublayers --require-attention --window-details) ;;
-    "--sublayers --attention --aligned-attention"|"--sublayers --attention --aligned-attention --deterministic-collectives")
+    "--sublayers --attention --aligned-attention"|"--sublayers --attention --aligned-attention --deterministic-collectives"|"--sublayers --attention --aligned-attention --aicpu-row-group --aicpu-row-all-reduce")
         summary_args=(--require-sublayers --require-aligned-attention --window-details)
         ;;
     "--sublayers --attention --aligned-attention --deterministic-collectives --row-reduce-scatter"|"--sublayers --attention --aligned-attention --row-reduce-scatter --aicpu-row-group")
@@ -63,7 +64,7 @@ case "${trace_args[*]}" in
         ;;
 esac
 python3 -B summarize_cold64_layer_replay.py "$stage/runtime/greedy-replay" "${summary_args[@]}" >layer-replay.json
-if [[ "${trace_args[*]}" == *--aicpu-row-group ]]; then
+if [[ " ${trace_args[*]} " == *" --aicpu-row-group "* ]]; then
     [[ $(grep -c 'TASK18_HC_AICPU_ROW_GROUP rank=' "$stage/runtime/baseline/sglang/server.log") == 16 ]]
 fi
 printf 'cold64-layer-replay-verified\n' >trial.phase
