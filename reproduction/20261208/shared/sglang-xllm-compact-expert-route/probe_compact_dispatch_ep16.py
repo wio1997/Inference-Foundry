@@ -53,13 +53,19 @@ def create_weights(torch, torch_npu, layout, device):
     down[:, 0, 0] = 1
     gate_scales = torch.ones((PER_RANK, 2 * INTERMEDIATE), dtype=torch.float32, device=device)
     down_scales = torch.ones((PER_RANK, HIDDEN), dtype=torch.float32, device=device)
+    packed_gate = torch_npu.npu_format_cast(gate_up, FRACTAL_NZ)
+    packed_down = torch_npu.npu_format_cast(down, FRACTAL_NZ)
     if layout == "per-expert":
-        return ([torch_npu.npu_format_cast(t.contiguous(), FRACTAL_NZ) for t in gate_up.unbind()],
-                list(gate_scales.unbind()),
-                [torch_npu.npu_format_cast(t.contiguous(), FRACTAL_NZ) for t in down.unbind()],
-                list(down_scales.unbind()))
-    return ([torch_npu.npu_format_cast(gate_up, FRACTAL_NZ)], [gate_scales],
-            [torch_npu.npu_format_cast(down, FRACTAL_NZ)], [down_scales])
+        views = []
+        for packed in (packed_gate, packed_down):
+            expert_views = [packed.select(0, index) for index in range(PER_RANK)]
+            storage_pointer = packed.untyped_storage().data_ptr()
+            assert all(view.untyped_storage().data_ptr() == storage_pointer for view in expert_views)
+            assert all(view.storage_offset() == index * view.numel()
+                       for index, view in enumerate(expert_views))
+            views.append(expert_views)
+        return views[0], list(gate_scales.unbind()), views[1], list(down_scales.unbind())
+    return [packed_gate], [gate_scales], [packed_down], [down_scales]
 
 
 def check_case(torch, dist, op, rank, device, group, inputs, weights, rows, clamp_enabled):
@@ -106,6 +112,7 @@ def run(args):
     import torch.distributed as dist
     import torch_npu
 
+    torch_npu.npu.config.allow_internal_format = True
     vendor = args.vendor.resolve(strict=True)
     opp_paths = os.environ["ASCEND_CUSTOM_OPP_PATH"].split(os.pathsep)
     assert vendor in {Path(path).resolve() for path in opp_paths if path}
@@ -126,6 +133,7 @@ def run(args):
         inputs[:, 0] = torch.tensor([AMPLITUDES[i % len(AMPLITUDES)] for i in range(max(ROW_COUNTS))],
                                     dtype=torch.bfloat16, device=device)
         weights = create_weights(torch, torch_npu, args.layout, device)
+        assert all(torch_npu.get_npu_format(weight) == FRACTAL_NZ for weight in weights[0] + weights[2])
         cases = [check_case(torch, dist, op, rank, device, group, inputs, weights, rows, args.clamp10)
                  for rows in ROW_COUNTS]
         libraries = [line.split()[-1] for line in Path("/proc/self/maps").read_text().splitlines()

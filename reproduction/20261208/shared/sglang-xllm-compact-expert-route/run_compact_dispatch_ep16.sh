@@ -93,8 +93,8 @@ for configuration in reference:packed clamp10:packed clamp10:per-expert; do
         -e "ASCEND_CUSTOM_OPP_PATH=$provider" \
         -v "$native/package-$arm:/package:ro" -v "$bridge:/binding:ro" -v "$job:/probe:ro" \
         -v "$job/results/$arm-$layout:/output" --entrypoint python3 "$image" \
-        -B /probe/clone3_compat_exec.py python3 -m torch.distributed.run --nproc_per_node=16 \
-        --master_addr=127.0.0.1 --master_port=29597 /probe/probe_compact_dispatch_ep16.py \
+        -B /probe/clone3_compat_exec.py python3 -Bu /probe/run_compact_probe_ranks.py \
+        /probe/probe_compact_dispatch_ep16.py \
         "$provider" "/binding/$binding" /output --layout "$layout" "${arguments[@]}" \
         >"$arm-$layout.log" 2>&1 || status=$?
     if [[ $(docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null || true) == true ]]; then
