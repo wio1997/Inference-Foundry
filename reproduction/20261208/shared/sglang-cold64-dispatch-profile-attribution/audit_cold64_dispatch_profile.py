@@ -50,6 +50,7 @@ def audit(receipt_path, profile, kernels):
     origin=time_us(events[ordered[0]],"ts")
     records=[]
     counters=defaultdict(list)
+    counters_by_rows=defaultdict(lambda:defaultdict(list))
     shapes=Counter()
     layout=[]
     for index in ordered:
@@ -72,6 +73,7 @@ def audit(receipt_path, profile, kernels):
             value=row[name].strip()
             if value not in ("","N/A","-","None"):
                 counters[name].append(float(value))
+                counters_by_rows[src_rows][name].append(float(value))
         records.append({
             "interval_start_ms":float((time_us(event,"ts")-origin)/1000),
             "duration_ms":float(time_us(event,"dur")/1000),
@@ -103,6 +105,10 @@ def audit(receipt_path, profile, kernels):
         "mode_device_duration_ms":summarize([record["duration_ms"] for record in records]),
         "duration_by_local_input_rows_ms":{str(k):summarize(v) for k,v in sorted(decomposition.items())},
         "sampled_kernel_counters":{k:summarize(counters[k]) for k in COUNTERS},
+        "sampled_counters_by_local_rows":{
+            str(rows): {k:summarize(counts[k]) for k in COUNTERS}
+            for rows,counts in sorted(counters_by_rows.items())
+        },
         "observed_geometry_counts":[{"sender_rows":key[0],"w13":key[1],"w2":key[2],"ids":key[3],
                                      "block":int(key[4]),"mixed_blocks":int(key[5]),"count":count}
                                     for key,count in sorted(shapes.items())],
