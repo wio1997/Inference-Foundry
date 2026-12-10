@@ -113,7 +113,15 @@ def read_arm(stage, expected, formal, load_times):
     results = {}
     for dp, rows in sorted(reports.items()):
         first_route = next(row["wall"]-start for row in routes if row["selected"] == dp)
-        results[dp] = cohort(rows, start, first_route)
+        if len(rows) > 64:
+            trailing = rows[64:]
+            assert all(row["wall_second"] == math.floor(cutoff) for row in trailing)
+            record = cohort(rows[:64], start, first_route)
+            assert record["milestones"][-1]["elapsed_from_first_request_s"][1] < cutoff - start
+            record["coarse_cutoff_refill_reports_excluded"] = len(trailing)
+        else:
+            record = cohort(rows, start, first_route)
+        results[dp] = record
     return {
         "accepted_phases_sha256":receipt_hash, "server_log_sha256":sha256(source).hexdigest(),
         "route_log_sha256":expected["route_log_sha256"], "first_refill_route_s":cutoff-start,
@@ -126,6 +134,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     for key in ("baseline", "candidate", "pair", "formal_reader", "timeline_reader"):
         cli.add_argument(key, type=Path)
+    cli.add_argument("--candidate-label", default="dynamic_batch_tokenizer")
     cfg = cli.parse_args()
     formal=run_path(str(cfg.formal_reader))["formal"]
     times=run_path(str(cfg.timeline_reader))["load_times"]
@@ -134,7 +143,7 @@ def main():
         "scope":"Bounded first-wave scheduler reporting timestamps. Each rank-zero TP leader reports its DP group. Cumulative input counts and report cadence are not request IDs, NPU kernel durations, or decode-only intervals.",
         "metrics_reporter_sha256":REPORTER_SHA256,
         "baseline":read_arm(cfg.baseline,pair["baseline"],formal,times),
-        "dynamic_batch_tokenizer":read_arm(cfg.candidate,pair["dynamic_batch_tokenizer"],formal,times),
+        cfg.candidate_label:read_arm(cfg.candidate,pair[cfg.candidate_label],formal,times),
     }
     print(json.dumps(result,indent=2))
 
