@@ -10,8 +10,8 @@ recipe=$(realpath -e "$5")
 profile=${6:-65536}
 previous=${7:-}
 case "$profile" in
-    65536) stage_script=stage_cold64_scheduler_shm.py ;;
-    131072) stage_script=stage_cold128_scheduler_shm.py ;;
+    65536) stage_script=(stage_cold64_scheduler_shm.py) ;;
+    131072|262144) stage_script=(stage_cold128_scheduler_shm.py) ;;
     *) exit 64 ;;
 esac
 cd "$job"
@@ -42,7 +42,10 @@ fi
 printf 'staging-cold%s-shared-scheduler-exchange\n' "$((profile / 1024))" >trial.phase
 stage=$(mktemp -d "$job/candidate.XXXXXX")
 printf '%s\n' "$stage" >candidate.path
-python3 -B "$stage_script" "$control" "$stage" dp_attn.py libdp_sync_shm.so >launch-contrast.json
+if [[ "$profile" != 65536 ]]; then
+    stage_script+=(--profile "$profile")
+fi
+python3 -B "${stage_script[@]}" "$control" "$stage" dp_attn.py libdp_sync_shm.so >launch-contrast.json
 printf 'running-cold%s-shared-scheduler-exchange\n' "$((profile / 1024))" >trial.phase
 bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$control/smoke-reference" \
     "$pool" "$legacy" "$recipe" "" "$profile" >formal.log 2>&1
