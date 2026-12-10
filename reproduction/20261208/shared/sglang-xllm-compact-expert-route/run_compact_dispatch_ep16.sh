@@ -9,6 +9,7 @@ previous=$(realpath -e "$4")
 pool=$(realpath -e "$5")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$6")
+preceding_probe=${7:-}
 cd "$job"
 exec {guard}>probe.lock
 flock -n "$guard"
@@ -56,6 +57,9 @@ PY
 
 printf 'waiting-for-previous-npu-work\n' >probe.phase
 wait_job "$previous" trial
+if [[ -n "$preceding_probe" ]]; then
+    wait_job "$(realpath -e -- "$preceding_probe")" probe
+fi
 previous_stage=$(cat "$previous/candidate.path" 2>/dev/null || true)
 if [[ -n "$previous_stage" && -s "$previous_stage/name" ]]; then
     previous_name=$(cat "$previous_stage/name")

@@ -107,7 +107,8 @@ def run(args):
     import torch_npu
 
     vendor = args.vendor.resolve(strict=True)
-    assert Path(os.environ["ASCEND_CUSTOM_OPP_PATH"]).resolve(strict=True) == vendor
+    opp_paths = os.environ["ASCEND_CUSTOM_OPP_PATH"].split(os.pathsep)
+    assert vendor in {Path(path).resolve() for path in opp_paths if path}
     binding = args.binding.resolve(strict=True)
     sys.path.insert(0, str(binding.parent))
     import task18_compact_dispatch_probe as op
