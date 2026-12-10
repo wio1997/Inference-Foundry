@@ -11,14 +11,14 @@ PROFILE = 32768
 ALLOWANCES = (0.01, 0.10, 0.25, 1.0)
 
 
-def load(stage, expected, formal, timeline):
+def load(stage, expected, formal, timeline, profile=PROFILE):
     path, = (stage / 'runtime/results/sglang').glob('*/accepted_phases.json')
     raw = path.read_bytes()
     clock, = (r['SQLite_timestamp_contract'] for r in json.loads(raw)['phase_checks']
-              if r['phase'] == 'formal' and r['input_tokens'] == PROFILE)
+              if r['phase'] == 'formal' and r['input_tokens'] == profile)
     routes_raw = (stage / 'runtime/refill_route_audit.jsonl').read_bytes()
     assert sha256(routes_raw).hexdigest() == expected['route_log_sha256']
-    streams, bound = formal(path, timeline, PROFILE)
+    streams, bound = formal(path, timeline, profile)
     assert bound == expected['accepted_phases_sha256']
     first, last = clock['SQLite_first_request_wall'], clock['SQLite_last_request_wall']
     origin = min(t[0] for t in streams.values())

@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from hashlib import sha256
 import json
+from os.path import commonprefix
 from pathlib import Path
 from runpy import run_path
 from statistics import median
@@ -15,6 +16,7 @@ def read(stage, formal, load_times):
     times, source = formal(accepted, load_times, 65536, predictions=predictions)
     assert times.keys() == predictions.keys() and len(times) == 32
     assert all(len(row) >= 3 and all(a <= b for a, b in zip(row, row[1:])) for row in times.values())
+    assert all(isinstance(output, str) for output in predictions.values())
     return times, predictions, source, summarize_routes(stage, accepted)
 
 
@@ -64,6 +66,9 @@ def compare(control, candidate):
         return {
             "requests": len(keys),
             "equal_predictions": sum(a_text[k] == b_text[k] for k in keys),
+            "median_common_prediction_prefix_characters": median(
+                len(commonprefix((a_text[k], b_text[k]))) for k in keys
+            ),
             "unchanged_stream_interval_counts": sum(
                 matched[k][0]["client_stream_intervals"] == matched[k][1]["client_stream_intervals"]
                 for k in keys
@@ -89,6 +94,7 @@ def compare(control, candidate):
         "last_candidate_request": {
             "input_sha256": tail_key,
             "equal_prediction": a_text[tail_key] == b_text[tail_key],
+            "common_prediction_prefix_characters": len(commonprefix((a_text[tail_key], b_text[tail_key]))),
             "control": tail_control,
             "candidate": tail_candidate,
         },
