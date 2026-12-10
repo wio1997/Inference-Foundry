@@ -9,6 +9,7 @@ from statistics import median
 
 
 SCENARIOS = ("balanced", "recorded_routes", "recorded_routes_and_arrivals")
+PLACEMENT_SCENARIOS = ("recorded_routes", "deepinfer_local_swaps")
 RANKS = 16
 WINDOWS = 12
 
@@ -30,7 +31,8 @@ def summarize(job):
         capacities = {row["capacity"] for row in receipts}
         assert len(capacities) == 1
         stats = {}
-        for scenario in SCENARIOS:
+        scenarios = PLACEMENT_SCENARIOS if "logical_placement_after" in fixture else SCENARIOS
+        for scenario in scenarios:
             arms = [sample["arms"][scenario] for sample in receipts]
             assert all(len(arm) == WINDOWS for arm in arms)
             summaries = []

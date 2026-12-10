@@ -1,6 +1,7 @@
 """Isolate observed route imbalance from observed host arrival spread on EP16."""
 
 import argparse
+from collections import Counter, defaultdict, deque
 from hashlib import sha256
 import json
 import os
@@ -35,27 +36,49 @@ def pack_weights(device):
     return [w13], [w2], [s13], [s2]
 
 
-def collect_histograms(records, use_balanced):
+def collect_histograms(records, mode):
     histograms = []
     summed = [0] * EXPERTS
     for rank, record in enumerate(records):
         assert record["rank"] == rank
-        histogram = balanced_histogram(rank, record["active_rows"]) if use_balanced else record["histogram"]
+        histogram = (balanced_histogram(rank, record["active_rows"])
+                     if mode == "balanced" else record["candidate_histogram" if mode == "candidate" else "histogram"])
         histograms.append(histogram)
         for expert, count in histogram:
             summed[expert] += count
     return histograms, summed
 
 
-def compare(records, rank, name, device, weights):
+def restore_with_placement(histogram, placement, active):
+    logical = Counter()
+    physical = defaultdict(deque)
+    for slot, count in histogram:
+        expert = placement[slot]
+        logical[expert] += count
+        physical[expert].extend([slot] * count)
+    ids = restore_histogram(list(logical.items()), active)
+    routed = [[physical[expert].popleft() for expert in row] for row in ids]
+    assert all(not extra for extra in physical.values())
+    assert [[placement[slot] for slot in row] for row in routed] == ids
+    return ids, routed
+
+
+def compare(case, rank, name, device, weights):
+    records = case["ranks"]
     current = records[rank]
     rows, active = current["source_rows"], current["active_rows"]
     if rows < 1:
         raise ValueError("The paired device fixture requires the recorded positive sender shapes")
-    incumbent, expected = collect_histograms(records, False)
-    balanced, balanced_expected = collect_histograms(records, True)
+    incumbent, expected = collect_histograms(records, "recorded")
+    placement_before = case.get("logical_placement_before")
+    placement_after = case.get("logical_placement_after")
+    alternative, other_expected = collect_histograms(records, "candidate" if placement_after else "balanced")
+    if placement_after:
+        before_ids, _ = restore_with_placement(incumbent[rank], placement_before, active)
+        after_ids, _ = restore_with_placement(alternative[rank], placement_after, active)
+        assert before_ids == after_ids
     lower = max(sum(hist[start:start + SLOTS])
-                for hist in (balanced_expected, expected) for start in range(0, EXPERTS, SLOTS))
+                for hist in (other_expected, expected) for start in range(0, EXPERTS, SLOTS))
     capacity = max(lower, *(record["capacity"] for record in records))
     x = torch.zeros((rows, HIDDEN), dtype=torch.bfloat16, device=device)
     x[:active, 0] = 6
@@ -64,8 +87,11 @@ def compare(records, rank, name, device, weights):
     probs[:active] = 1 / TOP_K
     w13, w2, s13, s2 = weights
 
-    def arm(hist, counts):
-        restored = restore_histogram(hist[rank], active)
+    def arm(hist, counts, placement=None):
+        if placement is None:
+            restored = restore_histogram(hist[rank], active)
+        else:
+            _, restored = restore_with_placement(hist[rank], placement, active)
         restored.extend([[0] * TOP_K for _ in range(rows - active)])
         ids = torch.tensor(restored, dtype=torch.int32, device=device)
         out = torch.zeros_like(x)
@@ -86,11 +112,14 @@ def compare(records, rank, name, device, weights):
         assert not torch.count_nonzero(out[active:]).item()
         return invoke, out
 
-    balance_call, balance_out = arm(balanced, balanced_expected)
-    incumbent_call, incumbent_out = arm(incumbent, expected)
-    assert torch.equal(balance_out, incumbent_out)
-    arms = (("balanced", balance_call, 0), ("recorded_routes", incumbent_call, 0),
-            ("recorded_routes_and_arrivals", incumbent_call, current["launch_offset_ns"]))
+    other_call, other_out = arm(alternative, other_expected, placement_after)
+    incumbent_call, incumbent_out = arm(incumbent, expected, placement_before)
+    assert torch.equal(other_out, incumbent_out)
+    if placement_after:
+        arms = (("recorded_routes", incumbent_call, 0), ("deepinfer_local_swaps", other_call, 0))
+    else:
+        arms = (("balanced", other_call, 0), ("recorded_routes", incumbent_call, 0),
+                ("recorded_routes_and_arrivals", incumbent_call, current["launch_offset_ns"]))
     result = {mode: [] for mode, _, _ in arms}
     for sample in range(12):
         sequence = arms[sample % len(arms):] + arms[:sample % len(arms)]
@@ -125,7 +154,7 @@ def run(args):
     name = dist.group.WORLD._get_backend(device).get_hccl_comm_name(rank)
     raw = args.fixture.read_bytes()
     case = json.loads(raw)
-    result = compare(case["ranks"], rank, name, device, pack_weights(device))
+    result = compare(case, rank, name, device, pack_weights(device))
     result["fixture_sha256"] = sha256(raw).hexdigest()
     dist.barrier()
     dist.destroy_process_group()

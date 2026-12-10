@@ -8,6 +8,7 @@ incumbent=$(realpath -e "$3")
 pool=$(realpath -e "$4")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$5")
+prebuilt=${6:-}
 cd "$job"
 exec {guard}>run.lock
 flock -n "$guard"
@@ -33,8 +34,9 @@ done
 sha256sum --check --strict --quiet "$capture/rank-receipts.sha256"
 source_stage=$(realpath -e -- "$(cat "$capture/candidate.path")")
 source_data="$source_stage/runtime/fuseep-rank-skew"
-python3 -B summarize_cold128_fuseep_rank_skew.py "$source_data" >cold128-rank-skew.json
-python3 -B - "$source_data" <<'PY'
+if [[ -z "$prebuilt" ]]; then
+    python3 -B summarize_cold128_fuseep_rank_skew.py "$source_data" >cold128-rank-skew.json
+    python3 -B - "$source_data" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -51,8 +53,12 @@ for name, select in (("small", lambda x: max(x["local_rows"]) <= 32),
         path = Path(f"{name}-fixture.json")
         path.write_text(json.dumps(fixture(source, chosen["ordinal"], chosen["layer"]), indent=2) + "\n")
 PY
-shopt -s nullglob
-fixtures=(*-fixture.json)
+    shopt -s nullglob
+    fixtures=(*-fixture.json)
+else
+    [[ "$prebuilt" =~ ^[a-zA-Z0-9_-]+-fixture\.json$ && -f "$prebuilt" ]]
+    fixtures=("$prebuilt")
+fi
 (( ${#fixtures[@]} > 0 ))
 printf '%s\n' "${fixtures[@]}" >selected-fixtures.txt
 sha256sum -- "${fixtures[@]}" >fixtures.sha256
