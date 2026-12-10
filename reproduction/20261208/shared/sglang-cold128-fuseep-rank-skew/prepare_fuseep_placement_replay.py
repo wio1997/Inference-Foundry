@@ -43,6 +43,32 @@ def physical_vector(histogram):
     return counts
 
 
+def remap_replica_slots(before, after):
+    """Retain every replica identity that already occupies its candidate slot."""
+    assert Counter(before) == Counter(after)
+    new_slots = defaultdict(list)
+    old_slots = defaultdict(list)
+    mapping = list(range(len(before)))
+    for slot, (old, new) in enumerate(zip(before, after)):
+        if old != new:
+            old_slots[old].append(slot)
+            new_slots[new].append(slot)
+    assert old_slots.keys() == new_slots.keys()
+    for expert, former in old_slots.items():
+        targets = new_slots[expert]
+        assert len(former) == len(targets)
+        for slot, dest in zip(former, targets):
+            mapping[slot] = dest
+    assert sorted(mapping) == list(range(len(before)))
+    assert all(before[slot] == after[dest] for slot, dest in enumerate(mapping))
+    return mapping
+
+
+def preserve_replica_histograms(ranks, before, after):
+    mapping = remap_replica_slots(before, after)
+    return [sorted((mapping[slot], count) for slot, count in row["histogram"]) for row in ranks]
+
+
 def owners(histograms):
     totals = [0] * RANKS
     for histogram in histograms:
@@ -51,7 +77,7 @@ def owners(histograms):
     return totals
 
 
-def prepare(base_path, samples_path, before_path, output_path, max_swaps):
+def prepare(base_path, samples_path, before_path, output_path, max_swaps, preserve_replicas):
     base = base_path.read_bytes()
     assert sha256(base).hexdigest() == PLACEMENT_SHA256
     samples_raw, before_raw = samples_path.read_bytes(), before_path.read_bytes()
@@ -65,7 +91,10 @@ def prepare(base_path, samples_path, before_path, output_path, max_swaps):
     if before == after:
         raise ValueError("Calibration rows yield no improving swaps")
     assert objective(expected_peaks(after, counts)) < objective(expected_peaks(before, counts))
-    new_histograms = projected_histograms(replay["ranks"], before, after)
+    if preserve_replicas:
+        new_histograms = preserve_replica_histograms(replay["ranks"], before, after)
+    else:
+        new_histograms = projected_histograms(replay["ranks"], before, after)
     old_peaks = owners(row["histogram"] for row in replay["ranks"])
     new_peaks = owners(new_histograms)
     for rank, row in enumerate(replay["ranks"]):
@@ -73,6 +102,7 @@ def prepare(base_path, samples_path, before_path, output_path, max_swaps):
     replay["logical_placement_before"] = before
     replay["logical_placement_after"] = after
     replay["fit_details"] = {"known_calibration_ordinals": [row["ordinal"] for row, _ in counts],
+                             "replica_choice": "preserved" if preserve_replicas else "round_robin_projection",
                              "baseline_peak_to_mean_fit": objective(expected_peaks(before, counts)),
                              "candidate_peak_to_mean_fit": objective(expected_peaks(after, counts)),
                              "observed_reference_receives": old_peaks, "candidate_receives": new_peaks,
@@ -89,5 +119,6 @@ if __name__ == "__main__":
     for name in ("placement", "samples", "fixture", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--max-swaps", type=int, default=8)
+    parser.add_argument("--preserve-replicas", action="store_true")
     args = parser.parse_args()
-    prepare(args.placement, args.samples, args.fixture, args.output, args.max_swaps)
+    prepare(args.placement, args.samples, args.fixture, args.output, args.max_swaps, args.preserve_replicas)

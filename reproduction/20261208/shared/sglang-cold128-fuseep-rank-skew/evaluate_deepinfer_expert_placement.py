@@ -74,7 +74,7 @@ def keep_resident_slots(original, candidate):
     return ranked
 
 
-def local_swaps(original, train, limit=4):
+def local_swaps(original, train, limit=4, *, unique_only=False):
     """Apply the multi-step peak-load objective without a whole-layout rewrite."""
     copies = Counter(original)
     normalized = []
@@ -95,10 +95,10 @@ def local_swaps(original, train, limit=4):
                 continue
             retained = [max(row[k] for k in range(RANKS) if k not in (left, right)) for row in loads]
             for i, a in enumerate(rank_slots[left]):
-                if a in rank_experts[right]:
+                if a in rank_experts[right] or (unique_only and copies[a] != 1):
                     continue
                 for j, b in enumerate(rank_slots[right]):
-                    if b in rank_experts[left]:
+                    if b in rank_experts[left] or (unique_only and copies[b] != 1):
                         continue
                     updated = []
                     for weights, row, floor in zip(normalized, loads, retained):
@@ -112,6 +112,8 @@ def local_swaps(original, train, limit=4):
         left, right = swap
         layout[left], layout[right] = layout[right], layout[left]
     assert Counter(layout) == Counter(original)
+    if unique_only:
+        assert all(a == b for a, b in zip(original, layout) if copies[a] > 1)
     return layout
 
 

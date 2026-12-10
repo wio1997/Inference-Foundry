@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 job=$(realpath -e "$1")
-capture=$(realpath -e "$2")
+capture=$2
 incumbent=$(realpath -e "$3")
 pool=$(realpath -e "$4")
 export TASK18_LEGACY_NPU_LOCK_DIR
@@ -22,18 +22,23 @@ trap finish EXIT
 trap 'exit 143' TERM
 sha256sum --check --strict --quiet SHA256SUMS
 
-printf 'waiting-for-cold128-observer\n' >run.phase
-pid=$(cat "$capture/run.pid")
-deadline=$((SECONDS + 5400))
-until [[ -s "$capture/run.exit" ]]; do
-    ps -p "$pid" -o args= | grep -Fq "$capture/" || [[ -s "$capture/run.exit" ]] || exit 76
-    (( SECONDS < deadline )) || exit 75
-    sleep 20
-done
-[[ $(cat "$capture/run.exit") == 0 ]]
-sha256sum --check --strict --quiet "$capture/rank-receipts.sha256"
-source_stage=$(realpath -e -- "$(cat "$capture/candidate.path")")
-source_data="$source_stage/runtime/fuseep-rank-skew"
+if [[ "$capture" == "-" ]]; then
+    [[ -n "$prebuilt" ]]
+else
+    capture=$(realpath -e "$capture")
+    printf 'waiting-for-cold128-observer\n' >run.phase
+    pid=$(cat "$capture/run.pid")
+    deadline=$((SECONDS + 5400))
+    until [[ -s "$capture/run.exit" ]]; do
+        ps -p "$pid" -o args= | grep -Fq "$capture/" || [[ -s "$capture/run.exit" ]] || exit 76
+        (( SECONDS < deadline )) || exit 75
+        sleep 20
+    done
+    [[ $(cat "$capture/run.exit") == 0 ]]
+    sha256sum --check --strict --quiet "$capture/rank-receipts.sha256"
+    source_stage=$(realpath -e -- "$(cat "$capture/candidate.path")")
+    source_data="$source_stage/runtime/fuseep-rank-skew"
+fi
 if [[ -z "$prebuilt" ]]; then
     python3 -B summarize_cold128_fuseep_rank_skew.py "$source_data" >cold128-rank-skew.json
     python3 -B - "$source_data" <<'PY'
