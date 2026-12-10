@@ -38,7 +38,7 @@ mv -- greedy-replay.json.next greedy-replay.json
 """
 
 
-def fixtures(control):
+def fixtures(control, tail=TAIL):
     receipt, = (control / "runtime/results/sglang").glob("*/accepted_phases.json")
     assert digest(receipt) == CONTROL
     data = json.loads(receipt.read_bytes())
@@ -52,10 +52,10 @@ def fixtures(control):
         prompt = row["input"]
         assert isinstance(prompt, str)
         prompts[sha256(serialized_prompt(prompt)).hexdigest()] = prompt
-    assert len(prompts) == 32 and TAIL in prompts
-    companion = min(key for key in prompts if key != TAIL)
+    assert len(prompts) == 32 and tail in prompts
+    companion = min(key for key in prompts if key != tail)
     return {"control_accepted_sha256": CONTROL,
-            "prompts": [{"input_sha256": key, "text": prompts[key]} for key in (TAIL, companion)]}
+            "prompts": [{"input_sha256": key, "text": prompts[key]} for key in (tail, companion)]}
 
 
 def without_speculative_options(command):

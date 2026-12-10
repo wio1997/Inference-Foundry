@@ -3,41 +3,60 @@
 import argparse
 import json
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 
 from stage_cold64_greedy_replay import CONTROL, DIAGNOSTIC, INPUTS, LAUNCH, NEXT, START, fixtures
+from stage_cold64_layer_replay import IMAGE
 from stage_cold64_row_scatter_formal import stage
 from stage_fuseep_batch_validation_formal import digest, read_manifest
 
 
 FILES = ("probe_cold64_greedy_replay.py", "probe_cold64_verify_prefix.py")
+WORST_SCOPED_REFILL = "5eb392644a94021cf31fca711becf37ecd27c681d26adceb498273e4969d21f3"
 
 
-def prepare(control, destination, scoped):
+def prepare(control, destination, scoped, native_tail=False):
     proof = stage(control, destination, CONTROL, LAUNCH, INPUTS, row_scatter=False,
                   scoped_all_reduce=scoped)
     directory = destination / "runtime/greedy-replay"
     directory.mkdir()
-    for name in FILES:
+    files = FILES + (("probe_cold64_native_verify_tail.py",) if native_tail else ())
+    for name in files:
         shutil.copy2(Path(__file__).with_name(name), directory / name)
     fixture = directory / "fixtures.json"
-    fixture.write_text(json.dumps(fixtures(control)))
+    fixture.write_text(json.dumps(fixtures(control, WORST_SCOPED_REFILL) if native_tail else fixtures(control)))
     shell = destination / "run_sglang_a3_tail_formal.sh"
     text = shell.read_text()
     begin, end = text.index(START), text.index(NEXT)
     assert text.count(START) == text.count(NEXT) == 1 and begin < end
     assert DIAGNOSTIC.count(FILES[0]) == 1
-    shell.write_text(text[:begin] + DIAGNOSTIC.replace(FILES[0], FILES[1]) + text[end:])
+    workload = files[-1]
+    shell.write_text(text[:begin] + DIAGNOSTIC.replace(FILES[0], workload) + text[end:])
     manifest = destination / "inputs.sha256"
     entries = read_manifest(manifest)
-    for path in (*[directory / name for name in FILES], fixture, shell):
+    changed = [*(directory / name for name in files), fixture, shell]
+    if native_tail:
+        launcher = destination / "launch.sh"
+        command = shlex.split(launcher.read_text())
+        assert not any(arg.startswith("SGLANG_DSPARK_DEBUG_DUMP=") for arg in command)
+        position = command.index(IMAGE)
+        command[position:position] = ["-e", "SGLANG_DSPARK_DEBUG_DUMP=core,reqs"]
+        launcher.write_text(shlex.join(command) + "\n")
+        review = destination / "launch-review.json"
+        details = json.loads(review.read_bytes())
+        details["formal_launch_sha256"] = digest(launcher)
+        review.write_text(json.dumps(details, indent=2) + "\n")
+        proof["candidate_launch_sha256"] = digest(launcher)
+        changed.extend((launcher, review))
+    for path in changed:
         entries[path.relative_to(destination).as_posix()] = digest(path)
     manifest.write_text("".join(f"{entries[name]}  {name}\n" for name in sorted(entries)))
     subprocess.run(["bash", "-n", str(shell)], check=True)
     subprocess.run(["sha256sum", "-c", "--strict", "--quiet", manifest.name], cwd=destination, check=True)
-    return {**proof, "scope": "Direct-DP cold 128-token DSpark replay outside formal scoring.",
-            "workload_sha256": digest(directory / FILES[1])}
+    return {**proof, "scope": "Direct-DP cold DSpark replay outside formal scoring.",
+            "native_tail_dump": native_tail, "workload_sha256": digest(directory / workload)}
 
 
 if __name__ == "__main__":
@@ -45,6 +64,8 @@ if __name__ == "__main__":
     p.add_argument("control", type=Path)
     p.add_argument("destination", type=Path)
     p.add_argument("--scoped", action="store_true")
+    p.add_argument("--native-tail", action="store_true")
     a = p.parse_args()
-    print(json.dumps(prepare(a.control.resolve(strict=True), a.destination.resolve(strict=True), a.scoped),
+    print(json.dumps(prepare(a.control.resolve(strict=True), a.destination.resolve(strict=True),
+                             a.scoped, a.native_tail),
                      indent=2))

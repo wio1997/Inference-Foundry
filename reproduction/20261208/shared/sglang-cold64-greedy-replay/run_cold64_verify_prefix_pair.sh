@@ -8,6 +8,12 @@ previous=$(realpath -e "$3")
 pool=$(realpath -e "$4")
 legacy=$(realpath -e "$5")
 recipe=$(realpath -e "$6")
+tail_args=()
+case "${7:-}" in
+    "") ;;
+    --native-tail) tail_args=(--native-tail) ;;
+    *) exit 64 ;;
+esac
 cd "$job"
 exec {guard}>pair.lock
 flock -n "$guard"
@@ -20,7 +26,19 @@ finish() {
 trap finish EXIT
 trap 'exit 143' TERM
 sha256sum --check --strict --quiet SHA256SUMS
-[[ $(cat "$previous/queue.exit") == 0 ]]
+if (( ${#tail_args[@]} )); then
+    printf 'waiting-for-prior-prefix-pair\n' >pair.phase
+    pid=$(cat "$previous/pair.pid")
+    deadline=$((SECONDS + 5400))
+    until [[ -s "$previous/pair.exit" ]]; do
+        ps -p "$pid" -o args= | grep -Fq "$previous/" || [[ -s "$previous/pair.exit" ]] || exit 76
+        (( SECONDS < deadline )) || exit 75
+        sleep 20
+    done
+    [[ $(cat "$previous/pair.exit") == 0 ]]
+else
+    [[ $(cat "$previous/queue.exit") == 0 ]]
+fi
 
 for label in global scoped; do
     destination=$(mktemp -d "$job/$label.XXXXXX")
@@ -28,7 +46,7 @@ for label in global scoped; do
     opts=()
     if [[ "$label" == scoped ]]; then opts=(--scoped); fi
     printf 'staging-%s-verify-prefix\n' "$label" >pair.phase
-    python3 -B "$job/stage_cold64_verify_prefix.py" "$control" "$destination" "${opts[@]}" >"$label-launch.json"
+    python3 -B "$job/stage_cold64_verify_prefix.py" "$control" "$destination" "${opts[@]}" "${tail_args[@]}" >"$label-launch.json"
     printf 'running-%s-verify-prefix\n' "$label" >pair.phase
     bash "$destination/run_sglang_a3_tail_formal.sh" "$destination" "$control/smoke-reference" \
         "$pool" "$legacy" "$recipe" "" 65536 >"$label.log" 2>&1 &

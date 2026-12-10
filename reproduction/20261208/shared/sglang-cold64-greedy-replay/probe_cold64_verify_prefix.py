@@ -16,12 +16,12 @@ OUTPUT = 128
 PROFILE = 65536
 
 
-def progress(opener, prompt, key, dp, occurrence):
+def progress(opener, prompt, key, dp, occurrence, output_tokens=OUTPUT):
     assert post(opener, f"{ORIGIN}/flush_cache?timeout=15", {}, 30).startswith(b"Cache flushed.")
     rid = f"task18-verify-prefix-{key[:12]}-dp{dp}-r{occurrence}"
     payload = {
         "text": prompt, "rid": rid, "routed_dp_rank": dp, "stream": True,
-        "sampling_params": {"temperature": 0.0, "max_new_tokens": OUTPUT, "ignore_eos": True},
+        "sampling_params": {"temperature": 0.0, "max_new_tokens": output_tokens, "ignore_eos": True},
     }
     req = Request(ORIGIN + "/generate", data=json.dumps(payload).encode(),
                   headers={"Content-Type": "application/json"}, method="POST")
@@ -54,12 +54,12 @@ def progress(opener, prompt, key, dp, occurrence):
             if meta.get("finish_reason") is not None:
                 terminal = meta
     assert terminal is not None and terminal["dp_rank"] == dp
-    assert len(tokens) == terminal["completion_tokens"] == OUTPUT
+    assert len(tokens) == terminal["completion_tokens"] == output_tokens
     verify = terminal["spec_verify_ct"]
     offered, accepted = (terminal[k] for k in ("spec_num_proposed_drafts", "spec_num_correct_drafts"))
     assert verify > 0 and 0 < offered <= 4 * verify and 0 <= accepted <= offered
     assert all(a["verify_rounds"] <= b["verify_rounds"] for a, b in zip(frames, frames[1:]))
-    return {"input_sha256": key, "dp": dp, "occurrence": occurrence, "generated_token_ids": tokens,
+    return {"request_id": rid, "input_sha256": key, "dp": dp, "occurrence": occurrence, "generated_token_ids": tokens,
             "verify_rounds": verify, "proposed_drafts": offered, "accepted_drafts": accepted,
             "acceptance_histogram": terminal.get("spec_correct_drafts_histogram"),
             "elapsed_s": monotonic() - start, "verify_progress_frames": frames}
