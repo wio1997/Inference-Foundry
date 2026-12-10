@@ -14,6 +14,7 @@ variant=${9:-graph-query}
 case "$variant" in
     graph-query) stage_script=stage_graph_query_readback.py ;;
     eager-query-mirror) stage_script=stage_eager_query_mirror.py ;;
+    reference-repeat) stage_script=stage_cold64_reference_repeat.py ;;
     *) exit 64 ;;
 esac
 profile=65536

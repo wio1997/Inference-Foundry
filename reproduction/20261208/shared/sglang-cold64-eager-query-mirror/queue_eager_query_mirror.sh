@@ -5,6 +5,12 @@ umask 077
 job=$(realpath -e "$1")
 previous=$(realpath -e "$2")
 shift 2
+[[ $# == 7 || $# == 8 ]] || exit 64
+variant=${8:-eager-query-mirror}
+case "$variant" in
+    eager-query-mirror|reference-repeat) ;;
+    *) exit 64 ;;
+esac
 cd "$job"
 exec {guard}>queue.lock
 flock -n "$guard"
@@ -18,7 +24,7 @@ trap finish EXIT
 trap 'exit 143' TERM
 
 sha256sum --check --strict --quiet SHA256SUMS
-printf 'waiting-for-graph-query-trial\n' >queue.phase
+printf 'waiting-for-preceding-trial\n' >queue.phase
 deadline=$((SECONDS + 3600))
 until [[ -s "$previous/trial.exit" ]]; do
     previous_pid=$(cat "$previous/trial.pid")
@@ -27,10 +33,10 @@ until [[ -s "$previous/trial.exit" ]]; do
     sleep 20
 done
 [[ $(cat "$previous/trial.exit") == 0 ]]
-printf 'starting-eager-query-mirror-trial\n' >queue.phase
-bash "$job/run_graph_query_readback.sh" "$job" "$@" eager-query-mirror &
+printf 'starting-%s-trial\n' "$variant" >queue.phase
+bash "$job/run_graph_query_readback.sh" "$job" "${@:1:7}" "$variant" &
 child=$!
 printf '%s\n' "$child" >trial.pid
 trap 'kill -TERM "$child" 2>/dev/null || true; wait "$child" || true; exit 143' TERM
 wait "$child"
-printf 'eager-query-mirror-trial-verified\n' >queue.phase
+printf '%s-trial-verified\n' "$variant" >queue.phase

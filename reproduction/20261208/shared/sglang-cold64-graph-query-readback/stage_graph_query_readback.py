@@ -39,23 +39,26 @@ def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, *,
     backend = candidate / "overlay/a3_backend_candidate.py"
     assert not backend.is_symlink()
     assert digest(backend) == BACKEND
-    code = build_backend(backend)
-    cases = verify_backend(code)
-    pending = backend.with_suffix(".py.next")
-    pending.write_text(code)
-    pending.replace(backend)
+    changed = []
     proof = {
         "reference_backend_sha256": BACKEND,
-        "candidate_backend_sha256": digest(backend),
-        "query_width_checks": cases,
+        "candidate_backend_sha256": BACKEND,
         "serving_arguments_unchanged": True,
     }
-    transition = candidate / "graph-query-transition.json"
-    transition.write_text(json.dumps(proof, indent=2) + "\n")
     formal = candidate / "run_sglang_a3_tail_formal.sh"
-    source = formal.read_text()
-    assert source.count(ORIGINAL_CHECK) == 1
-    formal.write_text(source.replace(ORIGINAL_CHECK, TRANSITION_CHECK, 1))
+    if build_backend is not None:
+        code = build_backend(backend)
+        proof["query_width_checks"] = verify_backend(code)
+        pending = backend.with_suffix(".py.next")
+        pending.write_text(code)
+        pending.replace(backend)
+        proof["candidate_backend_sha256"] = digest(backend)
+        transition = candidate / "graph-query-transition.json"
+        transition.write_text(json.dumps(proof, indent=2) + "\n")
+        source = formal.read_text()
+        assert source.count(ORIGINAL_CHECK) == 1
+        formal.write_text(source.replace(ORIGINAL_CHECK, TRANSITION_CHECK, 1))
+        changed.extend((backend, transition, formal))
 
     shared = candidate / "runtime/dp-sync-shm"
     library = shared / "libdp_sync_shm.so"
@@ -85,7 +88,7 @@ def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, *,
     details = json.loads(review.read_bytes())
     details["formal_launch_sha256"] = digest(launcher)
     review.write_text(json.dumps(details, indent=2) + "\n")
-    for path in (launcher, review, name_file, backend, transition, formal):
+    for path in (launcher, review, name_file, *changed):
         entries[path.relative_to(candidate).as_posix()] = digest(path)
     manifest.write_text("".join(f"{entries[key]}  {key}\n" for key in sorted(entries)))
     subprocess.run(["bash", "-n", str(launcher)], check=True)
