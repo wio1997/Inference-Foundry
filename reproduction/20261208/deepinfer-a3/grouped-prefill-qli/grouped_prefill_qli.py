@@ -2,6 +2,8 @@
 
 import json
 import os
+from pathlib import Path
+import time
 
 import torch
 
@@ -9,7 +11,9 @@ import torch
 MODE = os.environ.get("DEEPINFER_TASK18_QLI_GROUPING", "off")
 MAX_GROUP_ROWS = 2048
 SHADOW_BUCKETS = (8192, 32768, 65536, 114688)
+BENCHMARK_PHASES = Path("/run-task/aisbench/phase_boundaries.jsonl")
 shadowed_buckets = set()
+formal_started = False
 
 
 def make_plan(tables, lengths, positions, offsets, page_size, ratio, max_k):
@@ -90,7 +94,8 @@ def grouped_score(q, key, weights, q_scale, k_scale, topk, candidate_blocks, can
 
 
 def shadow_bucket(operations):
-    if MODE != "shadow":
+    global formal_started
+    if MODE not in ("shadow", "qualify") or formal_started:
         return None
     _, _, _, longest, _ = operations
     if longest < SHADOW_BUCKETS[0]:
@@ -98,13 +103,34 @@ def shadow_bucket(operations):
     bucket = sum(longest >= boundary for boundary in SHADOW_BUCKETS)
     if bucket in shadowed_buckets:
         return None
+    phase = benchmark_phase(BENCHMARK_PHASES)
+    if MODE == "qualify" and phase == "formal":
+        formal_started = True
+    if phase is None or formal_started:
+        return None
     shadowed_buckets.add(bucket)
-    return bucket
+    return bucket, phase
 
 
-def check_shadow(bucket, operations, grouped, baseline):
+def benchmark_phase(boundaries):
+    """Return a started AISBench phase, excluding service initialization and smoke."""
+    try:
+        lines = boundaries.read_text().splitlines(keepends=True)
+    except FileNotFoundError:
+        return None
+    phase = None
+    for line in lines:
+        if line.endswith("\n"):
+            entry = json.loads(line)
+            if entry["stage"] == "before_CLI":
+                phase = entry["phase"]
+    return phase
+
+
+def check_shadow(sample, operations, grouped, baseline):
     from deepinfer.utils import allow_cuda_sync
 
+    bucket, phase = sample
     _, _, geometry, longest, groups = operations
     mismatch = (grouped != baseline).any()
     with allow_cuda_sync():
@@ -114,6 +140,8 @@ def check_shadow(bucket, operations, grouped, baseline):
         "event": "deepinfer-grouped-prefill-qli-shadow",
         "rank": distributed.get_rank() if distributed.is_initialized() else int(os.environ.get("RANK", -1)),
         "bucket": bucket,
+        "benchmark_phase": phase,
+        "wall_epoch_seconds": time.time(),
         "query_rows": grouped.shape[0],
         "groups": groups,
         "max_query_group_width": geometry["max_seqlen_q"],

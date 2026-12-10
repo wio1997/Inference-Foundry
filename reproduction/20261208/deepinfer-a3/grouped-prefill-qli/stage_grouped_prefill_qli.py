@@ -52,7 +52,7 @@ def stage_launcher(source, destination):
     mount = '  -e "DEEPINFER_TASK18_QLI_GROUPING=${DEEPINFER_TASK18_QLI_GROUPING:-off}" \\\n'
     code = replace_once(code, anchor, anchor + mount)
     anchor = "    exec python3 -u /benchmark-adapter/task18_deepinfer_pr285.py --model /model "
-    preflight = '''    if [[ "$DEEPINFER_TASK18_QLI_GROUPING" == shadow ]]; then
+    preflight = '''    if [[ "$DEEPINFER_TASK18_QLI_GROUPING" == shadow || "$DEEPINFER_TASK18_QLI_GROUPING" == qualify ]]; then
         python3 -B - <<"QLI_SHADOW_PREFLIGHT"
 import torch
 from deepinfer import PLATFORM
