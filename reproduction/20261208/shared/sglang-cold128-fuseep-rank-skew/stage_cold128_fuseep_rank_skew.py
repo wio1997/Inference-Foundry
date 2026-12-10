@@ -119,9 +119,39 @@ def prepare(reference, candidate, observer):
             "scope": "Diagnostic launch with the same serving command and model. No extra collective."}
 
 
+def seed_bootstrap(candidate, bootstrap, launch):
+    if (bootstrap / "formal.exit").read_text().strip() != "1":
+        raise ValueError("Expected the stopped bootstrap with a missing readiness recipe")
+    prior = json.loads((bootstrap.parent / "diagnostic-launch.json").read_bytes())
+    for name in ("reference_launch_sha256", "observer_sha256", "wrapper_after_sha256"):
+        assert prior[name] == launch[name]
+    receipt = {}
+    for name in ("compat/probe_g5/home/.cache/torch_extensions/py312_cpu", "serve_g30/cache/ccache"):
+        source = bootstrap / "runtime" / name
+        for path in sorted(source.rglob("*")):
+            if path.is_symlink():
+                raise ValueError(f"Unexpected symlink in {name}")
+            if not path.is_file() or path.name == "lock" or path.suffix in (".lock", ".tmp"):
+                continue
+            rel = path.relative_to(bootstrap)
+            dest = candidate / rel
+            if dest.exists():
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            copyfile(path, dest)
+            receipt[rel.as_posix()] = digest(dest)
+    (candidate / "startup-compile-cache.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    launch["reused_bootstrap_compile_files"] = len(receipt)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("reference", "candidate", "observer"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--bootstrap", type=Path)
     args = parser.parse_args()
-    print(json.dumps(prepare(*(value.resolve(strict=True) for value in vars(args).values())), indent=2))
+    reference, candidate, observer = (value.resolve(strict=True) for value in (args.reference, args.candidate, args.observer))
+    launch = prepare(reference, candidate, observer)
+    if args.bootstrap:
+        seed_bootstrap(candidate, args.bootstrap.resolve(strict=True), launch)
+    print(json.dumps(launch, indent=2))
