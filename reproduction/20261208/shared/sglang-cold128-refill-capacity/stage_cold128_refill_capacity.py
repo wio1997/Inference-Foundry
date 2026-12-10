@@ -64,6 +64,7 @@ def stage(reference, candidate, router):
         entries[key] = digest(candidate / key)
     manifest.write_text("".join(f"{entries[key]}  {key}\n" for key in sorted(entries)))
 
+    (candidate / "runtime/baseline/sglang").mkdir(parents=True, exist_ok=True)
     subprocess.run(["bash", "-n", str(launcher)], check=True)
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=candidate, check=True)
     return {"scope": "Identical serving arguments, image and frozen input. Only refill router code differs.",
