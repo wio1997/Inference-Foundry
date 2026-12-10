@@ -7,7 +7,7 @@ from pathlib import Path
 import shlex
 import subprocess
 
-from stage_fuseep_batch_validation_formal import immutable_inputs
+import stage_fuseep_batch_validation_formal as artifacts
 
 
 CONTROLS = {
@@ -17,6 +17,13 @@ CONTROLS = {
              "60233db9d2726a53717d5a802aadd25d2596a8a5e45557cfc4cb94838a0eaf96"),
 }
 FLAG = "--enable-dynamic-batch-tokenizer"
+ROTATED_INPUTS = "eece2930cec5ea94532babd5e71c9e8f3597c2b2feb0543e8f1ccb26c7cd2781"
+ROTATED_OVERLAYS = {
+    "runtime/compat/runtime/g31/engram_gate_a3.py":
+        "546e9dac51436d31d47bdd459bc4cdd0c41dbc8e7c453e27fa3da57dcc684de5",
+    "runtime/compat/runtime/g33/engram_npu_uva.py":
+        "6e1dd3b02ad3a340c2b1203e86ef7193c33816517076498d708616470fd94387",
+}
 
 
 def digest(path):
@@ -36,7 +43,16 @@ def stage(control, candidate, input_tokens):
     path, = (Path(arg[len(prefix):]).relative_to("/task") for arg in original if arg.startswith(prefix))
     plan = json.loads((control / "runtime" / path).read_text())
     output = Path(plan["output_dir"]).relative_to("/task")
-    files, seeds = immutable_inputs(control, candidate, original, output)
+    relocations = artifacts.RELATIVE_STAGE_FILES
+    if input_tokens == 262144:
+        assert digest(control / "inputs.sha256") == ROTATED_INPUTS
+        assert all(digest(control / path) == expected for path, expected in ROTATED_OVERLAYS.items())
+        # The accepted 256K arm intentionally replaces these two Engram assets.
+        artifacts.RELATIVE_STAGE_FILES = relocations | ROTATED_OVERLAYS.keys()
+    try:
+        files, seeds = artifacts.immutable_inputs(control, candidate, original, output)
+    finally:
+        artifacts.RELATIVE_STAGE_FILES = relocations
 
     args = list(original)
     name = f"task18-sglang-cold{input_tokens // 1024}-tokenizer-" + candidate.name.rsplit(".", 1)[-1]

@@ -43,7 +43,11 @@ assert sha256(dataset.read_bytes()).hexdigest() == expected
 PY
 printf 'checking-actual-cold-%s-tokenizer-on-cpu\n' "$profile" >trial.phase
 image=sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
-timeout --kill-after=15 300 docker run --rm --runtime runc --network none --cpus 4 --memory 10g \
+if [[ -s cpu-proof.json ]]; then
+    sha256sum --check --quiet --strict cpu-proof.sha256
+    python3 -B -c 'import json,sys; x=json.load(open("cpu-proof.json")); assert x["exact_token_ids_for_all_texts"] and x["input_tokens_per_request"]==int(sys.argv[1]) and x["requests"]==16' "$profile"
+else
+    timeout --kill-after=15 300 docker run --rm --runtime runc --network none --cpus 4 --memory 10g \
     --label task=TASK-18 --label "task18.run=$(basename "$job")-tokenizer-cpu" \
     -e PYTHONPATH=/sgl-workspace/sglang/python -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
     -e ASCEND_VISIBLE_DEVICES=void -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
@@ -60,6 +64,7 @@ timeout --kill-after=15 300 docker run --rm --runtime runc --network none --cpus
         exec python3 -B /diagnostic/check_dynamic_tokenizer.py /model /formal-input.jsonl \
             /diagnostic/cpu-proof.json --input-tokens "$1"
     ' tokenizer "$profile" >cpu-tokenizer.log 2>&1
+fi
 test -s cpu-proof.json
 printf 'staging-cold-%s-dynamic-tokenizer\n' "$profile" >trial.phase
 candidate=$(mktemp -d "$job/candidate.XXXXXX")
