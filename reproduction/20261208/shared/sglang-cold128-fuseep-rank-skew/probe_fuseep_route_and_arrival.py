@@ -158,6 +158,10 @@ def run(args):
         from probe_fuseep_placement_numerics import compare as compare_numerics
 
         result = compare_numerics(case, rank, name, device, restore_with_placement)
+    elif case.get("probe_kind") == "native_context_repeat":
+        from probe_native_tail_moe_repeat import compare as compare_native
+
+        result = compare_native(case, rank, name, device, restore_with_placement)
     else:
         result = compare(case, rank, name, device, pack_weights(device))
     result["fixture_sha256"] = sha256(raw).hexdigest()

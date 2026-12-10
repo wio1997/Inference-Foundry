@@ -82,8 +82,13 @@ def magnitude(a, b, dtype):
             "max_absolute_before": max((abs(p) for p, _ in finite), default=None)}
 
 
-def summarize(directory, window_details=False):
+def summarize(directory, window_details=False, require_sublayers=False):
     records, pins, native_layers = read(directory)
+    if require_sublayers:
+        events = {t["event"] for windows in records.values() for samples in windows.values() for t in samples}
+        expected = {"attention_input", "attention_output", "attention_post", "moe_input", "moe_output", "moe_post"}
+        if expected - events:
+            raise ValueError(f"Missing executed sublayer boundaries: {sorted(expected - events)}")
     verified = [json.loads(line) for line in (directory / "samples.jsonl").read_bytes().splitlines()]
     assert len(verified) == 3 and all(row["dp"] == 0 and row["verify_rounds"] == 0 for row in verified)
     assert len({row["input_sha256"] for row in verified}) == 1
@@ -113,5 +118,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--window-details", action="store_true")
+    parser.add_argument("--require-sublayers", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(summarize(args.directory, args.window_details), indent=2, allow_nan=False))
+    print(json.dumps(summarize(args.directory, args.window_details, args.require_sublayers), indent=2, allow_nan=False))

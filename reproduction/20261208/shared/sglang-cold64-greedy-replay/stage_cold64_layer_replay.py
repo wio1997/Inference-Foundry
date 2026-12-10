@@ -16,8 +16,7 @@ PINS = {
     "run_sglang_a3_tail_formal.sh": "fba3d7b1430c506615578ed4d6322ceab0c0e59f47a935b8fc7e460a5135d40e",
 }
 MODEL = "446a7bde07f90ae27690c023ff83d3d1cfe897b73fb7a2d463dcbb6b9eb38c63"
-HC_ROW = "eece57ec518752f9e805446c8bb9a686753fdfeadde687af330c0b828b7f490f"
-HC_PATH = "runtime/compat/runtime/g43/hc_row_shard.py"
+HC_ROW = "c58696ff9e2485765f0c03656f44b10c6f801fee9cda8b96c94ed7a16547dfae"
 IMAGE = "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517"
 DESTINATION = "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py"
 OBSERVER = "layer_replay_observer.py"
@@ -133,6 +132,18 @@ def normalized_launch(args, root):
     return result
 
 
+def selected_hc_module(stage, args):
+    value, = (a.removeprefix("PYTHONPATH=") for a in args if a.startswith("PYTHONPATH="))
+    for entry in map(Path, value.split(":")):
+        if entry.is_relative_to("/task"):
+            prefix = entry.relative_to("/task")
+            candidate = stage / "runtime" / prefix / "hc_row_shard.py"
+            if candidate.is_file():
+                assert digest(candidate) == HC_ROW
+                return candidate
+    raise ValueError("The pinned runtime does not resolve an hc_row_shard overlay")
+
+
 def stage(reference, base, candidate, sublayers=False):
     from stage_cold64_greedy_replay import prepare
 
@@ -152,7 +163,7 @@ def stage(reference, base, candidate, sublayers=False):
     model.write_text(bind(model, sublayers=sublayers))
     changed = []
     if sublayers:
-        hc_row = candidate / HC_PATH
+        hc_row = selected_hc_module(candidate, args)
         hc_row.write_text(bind_hc_row(hc_row))
         changed.append(hc_row)
     seeds = seed(reference, candidate, args)
@@ -181,7 +192,12 @@ def stage(reference, base, candidate, sublayers=False):
     text = script.read_text()
     old = "/task/greedy-replay/probe_cold64_greedy_replay.py"
     assert text.count(old) == 1
-    script.write_text(text.replace(old, "/task/greedy-replay/" + WORKLOAD))
+    text = text.replace(old, "/task/greedy-replay/" + WORKLOAD)
+    if sublayers:
+        assert text.count("samples.jsonl --target-only") == 1
+        text = text.replace("samples.jsonl --target-only",
+                            f"samples.jsonl --target-only --expected-hc-sha256 {digest(hc_row)}")
+    script.write_text(text)
     for p in (candidate / "name", launcher, review, model, probe / OBSERVER, probe / WORKLOAD, script, *changed):
         entries[p.relative_to(candidate).as_posix()] = digest(p)
     (candidate / "inputs.sha256").write_text("".join(f"{entries[k]}  {k}\n" for k in sorted(entries)))
@@ -191,6 +207,7 @@ def stage(reference, base, candidate, sublayers=False):
             "candidate_launch_sha256": digest(launcher), "observer_sha256": digest(probe / OBSERVER),
             "existing_compiler_seeds": seeds, "sublayers": sublayers,
             "hc_row_overlay_sha256": digest(changed[0]) if changed else None,
+            "hc_row_module": changed[0].relative_to(candidate).as_posix() if changed else None,
             "scope": "Cold single-request layer snapshots. Same target-only backend, fixture and serving config."}
 
 

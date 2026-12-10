@@ -48,5 +48,9 @@ bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$reference/smoke-reference"
     "$pool" "$legacy" "$recipe" "" 65536 >diagnostic.log 2>&1
 [[ $(cat "$stage/formal.exit") == 0 ]]
 cmp -- "$reference/fixed-answer-65536.json" "$stage/fixed-answer-65536.json"
-python3 -B summarize_cold64_layer_replay.py "$stage/runtime/greedy-replay" >layer-replay.json
+summary_args=()
+if [[ "${trace_args[*]}" == --sublayers ]]; then
+    summary_args=(--require-sublayers)
+fi
+python3 -B summarize_cold64_layer_replay.py "$stage/runtime/greedy-replay" "${summary_args[@]}" >layer-replay.json
 printf 'cold64-layer-replay-verified\n' >trial.phase
