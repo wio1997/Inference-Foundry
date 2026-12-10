@@ -20,7 +20,12 @@ trap 'exit 143' TERM
 image=sha256:f30513eb86a63b9d68a25ed4d3c0a4af508e5b98bf934d1cb174f219ac9d5a30
 manifest=49bbf712010a34848db69bfbdf4153c60b007711db76eb313bbe6555a5ccb97c
 printf 'preparing-identical-serving-recipe\n' >comparison.phase
-python3 -B prepare_vllm_034_arm.py "$baseline" "$job/arm" "$model" >serving-contrast.json
+if [[ -f arm/preflight.exit ]]; then
+    [[ $(cat arm/preflight.exit) == 0 && -s serving-contrast.json && ! -e arm/reference.exit ]]
+    (cd arm && sha256sum -c --strict --quiet SHA256SUMS)
+else
+    python3 -B prepare_vllm_034_arm.py "$baseline" "$job/arm" "$model" >serving-contrast.json
+fi
 
 if [[ $(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image" 2>/dev/null || true) != "$image linux/arm64" ]]; then
     printf 'waiting-for-digest-verified-image-blobs\n' >comparison.phase
@@ -72,7 +77,7 @@ PY
         source "$baseline/acquire_910c_node.sh"
         acquire_910c_node "$pool" "$job/import-npu-before.txt" 2700
         printf 'importing-arm64-image\n' >comparison.phase
-        timeout 1800 nice -n 12 skopeo copy "dir:$job/dir" docker-daemon:task18-vllm-reference:0.34.0rc1-a3 +            >image-import.log 2>&1
+        timeout 1800 nice -n 12 skopeo copy "dir:$job/dir" docker-daemon:task18-vllm-reference:0.34.0rc1-a3 >image-import.log 2>&1
     )
 fi
 [[ $(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image") == "$image linux/arm64" ]]
