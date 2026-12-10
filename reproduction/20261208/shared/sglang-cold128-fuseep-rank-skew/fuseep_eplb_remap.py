@@ -1,8 +1,14 @@
 """Fuse NPU replica lookup using draws from the existing Torch generator."""
 
+import os
+from time import time_ns
+
 import torch
 import triton
 import triton.language as tl
+
+_TRACE_FREQUENTLY = os.getenv("SGLANG_TASK18_EPLB_TRACE") == "1"
+_calls = 0
 
 
 @triton.jit(do_not_specialize=["elements"])
@@ -39,4 +45,10 @@ def remap(ids, draws, counts, slots):
         _remap[(triton.cdiv(elements, block),)](
             ids, draws, counts, slots, result, elements, counts.numel(), slots.size(1), block,
         )
+        if _TRACE_FREQUENTLY:
+            global _calls
+            _calls += 1
+            if _calls % 256 == 0:
+                rank = torch.distributed.get_rank()
+                print(f"TASK18_FUSED_EPLB rank={rank} calls={_calls} wall_ns={time_ns()}", flush=True)
     return result

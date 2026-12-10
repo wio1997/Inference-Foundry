@@ -63,7 +63,12 @@ def reuse_control(control, candidate, candidate_launch, prior_job):
     plan, = (Path(a.removeprefix(prefix)).relative_to("/task") for a in control_args if a.startswith(prefix))
     mapping = Path(json.loads((control / "runtime" / plan).read_bytes())["mapping_path"]).relative_to("/task")
     left, right = (read_manifest(root / "inputs.sha256") for root in (control, candidate))
-    allowed = {"name", "launch.sh", "launch-review.json", f"runtime/{plan}", f"runtime/{mapping}"}
+    allowed = {"name", "launch.sh", "launch-review.json", f"runtime/{plan}"}
+    if "remap_module_sha256" in candidate_launch:
+        assert candidate_launch["mapping_sha256"] == launch["mapping_sha256"]
+        allowed.update({"eplb-remap-overlay/expert_location_dispatch.py", "eplb-remap-overlay/fuseep_eplb_remap.py"})
+    else:
+        allowed.add(f"runtime/{mapping}")
     delta = {k for k in left.keys() | right.keys() if left.get(k) != right.get(k)}
     assert delta == allowed, sorted(delta)
     return launch | {"reused_control_accepted_sha256": old["accepted_sha256"],
@@ -107,11 +112,19 @@ def qualify(root, receipt, expected):
                  (map(int, match) for match in re.findall(rb"TASK18_DP_SYNC_SHM rank=(\d+) calls=(\d+) wall_ns=(\d+)", log))
                  if clock["SQLite_first_request_wall"] <= ns / 1e9 <= clock["SQLite_last_request_wall"]}
     assert hit_ranks == set(range(16))
+    remap_receipt = {}
+    if "remap_module_sha256" in expected:
+        remap_ranks = {rank for rank, _, ns in
+                       (map(int, match) for match in re.findall(rb"TASK18_FUSED_EPLB rank=(\d+) calls=(\d+) wall_ns=(\d+)", log))
+                       if clock["SQLite_first_request_wall"] <= ns / 1e9 <= clock["SQLite_last_request_wall"]}
+        if remap_ranks != set(range(16)):
+            raise ValueError(f"Unobserved formal fused remap on ranks {sorted(set(range(16)) - remap_ranks)}")
+        remap_receipt["formal_fused_eplb_ranks"] = sorted(remap_ranks)
     return {"accepted_sha256": digest(accepted), "fixed_answer_sha256": PINS["fixed-answer-131072.json"],
             "formal_shared_scheduler_ranks": sorted(hit_ranks), "weight_receipt_sha256": fingerprints,
             "mapping_sha256": expected["mapping_sha256"], "sqlite_receipt_sha256": digest(receipt),
             "metrics": {name: scored[name] for name in TARGETS},
-            "client_phases_seconds": split_client_phases(exported, scored["duration_s"])}
+            "client_phases_seconds": split_client_phases(exported, scored["duration_s"]), **remap_receipt}
 
 
 def split_client_phases(exported, wall_seconds):
@@ -145,7 +158,10 @@ def compare(job):
     delta = {name: results["candidate"]["metrics"][name] - results["control"]["metrics"][name] for name in TARGETS}
     phase_delta = {k: results["candidate"]["client_phases_seconds"][k] - v
                    for k, v in results["control"]["client_phases_seconds"].items()}
-    return {"scope": "An uninstrumented same-host placement-only pair with identical model and request contract.",
+    scope = ("A same-host routing-remap pair with identical placement and request contract."
+             if "remap_module_sha256" in launch["candidate"] else
+             "An uninstrumented same-host placement-only pair with identical model and request contract.")
+    return {"scope": scope,
             "thresholds": TARGETS, "delta_candidate_minus_control": delta, "results": results,
             "client_phase_delta_seconds": phase_delta}
 
