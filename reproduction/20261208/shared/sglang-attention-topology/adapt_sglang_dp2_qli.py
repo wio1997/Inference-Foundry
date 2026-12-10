@@ -36,6 +36,44 @@ PATCHES = {
         (("assert p.attn_cp_size == 1 and p.attn_tp_size == 4 and p.attn_dp_size == 4",
           "assert p.attn_cp_size == 1 and (p.attn_tp_size, p.attn_dp_size) in ((4, 4), (8, 2))"),),
     ),
+    "continuation_G95_replica_model_fix_20261115/candidate/deepseek_v4.py": (
+        "fc1bc05316946bd9cce4d9b127246aa6ec60e22d6a46ba93cbe81ee87e467dbe",
+        (('''            if self.n_local_heads not in (16, 64):
+                raise ValueError("A3 exact-head profile is validated only at16/64 heads")
+''', '''            if self.n_local_heads == 8 and self.attn_tp_size == 8:
+                # Use the established zero-pad and output slice around the H16 kernel.
+                return 16
+            if self.n_local_heads not in (16, 64):
+                raise ValueError("A3 exact-head profile is validated only at 16/64 physical heads")
+'''),),
+    ),
+    "continuation_G95_replica_model_fix_20261115/candidate/deepseek_v4_dspark.py": (
+        "f3bbaa08eb2070a91b5181554c64afb36afed281af0ea703f03cc2c906ea6f58",
+        (
+            ('''        if exact_npu_heads and self.n_local_heads not in (16, 64):
+            raise ValueError("A3 exact-head draft profile is validated only at16/64 heads")
+''', '''        pad_npu_heads = exact_npu_heads and self.n_local_heads == 8 and self.attn_tp_size == 8
+        if exact_npu_heads and self.n_local_heads not in (16, 64) and not pad_npu_heads:
+            raise ValueError("A3 exact-head draft profile is validated only at 16/64 physical heads")
+        if pad_npu_heads and pool.uniform_fp8:
+            raise ValueError("The TP8 padded draft profile requires the BF16 KV path")
+'''),
+            ('''        if (
+            pool.uniform_fp8
+            and not self.q_head_norm
+''', '''        if pad_npu_heads:
+            q_padded = hidden_states.new_zeros(hidden_states.shape[0], 16, self.head_dim)
+            q_out = q_padded[:, :self.n_local_heads, :]
+        elif (
+            pool.uniform_fp8
+            and not self.q_head_norm
+'''),
+            ('''        attn_sink = self._local_attn_sink(self.n_local_heads if exact_npu_heads else None)
+''', '''        kernel_heads = 16 if pad_npu_heads else self.n_local_heads if exact_npu_heads else None
+        attn_sink = self._local_attn_sink(kernel_heads)
+'''),
+        ),
+    ),
     "run_benchmark.py": (
         "958a1dd379bf2add29f0667ecfe5d788db680bb22b7f0665d7dfc0afd40d6933",
         (
@@ -103,6 +141,24 @@ def validate_hc_layout(source):
             assert all(p.count <= p.chunk for p in pieces)
 
 
+def validate_attention_padding(source):
+    from types import SimpleNamespace
+
+    tree = ast.parse(source)
+    method = next(node for node in ast.walk(tree)
+                  if isinstance(node, ast.FunctionDef) and node.name == "_kernel_num_heads")
+    namespace = {"_is_npu": True, "os": SimpleNamespace(environ={"SGLANG_V41_A3_EXACT_HEADS": "1"})}
+    exec(compile(ast.Module(body=[method], type_ignores=[]), "<A3 head profile>", "exec"), namespace)
+    select = namespace["_kernel_num_heads"]
+    for logical_heads, tp, physical_heads in ((8, 8, 16), (16, 4, 16), (64, 1, 64)):
+        assert select(SimpleNamespace(n_local_heads=logical_heads, attn_tp_size=tp), 40) == physical_heads
+    try:
+        select(SimpleNamespace(n_local_heads=8, attn_tp_size=4), 40)
+    except ValueError:
+        return
+    raise AssertionError("Unexpected unscoped H8 profile")
+
+
 def stage(job):
     job = job.resolve(strict=True)
     runtime = job / "runtime"
@@ -117,6 +173,7 @@ def stage(job):
         bodies[name] = edit(path.read_bytes(), name)
     validate_geometry(bodies["combined_qli/qli_query_parallel.py"], planner)
     validate_hc_layout(bodies["continuation_G76_original_binding_model_20261115/hc_row_shard.py"])
+    validate_attention_padding(bodies["continuation_G95_replica_model_fix_20261115/candidate/deepseek_v4.py"])
     manifest = job / "inputs.sha256"
     entries = dict(line.split(maxsplit=1)[::-1] for line in manifest.read_text().splitlines())
     selected = {}
