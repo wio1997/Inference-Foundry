@@ -74,6 +74,15 @@ PATCHES = {
 '''),
         ),
     ),
+    "owner-count-overlay/fuseep_dsv41.py": (
+        "2fb809b94598e962f36dbb527adb818ebae03a19a3fa2a2d91fea7e7fed50b30",
+        (('''    if len(global_num_tokens) != 4 or any(not isinstance(n, int) or n < 0 for n in global_num_tokens):
+        raise ValueError('Expected current four-DP CPU token counts')
+''', '''    # DP2 and DP4 both bound each of the 16 EP senders by the maximum full DP row count.
+    if len(global_num_tokens) not in (2, 4) or any(not isinstance(n, int) or n < 0 for n in global_num_tokens):
+        raise ValueError('Expected current two- or four-DP CPU token counts')
+'''),),
+    ),
     "run_benchmark.py": (
         "958a1dd379bf2add29f0667ecfe5d788db680bb22b7f0665d7dfc0afd40d6933",
         (
@@ -159,6 +168,28 @@ def validate_attention_padding(source):
     raise AssertionError("Unexpected unscoped H8 profile")
 
 
+def validate_received_capacity(source):
+    tree = ast.parse(source)
+    method = next(node for node in tree.body
+                  if isinstance(node, ast.FunctionDef) and node.name == "received_capacity")
+    namespace = {}
+    exec(compile(ast.Module(body=[method], type_ignores=[]), "<FuseEP receive bound>", "exec"), namespace)
+    capacity = namespace["received_capacity"]
+    ceiling = 196608
+    for metadata in ([16384, 0], [8192, 8192, 8192, 8192]):
+        assert capacity(ceiling, 2048, 6, 16, metadata) == ceiling
+    for metadata in ([40, 0], [40, 0, 0, 0]):
+        assert capacity(ceiling, 20, 6, 16, metadata) == 40 * 16 * 6
+    assert capacity(ceiling, 0, 6, 16, [0, 0]) == ceiling
+    assert capacity(ceiling, 0, 6, 16, None) == ceiling
+    for metadata in ([4, 4], [40], [40, -1], [40, 0, 0, 0, 0]):
+        try:
+            capacity(ceiling, 20, 6, 16, metadata)
+        except ValueError:
+            continue
+        raise AssertionError(f"Unexpected malformed CPU token metadata: {metadata}")
+
+
 def stage(job):
     job = job.resolve(strict=True)
     runtime = job / "runtime"
@@ -166,19 +197,22 @@ def stage(job):
     if sha256(planner.read_bytes()).hexdigest() != PLANNER:
         raise ValueError("The production QLI row planner changed")
     bodies = {}
+    paths = {}
     for name in PATCHES:
-        path = runtime / name
+        path = job / name if name.startswith("owner-count-overlay/") else runtime / name
         if path.resolve(strict=True) != path:
             raise ValueError(f"The QLI source must be private to this stage: {name}")
+        paths[name] = path
         bodies[name] = edit(path.read_bytes(), name)
     validate_geometry(bodies["combined_qli/qli_query_parallel.py"], planner)
     validate_hc_layout(bodies["continuation_G76_original_binding_model_20261115/hc_row_shard.py"])
     validate_attention_padding(bodies["continuation_G95_replica_model_fix_20261115/candidate/deepseek_v4.py"])
+    validate_received_capacity(bodies["owner-count-overlay/fuseep_dsv41.py"])
     manifest = job / "inputs.sha256"
     entries = dict(line.split(maxsplit=1)[::-1] for line in manifest.read_text().splitlines())
     selected = {}
     for name, text in bodies.items():
-        path = runtime / name
+        path = paths[name]
         written = text.encode()
         path.write_bytes(written)
         entries[path.relative_to(job).as_posix()] = sha256(written).hexdigest()
