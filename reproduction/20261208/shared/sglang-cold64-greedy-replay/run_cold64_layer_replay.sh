@@ -11,7 +11,7 @@ recipe=$(realpath -e "$6")
 base=$(realpath -e "$7")
 trace_args=("${@:8}")
 case "${trace_args[*]}" in
-    ""|--sublayers|"--sublayers --attention") ;;
+    ""|--sublayers|"--sublayers --attention"|"--sublayers --attention --aligned-attention") ;;
     *) exit 64 ;;
 esac
 cd "$job"
@@ -52,6 +52,9 @@ summary_args=()
 case "${trace_args[*]}" in
     --sublayers) summary_args=(--require-sublayers) ;;
     "--sublayers --attention") summary_args=(--require-sublayers --require-attention --window-details) ;;
+    "--sublayers --attention --aligned-attention")
+        summary_args=(--require-sublayers --require-aligned-attention --window-details)
+        ;;
 esac
 python3 -B summarize_cold64_layer_replay.py "$stage/runtime/greedy-replay" "${summary_args[@]}" >layer-replay.json
 printf 'cold64-layer-replay-verified\n' >trial.phase

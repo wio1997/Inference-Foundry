@@ -95,16 +95,20 @@ def magnitude(a, b, dtype):
             "max_absolute_before": max((abs(p) for p, _ in finite), default=None)}
 
 
-def summarize(directory, window_details=False, require_sublayers=False, require_attention=False):
+def summarize(directory, window_details=False, require_sublayers=False, require_attention=False,
+              require_aligned_attention=False):
     records, pins, native_layers = read(directory)
     if require_sublayers:
         events = {t["event"] for windows in records.values() for samples in windows.values() for t in samples}
         expected = {"attention_input", "attention_output", "attention_post", "moe_input", "moe_output", "moe_post"}
         if expected - events:
             raise ValueError(f"Missing executed sublayer boundaries: {sorted(expected - events)}")
-    if require_attention:
+    reduced_hashes = defaultdict(set)
+    if require_attention or require_aligned_attention:
         expected = {"attn_projection_input", "attn_query", "attn_backend_output",
                     "attn_wo_a_output", "attn_wo_b_output"}
+        if require_aligned_attention:
+            expected.update(("attn_cache_write_input", "attn_after_tp_reduce", "attn_before_hc_row_shard"))
         windows = {(prefix, 8192) for prefix in range(0, 65536, 8192)}
         if set(records) != {(rank, occurrence) for rank in range(4) for occurrence in range(1, 4)}:
             raise ValueError("Expected all four TP ranks for three occurrences")
@@ -113,10 +117,18 @@ def summarize(directory, window_details=False, require_sublayers=False, require_
                 raise ValueError(f"Unexpected request chunk boundaries for {key}")
             for chunk, samples in recorded.items():
                 for layer in (20, 21):
-                    events = {t["event"] for t in samples if t["layer"] == layer and t.get("full_rows")}
-                    if expected - events:
+                    events = {t["event"]: t for t in samples if t["layer"] == layer and t.get("full_rows")}
+                    if expected - events.keys():
                         raise ValueError(f"Missing attention boundaries for {key}, {chunk}, layer {layer}: "
-                                         f"{sorted(expected - events)}")
+                                         f"{sorted(expected - events.keys())}")
+                    if require_aligned_attention:
+                        if any(events[tag]["full_rows"] != 128 or events[tag]["shape"][0] != 128 for tag in expected):
+                            raise ValueError(f"Attention boundaries do not cover the same full tail for {key}, {chunk}, layer {layer}")
+                        after = events["attn_after_tp_reduce"]["full_rows_sha256"]
+                        before_shard = events["attn_before_hc_row_shard"]["full_rows_sha256"]
+                        if after != before_shard:
+                            raise ValueError(f"Attention output changed before sharding for {key}, {chunk}, layer {layer}")
+                        reduced_hashes[key[1], chunk, layer].add(after)
     verified = [json.loads(line) for line in (directory / "samples.jsonl").read_bytes().splitlines()]
     assert len(verified) == 3 and all(row["dp"] == 0 and row["verify_rounds"] == 0 for row in verified)
     assert len({row["input_sha256"] for row in verified}) == 1
@@ -139,6 +151,8 @@ def summarize(directory, window_details=False, require_sublayers=False, require_
         raise ValueError("No repeated tensor samples found")
     return {"rank_receipts_sha256": pins, "target_only_requests": verified, "comparisons": by_rank,
             "native_moe_scope_layers": native_layers,
+            "tp_reduced_output_agreement": {"groups": len(reduced_hashes),
+                                            "different_across_ranks": sum(len(hashes) > 1 for hashes in reduced_hashes.values())},
             "scope": "First 256 elements of the captured last row, plus complete trailing-row digests at marked attention boundaries. This cannot exclude earlier differences in unobserved attention inputs or cache state."}
 
 
@@ -148,6 +162,8 @@ if __name__ == "__main__":
     parser.add_argument("--window-details", action="store_true")
     parser.add_argument("--require-sublayers", action="store_true")
     parser.add_argument("--require-attention", action="store_true")
+    parser.add_argument("--require-aligned-attention", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(summarize(args.directory, args.window_details, args.require_sublayers, args.require_attention),
+    print(json.dumps(summarize(args.directory, args.window_details, args.require_sublayers, args.require_attention,
+                               args.require_aligned_attention),
                      indent=2, allow_nan=False))

@@ -27,7 +27,7 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def bind(path, sublayers=False, attention=False):
+def bind(path, sublayers=False, attention=False, aligned_attention=False):
     assert digest(path) == MODEL
     text = path.read_text()
     tree = ast.parse(text)
@@ -75,19 +75,20 @@ def bind(path, sublayers=False, attention=False):
 """, 1)
     result = "".join(lines[:begin]) + block + "".join(lines[end:])
     if attention:
-        result = bind_attention(result)
+        result = bind_attention(result, aligned=aligned_attention)
     compile(result, path.name, "exec")
     return result
 
 
-def bind_attention(text):
+def bind_attention(text, aligned=False):
     tree = ast.parse(text)
     cls, = (node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "MQALayer")
+    rows = 128 if aligned else 1
     methods = {
         "_forward_prepare": (
             ("        x_linear = x_quant if x_quant is not None else x\n",
              "        from layer_replay_observer import attention_tensor\n"
-             "        attention_tensor('attn_projection_input', x_linear)\n"),
+             f"        attention_tensor('attn_projection_input', x_linear, rows={rows})\n"),
             ("            kv_for_cache = kv\n",
              "            attention_tensor('attn_cache_write_input', kv, rows=128)\n"),
         ),
@@ -95,18 +96,23 @@ def bind_attention(text):
             ("        attn_k = kv if kv is not None else q\n",
              "        from layer_replay_observer import attention_tensor\n"),
             ("            save_kv_cache = False\n",
-             "            attention_tensor('attn_query', attn_q)\n"),
+             f"            attention_tensor('attn_query', attn_q, rows={rows})\n"),
             ("        o = self._project_wo_a(\n",
-             "        attention_tensor('attn_backend_output', o)\n", "before"),
+             f"        attention_tensor('attn_backend_output', o, rows={rows})\n", "before"),
             ("        return self._project_wo_b(o, defer_all_reduce)\n",
-             "        attention_tensor('attn_wo_a_output', o)\n", "before_last"),
+             f"        attention_tensor('attn_wo_a_output', o, rows={rows})\n", "before_last"),
         ),
         "_project_wo_b": (
             ("        if defer_all_reduce:\n",
              "        from layer_replay_observer import attention_tensor\n"
-             "        attention_tensor('attn_wo_b_output', o)\n", "before"),
+             f"        attention_tensor('attn_wo_b_output', o, rows={rows})\n", "before"),
         ),
     }
+    if aligned:
+        methods["_project_wo_b"] += (
+            ("            o = attn_tp_all_reduce(o)\n",
+             "            attention_tensor('attn_after_tp_reduce', o, rows=128)\n"),
+        )
     lines = text.splitlines(keepends=True)
     for node in reversed(cls.body):
         if not isinstance(node, ast.FunctionDef) or node.name not in methods:
@@ -127,7 +133,7 @@ def bind_attention(text):
     return "".join(lines)
 
 
-def bind_hc_row(path):
+def bind_hc_row(path, aligned_attention=False):
     assert digest(path) == HC_ROW
     text = path.read_text()
     edits = (
@@ -142,6 +148,13 @@ def bind_hc_row(path):
     for old, addition in edits:
         assert text.count(old) == 1
         text = text.replace(old, old + addition, 1)
+    if aligned_attention:
+        old = "    y_local = layout.shard(y)\n"
+        assert text.count(old) == 1
+        text = text.replace(old,
+                            "    from layer_replay_observer import attention_tensor\n"
+                            "    attention_tensor('attn_before_hc_row_shard', y, rows=128)\n" + old,
+                            1)
     old = "    return mhc.run_moe_post("
     assert text.count(old) == 1
     text = text.replace(old, "    completed = mhc.run_moe_post(", 1)
@@ -193,7 +206,7 @@ def selected_hc_module(stage, args):
     raise ValueError("The pinned runtime does not resolve an hc_row_shard overlay")
 
 
-def stage(reference, base, candidate, sublayers=False, attention=False):
+def stage(reference, base, candidate, sublayers=False, attention=False, aligned_attention=False):
     from stage_cold64_greedy_replay import prepare
 
     assert not any(candidate.iterdir())
@@ -209,13 +222,16 @@ def stage(reference, base, candidate, sublayers=False, attention=False):
     assert normalized_launch(original, reference) == normalized_launch(args, candidate)
     pin, = (token.split(":")[0] for token in args if token.endswith(f":{DESTINATION}:ro"))
     model = Path(pin)
+    if aligned_attention and not attention:
+        raise ValueError("Aligned attention taps need attention diagnostics")
     if attention and not sublayers:
         raise ValueError("Attention taps need the resolved HC row scope")
-    model.write_text(bind(model, sublayers=sublayers, attention=attention))
+    model.write_text(bind(model, sublayers=sublayers, attention=attention,
+                          aligned_attention=aligned_attention))
     changed = []
     if sublayers:
         hc_row = selected_hc_module(candidate, args)
-        hc_row.write_text(bind_hc_row(hc_row))
+        hc_row.write_text(bind_hc_row(hc_row, aligned_attention=aligned_attention))
         changed.append(hc_row)
     seeds = seed(reference, candidate, args)
 
@@ -257,6 +273,7 @@ def stage(reference, base, candidate, sublayers=False, attention=False):
     return {"original_model_sha256": MODEL, "model_overlay_sha256": digest(model),
             "candidate_launch_sha256": digest(launcher), "observer_sha256": digest(probe / OBSERVER),
             "existing_compiler_seeds": seeds, "sublayers": sublayers, "attention": attention,
+            "aligned_attention": aligned_attention,
             "hc_row_overlay_sha256": digest(changed[0]) if changed else None,
             "hc_row_module": changed[0].relative_to(candidate).as_posix() if changed else None,
             "scope": "Cold single-request layer snapshots. Same target-only backend, fixture and serving config."}
@@ -269,6 +286,8 @@ if __name__ == "__main__":
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--sublayers", action="store_true")
     parser.add_argument("--attention", action="store_true")
+    parser.add_argument("--aligned-attention", action="store_true")
     a = parser.parse_args()
     args = (path.resolve(strict=True) for path in (a.reference, a.base, a.candidate))
-    print(json.dumps(stage(*args, sublayers=a.sublayers, attention=a.attention), indent=2))
+    print(json.dumps(stage(*args, sublayers=a.sublayers, attention=a.attention,
+                           aligned_attention=a.aligned_attention), indent=2))
