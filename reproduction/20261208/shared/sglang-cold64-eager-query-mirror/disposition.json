@@ -10,5 +10,8 @@
   "checks": "400 CPU branch cases passed for eager-only and 400 for the combined source. Each candidate used the host mirror in 10 eligible cases and preserved the original query width in every case. The eager-only source check was repeated on the A3 host's exact backend file with the same resulting digest.",
   "reproduction": "Stage the two eager Python files and queue script with the shared graph-readback Python and runner files, and the admitted harness dependencies. Queue against the same cold-64K reference so the eager-only change can be measured independently. The graph-and-eager source has only been checked on CPU.",
   "candidate_launch_sha256": "5edbfd5591d3f4da5ad841d651bf4fbbd4d10ec51de123bea45caf38a05a72fe",
-  "status": "The eager-only candidate acquired the same host after the graph-only formal trial completed and launched at 2026-12-10T16:29:44.35489617Z. It uses the original reference, 381 frozen inputs, 448 compile seeds and the original serving arguments. Eager-only device performance is pending."
+  "status": "The eager-only run completed on the reference host. Both scoring phases were steady, all 32 official requests and the first 16 inputs matched, and the fixed-answer receipt was byte-identical. Shared exchange was observed on all 16 ranks and NPU Decode graphs in four DP groups.",
+  "candidate_accepted_sha256": "65f817723dbf0f015bf5ae3146f912469646c67b64bd6964ffa5427f61ac4992",
+  "paired_result_sha256": "4504d0ced58408e9491473ef5032849e60da81504c5c3ab4868a79f448220c06",
+  "decision": "Keep the 390.9872 TPS control. Warmup was 409.4723 TPS, but the formal run was 329.9007 TPS. The same two P99 thresholds passed. Mixed waiting and output increased by 9.129 seconds and streaming-only time increased by 6.835 seconds."
 }
