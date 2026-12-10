@@ -1,0 +1,197 @@
+--- a/deepseek_v4.py
++++ b/deepseek_v4.py
+@@ -2289,6 +2289,88 @@
+ 
+         return q
+ 
++    def _eager_a3_prefill_qkv_stream(self, x, forward_batch, attn_backend, use_cp, unified):
++        if not _TASK18_C64_PREFILL_QKV_OVERLAP:
++            return None
++        if (
++            self.is_dsv41
++            and self.alt_streams is not None
++            and len(self.alt_streams) >= 3
++            and self.compress_ratio in (1, 2)
++            and (self.compressor is not None or self.indexer is not None)
++            and forward_batch.forward_mode.name == "EXTEND"
++            and x.shape[0] == 8192
++            and x.dtype == torch.bfloat16
++            and not use_cp
++            and not unified
++            and not get_is_capture_mode()
++            and not _low_ratio_sources_break(attn_backend, forward_batch)
++            and not attn_backend._low_ratio_in_prefill_graph()
++        ):
++            return self.alt_streams[2]
++        return None
++
++    def _note_eager_a3_prefill_qkv_overlap(self, rows):
++        global _TASK18_C64_PREFILL_QKV_OVERLAP_LAYER, _TASK18_C64_PREFILL_QKV_OVERLAP_STEPS
++        if _TASK18_C64_PREFILL_QKV_OVERLAP_LAYER is None:
++            _TASK18_C64_PREFILL_QKV_OVERLAP_LAYER = self.layer_id
++        if self.layer_id != _TASK18_C64_PREFILL_QKV_OVERLAP_LAYER:
++            return
++        _TASK18_C64_PREFILL_QKV_OVERLAP_STEPS += 1
++        if _TASK18_C64_PREFILL_QKV_OVERLAP_STEPS % 16 == 1:
++            from time import time_ns
++
++            print(
++                f"TASK18_C64_PREFILL_QKV_OVERLAP rank={get_parallel().tp_rank} "
++                f"layer={self.layer_id} rows={rows} step={_TASK18_C64_PREFILL_QKV_OVERLAP_STEPS} "
++                f"wall_ns={time_ns()}",
++                flush=True,
++            )
++
++    def _prepare_npu_q_and_swa(
++        self, x, q_lora, qkv_a, positions, forward_batch, attn_backend, q_out, use_cp, rope=None
++    ):
++        q, _ = self.wq_b(q_lora)
++        q = q.view(-1, self.n_local_heads, self.head_dim)
++        if self.q_head_norm:
++            q = torch_npu.npu_rms_norm(q, self.q_rms_norm_ones, self.eps)[0]
++
++        if qkv_a is not None:
++            kv = qkv_a[..., self.q_lora_rank :]
++        else:
++            kv, _ = self.wkv(x)
++        kv = self.kv_norm(kv)
++
++        if rope is None:
++            rope = self._get_npu_rope_position_cache(
++                forward_batch, positions, q.dtype, inverse=False
++            )
++        else:
++            assert rope[0].dtype == q.dtype == rope[1].dtype
++        cos4, sin4 = rope
++        Dsv4NpuRoPE.apply_rotary_mul_inplace(
++            q,
++            kv.unsqueeze(1),
++            cos4,
++            sin4,
++            qk_nope_dim=self.qk_nope_head_dim,
++        )
++        kv_for_cache = kv
++        if use_cp:
++            kv_for_cache = cp_gather_full_sequence_states(
++                kv.contiguous(),
++                forward_batch,
++                torch.cuda.current_stream(),
++            )
++        attn_backend.store_cache(
++            layer_id=self.layer_id,
++            swa_k=kv_for_cache,
++            forward_batch=forward_batch,
++        )
++        if q_out is not None:
++            q_out.copy_(q)
++        return q
++
+     def _forward_prepare(
+         self,
+         x: torch.Tensor,
+@@ -2309,6 +2391,7 @@
+             q_lora, _ = self.wq_a(x_linear)
+             qkv_a = None
+ 
++        npu_prefill_sources_done = False
+         use_cp = is_cp_active(forward_batch)
+         kv: Optional[torch.Tensor]
+ 
+@@ -2499,42 +2582,42 @@
+                 kv = None
+         elif _is_npu:
+             q_lora = self.q_norm(q_lora)
+-            q, _ = self.wq_b(q_lora)
+-            q = q.view(-1, self.n_local_heads, self.head_dim)
+-            if self.q_head_norm:
+-                q = torch_npu.npu_rms_norm(q, self.q_rms_norm_ones, self.eps)[0]
+-
+-            if qkv_a is not None:
+-                kv = qkv_a[..., self.q_lora_rank :]
+-            else:
+-                kv, _ = self.wkv(x)
+-            kv = self.kv_norm(kv)
+-
+-            cos4, sin4 = self._get_npu_rope_position_cache(
+-                forward_batch, positions, q.dtype, inverse=False
++            qkv_stream = self._eager_a3_prefill_qkv_stream(
++                x, forward_batch, attn_backend, use_cp, unified
+             )
+-            Dsv4NpuRoPE.apply_rotary_mul_inplace(
+-                q,
+-                kv.unsqueeze(1),
+-                cos4,
+-                sin4,
+-                qk_nope_dim=self.qk_nope_head_dim,
+-            )
+-            kv_for_cache = kv
+-            if use_cp:
+-                kv_for_cache = cp_gather_full_sequence_states(
+-                    kv.contiguous(),
+-                    forward_batch,
+-                    torch.cuda.current_stream(),
++            if qkv_stream is None:
++                q = self._prepare_npu_q_and_swa(
++                    x, q_lora, qkv_a, positions, forward_batch, attn_backend, q_out, use_cp
+                 )
+-            attn_backend.store_cache(
+-                layer_id=self.layer_id,
+-                swa_k=kv_for_cache,
+-                forward_batch=forward_batch,
+-            )
++            else:
++                current = torch.npu.current_stream(x.device)
++                # Materialize any per-forward RoPE memo on its current-stream
++                # owner before either path consumes it.
++                rope = self._get_npu_rope_position_cache(
++                    forward_batch, positions, x.dtype, inverse=False
++                )
++                qkv_stream.wait_stream(current)
++                try:
++                    for tensor in (x, q_lora, qkv_a, positions, q_out, *rope):
++                        if tensor is not None:
++                            tensor.record_stream(qkv_stream)
++                    with torch.npu.stream(qkv_stream):
++                        q = self._prepare_npu_q_and_swa(
++                            x, q_lora, qkv_a, positions, forward_batch, attn_backend, q_out, use_cp, rope
++                        )
++                    attn_backend.forward_low_ratio_sources(
++                        layer=self,
++                        x=x,
++                        q_lora=q_lora,
++                        positions=positions,
++                        forward_batch=forward_batch,
++                    )
++                finally:
++                    current.wait_stream(qkv_stream)
++                q.record_stream(current)
++                npu_prefill_sources_done = True
++                self._note_eager_a3_prefill_qkv_overlap(x.shape[0])
+             kv = None
+-            if q_out is not None:
+-                q_out.copy_(q)
+         else:
+             q_lora, q_for_wqb = self._normalize_q_lora(q_lora)
+             if _is_hip:
+@@ -2611,6 +2694,9 @@
+ 
+         del qkv_a
+ 
++        if npu_prefill_sources_done:
++            return q, kv
++
+         if self.compress_ratio in (1, 2) and (
+             self.compressor is not None or self.indexer is not None
+         ):
+@@ -3233,6 +3319,11 @@
+         )
+ 
+ 
++_TASK18_C64_PREFILL_QKV_OVERLAP = os.environ.get("SGLANG_TASK18_C64_PREFILL_QKV_OVERLAP") == "1"
++_TASK18_C64_PREFILL_QKV_OVERLAP_LAYER = None
++_TASK18_C64_PREFILL_QKV_OVERLAP_STEPS = 0
++
++
+ class DeepseekV4DecoderLayerBase(nn.Module):
+     def __init__(
+         self,
