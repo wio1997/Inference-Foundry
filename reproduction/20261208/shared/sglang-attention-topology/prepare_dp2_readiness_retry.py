@@ -25,7 +25,11 @@ def replace_once(text, before, after):
 
 def prepare_recipe(source, destination):
     text = read_pinned(source / "check_ready.py", CHECKER_SHA)
-    text = replace_once(text, '"attn_dp_size": 4,', '"attn_dp_size": 2,')
+    text = replace_once(
+        text,
+        '"attn_dp_size": 4, "chunked_prefill_size": 8192,',
+        '"attn_dp_size": 2, "chunked_prefill_size": 16384,',
+    )
     destination.mkdir()
     (destination / "check_ready.py").write_text(text)
     (destination / "deployment").symlink_to((source / "deployment").resolve(strict=True))
