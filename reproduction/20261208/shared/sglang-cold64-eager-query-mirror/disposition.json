@@ -1,0 +1,13 @@
+{
+  "profile": 65536,
+  "reference_accepted_sha256": "4d27f791eacbb1ff3ddc570f3d1f1b3ed6faf0618587bca7f698eafbd6998714",
+  "reference_backend_sha256": "c5f1f7d9c1933db385be0a74e3d68b9dbf261e948c05d411694aecdaa044075a",
+  "image_base_backend_sha256": "133bbaf267be72e78870e79ec31d70e66cc83250ea29b368a963b34faad45180",
+  "swa_tail_overlay_sha256": "ed736af7b6d6a79cf66efa368be0711b1837faeada008e49ba6d96ed5008f02d",
+  "eager_only_backend_sha256": "ef68c752cb8c4dfdbe3584b6605680571be523065420097a6d5f5251cf451a39",
+  "graph_plus_eager_backend_sha256": "7744f21e19c4fec01b5f267ea8c84b74d230be2349698f3224f1bd2679fd9918",
+  "producer_contract": "The base backend uses cumulative INT32 Extend query lengths for its device and CPU query offsets. SWA tail creates offsets_cpu from the tail plan, copies it to the device, and stores both on its independent metadata. CP, graph, and unsupported mirror shapes preserve the existing offset path.",
+  "checks": "400 CPU branch cases passed for eager-only and 400 for the combined source. Each candidate used the host mirror in 10 eligible cases and preserved the original query width in every case. The eager-only source check was repeated on the A3 host's exact backend file with the same resulting digest.",
+  "reproduction": "Stage the two eager Python files and queue script with the shared graph-readback Python and runner files, and the admitted harness dependencies. Queue against the same cold-64K reference so the eager-only change can be measured independently. The graph-and-eager source has only been checked on CPU.",
+  "status": "The eager-only controller was queued behind the currently running graph-only formal trial on the same host. It starts after the predecessor exits successfully and the same device locks are available. Eager-only device performance is pending."
+}

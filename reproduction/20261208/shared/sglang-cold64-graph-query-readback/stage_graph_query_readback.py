@@ -28,7 +28,8 @@ for name, expected in smoke['overlay_sha256'].items():
 """
 
 
-def stage(control, candidate, accepted_hash, launch_hash, inputs_hash):
+def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, *,
+          build_backend=render, verify_backend=verify, run_label="graph-query"):
     accepted, = (control / "runtime/results/sglang").glob("*/accepted_phases.json")
     assert digest(accepted) == accepted_hash
     relocation.CONTROLS[PROFILE] = (launch_hash, QUALITY)
@@ -37,8 +38,9 @@ def stage(control, candidate, accepted_hash, launch_hash, inputs_hash):
 
     backend = candidate / "overlay/a3_backend_candidate.py"
     assert not backend.is_symlink()
-    code = render(backend)
-    cases = verify(code)
+    assert digest(backend) == BACKEND
+    code = build_backend(backend)
+    cases = verify_backend(code)
     pending = backend.with_suffix(".py.next")
     pending.write_text(code)
     pending.replace(backend)
@@ -72,7 +74,7 @@ def stage(control, candidate, accepted_hash, launch_hash, inputs_hash):
     assert args[-1] == f"{control_args[-1]} {relocation.FLAG}"
     args[-1] = control_args[-1]
     assert "SGLANG_TASK18_DP_SYNC_SHM=/task/dp-sync-shm" in args
-    name = "task18-sglang-cold64-graph-query-" + candidate.name.rsplit(".", 1)[-1]
+    name = "task18-sglang-cold64-" + run_label + "-" + candidate.name.rsplit(".", 1)[-1]
     name_file = candidate / "name"
     name_file.write_text(name + "\n")
     args[args.index("--name") + 1] = name

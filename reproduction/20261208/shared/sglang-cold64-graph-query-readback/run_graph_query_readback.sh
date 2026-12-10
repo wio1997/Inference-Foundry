@@ -10,6 +10,12 @@ recipe=$(realpath -e "$5")
 accepted_hash=$6
 launch_hash=$7
 inputs_hash=$8
+variant=${9:-graph-query}
+case "$variant" in
+    graph-query) stage_script=stage_graph_query_readback.py ;;
+    eager-query-mirror) stage_script=stage_eager_query_mirror.py ;;
+    *) exit 64 ;;
+esac
 profile=65536
 cd "$job"
 exec {guard}>trial.lock
@@ -24,12 +30,12 @@ trap finish EXIT
 trap 'exit 143' TERM
 
 sha256sum --check --strict --quiet SHA256SUMS
-printf 'staging-cold64-graph-query\n' >trial.phase
+printf 'staging-cold64-%s\n' "$variant" >trial.phase
 candidate=$(mktemp -d "$job/candidate.XXXXXX")
 printf '%s\n' "$candidate" >candidate.path
-python3 -B stage_graph_query_readback.py "$control" "$candidate" \
+python3 -B "$stage_script" "$control" "$candidate" \
     "$accepted_hash" "$launch_hash" "$inputs_hash" >launch-contrast.json
-printf 'running-cold64-graph-query\n' >trial.phase
+printf 'running-cold64-%s\n' "$variant" >trial.phase
 bash "$candidate/run_sglang_a3_tail_formal.sh" "$candidate" "$control/smoke-reference" \
     "$pool" "$legacy" "$recipe" "" "$profile" >formal.log 2>&1
 [[ $(cat "$candidate/formal.exit") == 0 ]]
@@ -76,4 +82,4 @@ print(json.dumps({
 }, indent=2))
 PY
 mv -- formal-exchange-hits.json.next formal-exchange-hits.json
-printf 'cold64-graph-query-verified\n' >trial.phase
+printf 'cold64-%s-verified\n' "$variant" >trial.phase
