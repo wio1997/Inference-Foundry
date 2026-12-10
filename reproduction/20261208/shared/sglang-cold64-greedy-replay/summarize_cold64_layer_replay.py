@@ -96,7 +96,7 @@ def magnitude(a, b, dtype):
 
 
 def summarize(directory, window_details=False, require_sublayers=False, require_attention=False,
-              require_aligned_attention=False):
+              require_aligned_attention=False, require_row_reduce_scatter=False):
     records, pins, native_layers = read(directory)
     if require_sublayers:
         events = {t["event"] for windows in records.values() for samples in windows.values() for t in samples}
@@ -104,11 +104,14 @@ def summarize(directory, window_details=False, require_sublayers=False, require_
         if expected - events:
             raise ValueError(f"Missing executed sublayer boundaries: {sorted(expected - events)}")
     reduced_hashes = defaultdict(set)
-    if require_attention or require_aligned_attention:
+    row_scatter_events = 0
+    if require_attention or require_aligned_attention or require_row_reduce_scatter:
         expected = {"attn_projection_input", "attn_query", "attn_backend_output",
                     "attn_wo_a_output", "attn_wo_b_output"}
         if require_aligned_attention:
             expected.update(("attn_cache_write_input", "attn_after_tp_reduce", "attn_before_hc_row_shard"))
+        if require_row_reduce_scatter:
+            expected.add("attn_cache_write_input")
         windows = {(prefix, 8192) for prefix in range(0, 65536, 8192)}
         if set(records) != {(rank, occurrence) for rank in range(4) for occurrence in range(1, 4)}:
             raise ValueError("Expected all four TP ranks for three occurrences")
@@ -129,6 +132,15 @@ def summarize(directory, window_details=False, require_sublayers=False, require_
                         if after != before_shard:
                             raise ValueError(f"Attention output changed before sharding for {key}, {chunk}, layer {layer}")
                         reduced_hashes[key[1], chunk, layer].add(after)
+                    if require_row_reduce_scatter:
+                        if any(events[tag]["full_rows"] != 128 or events[tag]["shape"][0] != 128 for tag in expected):
+                            raise ValueError(f"Attention operands do not cover the full tail for {key}, {chunk}, layer {layer}")
+                        local = events.get("attn_row_reduce_scatter")
+                        if not local or local["full_rows"] != 32 or local["shape"] != [32, 5120]:
+                            raise ValueError(f"Missing the local reduce-scatter result for {key}, {chunk}, layer {layer}")
+                        if {"attn_after_tp_reduce", "attn_before_hc_row_shard"} & events.keys():
+                            raise ValueError(f"Both attention reduction paths ran for {key}, {chunk}, layer {layer}")
+                        row_scatter_events += 1
     verified = [json.loads(line) for line in (directory / "samples.jsonl").read_bytes().splitlines()]
     assert len(verified) == 3 and all(row["dp"] == 0 and row["verify_rounds"] == 0 for row in verified)
     assert len({row["input_sha256"] for row in verified}) == 1
@@ -153,6 +165,7 @@ def summarize(directory, window_details=False, require_sublayers=False, require_
             "native_moe_scope_layers": native_layers,
             "tp_reduced_output_agreement": {"groups": len(reduced_hashes),
                                             "different_across_ranks": sum(len(hashes) > 1 for hashes in reduced_hashes.values())},
+            "verified_row_reduce_scatter_events": row_scatter_events,
             "scope": "First 256 elements of the captured last row, plus complete trailing-row digests at marked attention boundaries. This cannot exclude earlier differences in unobserved attention inputs or cache state."}
 
 
@@ -163,7 +176,8 @@ if __name__ == "__main__":
     parser.add_argument("--require-sublayers", action="store_true")
     parser.add_argument("--require-attention", action="store_true")
     parser.add_argument("--require-aligned-attention", action="store_true")
+    parser.add_argument("--require-row-reduce-scatter", action="store_true")
     args = parser.parse_args()
     print(json.dumps(summarize(args.directory, args.window_details, args.require_sublayers, args.require_attention,
-                               args.require_aligned_attention),
+                               args.require_aligned_attention, args.require_row_reduce_scatter),
                      indent=2, allow_nan=False))

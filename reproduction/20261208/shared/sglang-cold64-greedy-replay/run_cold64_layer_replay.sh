@@ -13,6 +13,7 @@ trace_args=("${@:8}")
 case "${trace_args[*]}" in
     ""|--sublayers|"--sublayers --attention"|"--sublayers --attention --aligned-attention") ;;
     "--sublayers --attention --aligned-attention --deterministic-collectives") ;;
+    "--sublayers --attention --aligned-attention --deterministic-collectives --row-reduce-scatter") ;;
     *) exit 64 ;;
 esac
 cd "$job"
@@ -55,6 +56,9 @@ case "${trace_args[*]}" in
     "--sublayers --attention") summary_args=(--require-sublayers --require-attention --window-details) ;;
     "--sublayers --attention --aligned-attention"|"--sublayers --attention --aligned-attention --deterministic-collectives")
         summary_args=(--require-sublayers --require-aligned-attention --window-details)
+        ;;
+    "--sublayers --attention --aligned-attention --deterministic-collectives --row-reduce-scatter")
+        summary_args=(--require-sublayers --require-row-reduce-scatter --window-details)
         ;;
 esac
 python3 -B summarize_cold64_layer_replay.py "$stage/runtime/greedy-replay" "${summary_args[@]}" >layer-replay.json

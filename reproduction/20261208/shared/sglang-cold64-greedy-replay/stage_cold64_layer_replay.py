@@ -27,7 +27,7 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def bind(path, sublayers=False, attention=False, aligned_attention=False):
+def bind(path, sublayers=False, attention=False, aligned_attention=False, row_reduce_scatter=False):
     assert digest(path) == MODEL
     text = path.read_text()
     tree = ast.parse(text)
@@ -76,6 +76,8 @@ def bind(path, sublayers=False, attention=False, aligned_attention=False):
     result = "".join(lines[:begin]) + block + "".join(lines[end:])
     if attention:
         result = bind_attention(result, aligned=aligned_attention)
+    if row_reduce_scatter:
+        result = bind_wo_b_partial(result)
     compile(result, path.name, "exec")
     return result
 
@@ -133,7 +135,52 @@ def bind_attention(text, aligned=False):
     return "".join(lines)
 
 
-def bind_hc_row(path, aligned_attention=False):
+def bind_wo_b_partial(text):
+    cls, = (node for node in ast.parse(text).body
+            if isinstance(node, ast.ClassDef) and node.name == "MQALayer")
+    keyword = "return_wo_b_partial"
+    edits = {
+        "_forward_real_rows": (
+            ("        defer_all_reduce: bool,\n", f"        defer_all_reduce: bool,\n        {keyword}: bool,\n"),
+            ("                defer_all_reduce=defer_all_reduce,\n",
+             f"                defer_all_reduce=defer_all_reduce,\n                {keyword}={keyword},\n"),
+        ),
+        "forward": (
+            ("        defer_all_reduce: bool = False,\n",
+             f"        defer_all_reduce: bool = False,\n        *,\n        {keyword}: bool = False,\n"),
+            ("                defer_all_reduce=defer_all_reduce,\n",
+             f"                defer_all_reduce=defer_all_reduce,\n                {keyword}={keyword},\n"),
+            ("self._project_wo_b(o, defer_all_reduce)",
+             f"self._project_wo_b(o, defer_all_reduce, {keyword}={keyword})", 2),
+        ),
+        "_project_wo_b": (
+            ("def _project_wo_b(self, o, defer_all_reduce: bool = False):",
+             f"def _project_wo_b(self, o, defer_all_reduce: bool = False, *, {keyword}: bool = False):"),
+            ("        defer_all_reduce = defer_all_reduce and (",
+             f"        if {keyword}:\n"
+             "            assert _is_npu and not defer_all_reduce and not self.wo_b.reduce_results\n"
+             "            assert 1 < self.attn_tp_size < get_parallel().tp_size\n"
+             "        defer_all_reduce = defer_all_reduce and ("),
+            ("            skip_all_reduce=defer_all_reduce,",
+             f"            skip_all_reduce=defer_all_reduce or {keyword},"),
+            ("        if defer_all_reduce:\n", f"        if defer_all_reduce or {keyword}:\n"),
+        ),
+    }
+    lines = text.splitlines(keepends=True)
+    for node in reversed(cls.body):
+        if not isinstance(node, ast.FunctionDef) or node.name not in edits:
+            continue
+        start, stop = node.lineno - 1, node.end_lineno
+        method = "".join(lines[start:stop])
+        for old, new, *count in edits.pop(node.name):
+            assert method.count(old) == (count[0] if count else 1), (node.name, old)
+            method = method.replace(old, new)
+        lines[start:stop] = method.splitlines(keepends=True)
+    assert not edits
+    return "".join(lines)
+
+
+def bind_hc_row(path, aligned_attention=False, row_reduce_scatter=False):
     assert digest(path) == HC_ROW
     text = path.read_text()
     edits = (
@@ -155,6 +202,8 @@ def bind_hc_row(path, aligned_attention=False):
                             "    from layer_replay_observer import attention_tensor\n"
                             "    attention_tensor('attn_before_hc_row_shard', y, rows=128)\n" + old,
                             1)
+    if row_reduce_scatter:
+        text = bind_hc_reduce_scatter(text)
     old = "    return mhc.run_moe_post("
     assert text.count(old) == 1
     text = text.replace(old, "    completed = mhc.run_moe_post(", 1)
@@ -164,6 +213,64 @@ def bind_hc_row(path, aligned_attention=False):
     result = "".join(lines)
     compile(result, path.name, "exec")
     return result
+
+
+def bind_hc_reduce_scatter(text, diagnostics=True):
+    begin = "    with layer.self_attn.maybe_use_decode_attn_tp(forward_batch):\n"
+    end = "    sublayer_tensor('attention_output', y_local)\n" if diagnostics else "    del y\n"
+    assert text.count(begin) == text.count(end) == 1
+    start, stop = text.index(begin), text.index(end)
+    body = """    from sglang.srt.environ import envs
+    from sglang.srt.layers.dp_attention import attn_tp_reduce_scatter_tensor
+    from sglang.srt.model_executor.forward_context import get_attn_backend
+    from layer_replay_observer import attention_tensor
+
+    # Each attention TP rank consumes its own contiguous HC row slice.
+    scatter = (
+        layout.rows > 0
+        and layout.count == layout.chunk
+        and layout.rows == layout.chunk * layout.size
+        and not layer.self_attn.wo_b.reduce_results
+        and not envs.SGLANG_ENABLE_DETERMINISTIC_INFERENCE.get()
+        and forward_batch.forward_mode.is_extend_without_speculative()
+        and getattr(get_attn_backend(), '_a3_tail_active', False)
+    )
+    with layer.self_attn.maybe_use_decode_attn_tp(forward_batch):
+        y = layer.self_attn(
+            x=x, positions=positions, forward_batch=forward_batch,
+            x_quant=None, defer_all_reduce=False, return_wo_b_partial=scatter,
+        )
+    del x
+    if scatter:
+        assert isinstance(y, mhc.AttnOutput) and y.partial.shape[0] == layout.rows
+        y_local = torch.empty_like(y.partial[:layout.chunk])
+        attn_tp_reduce_scatter_tensor(y_local, y.partial.contiguous())
+        attention_tensor('attn_row_reduce_scatter', y_local, rows=layout.chunk)
+    else:
+        assert isinstance(y, torch.Tensor) and y.shape[0] == layout.rows
+        attention_tensor('attn_before_hc_row_shard', y, rows=128)
+        y_local = layout.shard(y)
+"""
+    if not diagnostics:
+        body = body.replace("    from layer_replay_observer import attention_tensor\n", "")
+        body = body.replace(
+            "        attention_tensor('attn_row_reduce_scatter', y_local, rows=layout.chunk)\n",
+            "        global _ROW_REDUCE_SCATTER_CALLS\n"
+            "        _ROW_REDUCE_SCATTER_CALLS += 1\n"
+            "        if _ROW_REDUCE_SCATTER_CALLS % 32 == 1:\n"
+            "            from time import time_ns\n"
+            "            from sglang.srt.runtime_context import get_parallel\n"
+            "            logging.getLogger(__name__).warning(\n"
+            "                'TASK18_ATTN_ROW_REDUCE_SCATTER rank=%s layer=%s calls=%s rows=%s wall_ns=%s',\n"
+            "                get_parallel().tp_rank, layer.layer_id, _ROW_REDUCE_SCATTER_CALLS, layout.rows, time_ns(),\n"
+            "            )\n",
+        )
+        body = body.replace("        attention_tensor('attn_before_hc_row_shard', y, rows=128)\n", "")
+        anchor = "_LOGGED = set()\n"
+        assert text.count(anchor) == 1
+        text = text[:start] + body + text[stop:]
+        return text.replace(anchor, anchor + "_ROW_REDUCE_SCATTER_CALLS = 0\n", 1)
+    return text[:start] + body + text[stop:]
 
 
 def seed(reference, candidate, args):
@@ -207,7 +314,7 @@ def selected_hc_module(stage, args):
 
 
 def stage(reference, base, candidate, sublayers=False, attention=False, aligned_attention=False,
-          deterministic_collectives=False):
+          deterministic_collectives=False, row_reduce_scatter=False):
     from stage_cold64_greedy_replay import prepare
 
     assert not any(candidate.iterdir())
@@ -227,14 +334,17 @@ def stage(reference, base, candidate, sublayers=False, attention=False, aligned_
         raise ValueError("Aligned attention taps need attention diagnostics")
     if deterministic_collectives and not aligned_attention:
         raise ValueError("The reduction contrast needs the aligned attention diagnostics")
+    if row_reduce_scatter and not deterministic_collectives:
+        raise ValueError("The row-scatter contrast needs the deterministic AllReduce control")
     if attention and not sublayers:
         raise ValueError("Attention taps need the resolved HC row scope")
     model.write_text(bind(model, sublayers=sublayers, attention=attention,
-                          aligned_attention=aligned_attention))
+                          aligned_attention=aligned_attention, row_reduce_scatter=row_reduce_scatter))
     changed = []
     if sublayers:
         hc_row = selected_hc_module(candidate, args)
-        hc_row.write_text(bind_hc_row(hc_row, aligned_attention=aligned_attention))
+        hc_row.write_text(bind_hc_row(hc_row, aligned_attention=aligned_attention,
+                                      row_reduce_scatter=row_reduce_scatter))
         changed.append(hc_row)
     seeds = seed(reference, candidate, args)
 
@@ -284,6 +394,7 @@ def stage(reference, base, candidate, sublayers=False, attention=False, aligned_
             "existing_compiler_seeds": seeds, "sublayers": sublayers, "attention": attention,
             "aligned_attention": aligned_attention,
             "deterministic_collectives": deterministic_collectives,
+            "row_reduce_scatter": row_reduce_scatter,
             "hc_row_overlay_sha256": digest(changed[0]) if changed else None,
             "hc_row_module": changed[0].relative_to(candidate).as_posix() if changed else None,
             "scope": "Cold single-request layer snapshots. Same target-only backend, fixture and serving config."}
@@ -298,8 +409,10 @@ if __name__ == "__main__":
     parser.add_argument("--attention", action="store_true")
     parser.add_argument("--aligned-attention", action="store_true")
     parser.add_argument("--deterministic-collectives", action="store_true")
+    parser.add_argument("--row-reduce-scatter", action="store_true")
     a = parser.parse_args()
     args = (path.resolve(strict=True) for path in (a.reference, a.base, a.candidate))
     print(json.dumps(stage(*args, sublayers=a.sublayers, attention=a.attention,
                            aligned_attention=a.aligned_attention,
-                           deterministic_collectives=a.deterministic_collectives), indent=2))
+                           deterministic_collectives=a.deterministic_collectives,
+                           row_reduce_scatter=a.row_reduce_scatter), indent=2))
