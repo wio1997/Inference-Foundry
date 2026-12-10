@@ -48,6 +48,12 @@ def prepare(arm, winning_arm, original_model):
     argv[offset:offset] = ["-v", f"{model}:{TARGET}:ro"]
     launch.write_text(shlex.join(argv) + "\n")
     subprocess.run(["bash", "-n", str(launch)], check=True)
+    runner = arm / "run_vllm_four_proposals.sh"
+    text = runner.read_text()
+    anchor = ' --benchmark-lock "$benchmark_lock" --execute'
+    assert text.count(anchor) == 1 and "--profiles" not in text
+    runner.write_text(text.replace(anchor, ' --benchmark-lock "$benchmark_lock" --profiles 262144 --execute'))
+    subprocess.run(["bash", "-n", str(runner)], check=True)
 
     seed = winning_arm / CACHE
     assert not any(path.is_symlink() for path in seed.rglob("*"))

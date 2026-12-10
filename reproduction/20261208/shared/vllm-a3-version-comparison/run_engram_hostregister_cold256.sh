@@ -25,7 +25,7 @@ docker run --rm --runtime runc --network none --cpus 1 --memory 160m --entrypoin
     sha256:f30513eb86a63b9d68a25ed4d3c0a4af508e5b98bf934d1cb174f219ac9d5a30 \
     /vllm-workspace/vllm-ascend/vllm_ascend/models/deepseek_v41/model.py >original-model.py
 python3 -B prepare_engram_hostregister.py "$job/arm" "$complete/arm" original-model.py >hostregister-launch-review.json
-export TASK18_VLLM_SPEC4_PROFILES=262144 TASK18_MAX_IDLE_HBM_MIB=4096
+export TASK18_MAX_IDLE_HBM_MIB=4096
 printf 'running-hostregister-cold256\n' >trial.phase
 bash arm/run_spec4_on_reference_host.sh "$job/arm" "$model" "$pool" "$legacy" >formal-controller.log 2>&1
 [[ $(cat arm/reference.exit) == 0 ]]

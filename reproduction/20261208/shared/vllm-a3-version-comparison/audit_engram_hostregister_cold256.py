@@ -23,8 +23,9 @@ def arm_paths(arm, backend):
     return result, sha256(log.read_bytes()).hexdigest()
 
 
-def audit(control, trial):
-    assert (trial / "trial.exit").read_text().strip() == "0"
+def audit(control, trial, completed=False):
+    if not completed:
+        assert (trial / "trial.exit").read_text().strip() == "0"
     baseline, baseline_log = arm_paths(control / "arm", "VMM-mapped")
     candidate, candidate_log = arm_paths(trial / "arm", "registered")
     runtime = trial / "arm/foundry-runs/spec4/runtime"
@@ -34,28 +35,36 @@ def audit(control, trial):
     from verify_timestamps import verify_phase
 
     receipt = json.loads(candidate.read_bytes())
-    assert len(receipt["formal_metrics"]) == 1 and len(receipt["phase_checks"]) == 2
-    for phase, count in (("warmup", 16), ("formal", 32)):
-        expected, = (item for item in receipt["phase_checks"]
-                     if (item["input_tokens"], item["phase"]) == (PROFILE, phase))
-        raw, = (candidate.parent / f"{phase}_{PROFILE}").rglob("*_details.jsonl")
-        observed = validate_request_phase(runtime, candidate.parent, raw, phase, PROFILE, count)
-        assert observed["details_sha256"] == expected["details_sha256"]
-        assert verify_phase(runtime, candidate.parent, raw, phase, PROFILE) == expected["SQLite_timestamp_contract"]
-        assert not expected["steady_activity"]["observed_activity"]
-    measured = analyze(candidate.parent, PROFILE)
-    assert measured == receipt["formal_metrics"][0]
-    baseline_metrics, = (row for row in json.loads(baseline.read_bytes())["formal_metrics"]
-                          if row["input_tokens"] == PROFILE)
+    claims = {row["input_tokens"]: row for row in receipt["formal_metrics"]}
+    profiles = sorted(claims)
+    assert profiles
+    if not completed:
+        assert PROFILE in profiles
+    baseline_metrics = {row["input_tokens"]: row
+                        for row in json.loads(baseline.read_bytes())["formal_metrics"]}
+    for length in profiles:
+        for phase, count in (("warmup", 16), ("formal", 32)):
+            expected, = (item for item in receipt["phase_checks"]
+                         if (item["input_tokens"], item["phase"]) == (length, phase))
+            raw, = (candidate.parent / f"{phase}_{length}").rglob("*_details.jsonl")
+            observed = validate_request_phase(runtime, candidate.parent, raw, phase, length, count)
+            assert observed["details_sha256"] == expected["details_sha256"]
+            assert verify_phase(runtime, candidate.parent, raw, phase, length) == expected["SQLite_timestamp_contract"]
+            assert not expected["steady_activity"]["observed_activity"]
+        assert analyze(candidate.parent, length) == claims[length]
     paired = run_path(str(control / "compare_vllm_image_stream_phases.py"))["compare"](
         baseline, candidate, control / "audit_cann93_cold32_stream_tail.py",
-        runtime / "analyze_stream_timeline.py", [PROFILE]
-    )["profiles"][0]
-    for suffix in ("receipt_sha256", "client_phase_s"):
-        paired[f"vmm_{suffix}"] = paired.pop(f"vllm_032_{suffix}")
-        paired[f"registered_{suffix}"] = paired.pop(f"vllm_034_{suffix}")
-    return {"scope": "Diagnostic 256K single-variable host memory backend comparison using vLLM Ascend 0.34.0rc1 on one 910C.",
-            "vmm_metrics": baseline_metrics, "registered_metrics": measured, "paired": paired,
+        runtime / "analyze_stream_timeline.py", profiles
+    )["profiles"]
+    for row in paired:
+        length = row["input_tokens"]
+        for suffix in ("receipt_sha256", "client_phase_s"):
+            row[f"vmm_{suffix}"] = row.pop(f"vllm_032_{suffix}")
+            row[f"registered_{suffix}"] = row.pop(f"vllm_034_{suffix}")
+        row["vmm_metrics"] = baseline_metrics[length]
+        row["registered_metrics"] = claims[length]
+    return {"scope": "Diagnostic single-variable host memory backend comparison using vLLM Ascend 0.34.0rc1 on one 910C.",
+            "profiles": paired,
             "vmm_server_log_sha256": baseline_log, "registered_server_log_sha256": candidate_log}
 
 
@@ -63,5 +72,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("control", type=Path)
     parser.add_argument("trial", type=Path)
+    parser.add_argument("--completed", action="store_true", help="Audit qualified tiers while the run is in progress")
     args = parser.parse_args()
-    print(json.dumps(audit(args.control, args.trial), indent=2))
+    print(json.dumps(audit(**vars(args)), indent=2))
