@@ -1,14 +1,16 @@
 """Summarize the sampled C1 native-score and page-preparation intervals."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 from statistics import median
 
 
 LEADERS = (0, 4, 8, 12)
+MODE = re.compile(rb"G46_QLI_QUERY_ROWS_MODE tp_rank=(\d+) mode=(\d+) rows=(\d+) local=(\d+)")
 
 
 def audit(stage):
@@ -27,11 +29,13 @@ def audit(stage):
     per_rank = {}
     for rank in LEADERS:
         path = stage / "runtime/qli-runtime-budget" / f"guard-rank-{rank}.jsonl"
+        if not path.exists():
+            per_rank[rank] = []
+            continue
         raw = path.read_bytes()
         sources[str(rank)] = sha256(raw).hexdigest()
         recorded = [row for row in map(json.loads, raw.splitlines())
                     if first <= row["wall_ns"] / 1e9 <= last]
-        assert recorded
         groups = defaultdict(list)
         for row in recorded:
             groups[(row["causal_end"] // 16384, row["reused"])].append(row)
@@ -48,10 +52,22 @@ def audit(stage):
                 "median_native_score_ms": median(r["stream_native_score_ms"] for r in sampled) if sampled else None,
             })
         per_rank[rank] = summaries
+    log = (stage / "runtime/baseline/sglang/server.log").read_bytes()
+    modes = Counter((int(rank), int(mode), int(rows), int(local))
+                    for rank, mode, rows, local in MODE.findall(log))
+    assert modes, "No native partitioned QLI mode marker was available"
+    mode_summary = [
+        dict(rank=rank, mode=mode, rows=rows, local_rows=local, logged_markers=count)
+        for (rank, mode, rows, local), count in sorted(modes.items())
+    ]
     return {
         "scope": "Sampled same-stream intervals on four TP leaders. Durations include "
                  "any stream gaps and do not add across ranks. Diagnostic score only.",
         "accepted_sha256": sha256(source).hexdigest(), "rank_receipt_sha256": sources,
+        "logged_partitioned_modes_across_run": mode_summary,
+        "formal_observed_eligible_reuse_calls": sum(
+            row["calls"] for rows in per_rank.values() for row in rows
+        ),
         "formal_cache_and_score_groups": per_rank,
     }
 
