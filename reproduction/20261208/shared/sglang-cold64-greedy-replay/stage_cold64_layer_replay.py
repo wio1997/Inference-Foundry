@@ -27,7 +27,8 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def bind(path, sublayers=False, attention=False, aligned_attention=False, row_reduce_scatter=False):
+def bind(path, sublayers=False, attention=False, aligned_attention=False, row_reduce_scatter=False,
+         aicpu_row_group=False):
     assert digest(path) == MODEL
     text = path.read_text()
     tree = ast.parse(text)
@@ -78,6 +79,8 @@ def bind(path, sublayers=False, attention=False, aligned_attention=False, row_re
         result = bind_attention(result, aligned=aligned_attention)
     if row_reduce_scatter:
         result = bind_wo_b_partial(result)
+    if aicpu_row_group:
+        result = bind_row_group_initialization(result)
     compile(result, path.name, "exec")
     return result
 
@@ -180,7 +183,22 @@ def bind_wo_b_partial(text):
     return "".join(lines)
 
 
-def bind_hc_row(path, aligned_attention=False, row_reduce_scatter=False):
+def bind_row_group_initialization(text):
+    cls, = (node for node in ast.parse(text).body
+            if isinstance(node, ast.ClassDef) and node.name == "DeepseekV4Model")
+    constructor, = (node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__")
+    lines = text.splitlines(keepends=True)
+    start, stop = constructor.lineno - 1, constructor.end_lineno
+    source = "".join(lines[start:stop])
+    anchor = "        super().__init__()\n"
+    assert source.count(anchor) == 1
+    source = source.replace(anchor, anchor + """        from hc_row_shard import init_aicpu_row_group
+        init_aicpu_row_group()
+""", 1)
+    return "".join(lines[:start]) + source + "".join(lines[stop:])
+
+
+def bind_hc_row(path, aligned_attention=False, row_reduce_scatter=False, aicpu_row_group=False):
     assert digest(path) == HC_ROW
     text = path.read_text()
     edits = (
@@ -204,6 +222,8 @@ def bind_hc_row(path, aligned_attention=False, row_reduce_scatter=False):
                             1)
     if row_reduce_scatter:
         text = bind_hc_reduce_scatter(text)
+    if aicpu_row_group:
+        text = bind_aicpu_row_group(text)
     old = "    return mhc.run_moe_post("
     assert text.count(old) == 1
     text = text.replace(old, "    completed = mhc.run_moe_post(", 1)
@@ -213,6 +233,52 @@ def bind_hc_row(path, aligned_attention=False, row_reduce_scatter=False):
     result = "".join(lines)
     compile(result, path.name, "exec")
     return result
+
+
+def bind_aicpu_row_group(text):
+    anchor = "from dataclasses import dataclass\n"
+    assert text.count(anchor) == 1
+    text = text.replace(anchor, anchor + "import torch.distributed as dist\n", 1)
+    anchor = "_LOGGED = set()\n"
+    assert text.count(anchor) == 1
+    text = text.replace(anchor, anchor + """
+_AICPU_ROW_GROUP = None
+
+
+def init_aicpu_row_group():
+    from sglang.srt.runtime_context import get_parallel
+    import torch_npu
+
+    global _AICPU_ROW_GROUP
+    if _AICPU_ROW_GROUP is not None:
+        return
+    parallel = get_parallel()
+    assert dist.get_world_size() == parallel.tp_size == 16
+    assert parallel.attn_tp_size == 4 and parallel.attn_dp_size == 4
+    rank = dist.get_rank()
+    start = rank // 4 * 4
+    assert list(parallel.attn_tp_group.ranks) == list(range(start, start + 4))
+    options = torch_npu._C._distributed_c10d.ProcessGroupHCCL.Options()
+    # CANN in this deployment uses 2 for AI_CPU expansion.
+    options.hccl_config = {"hccl_op_expansion_mode": 2, "hccl_buffer_size": 64}
+    for first in range(0, 16, 4):
+        ranks = list(range(first, first + 4))
+        group = dist.new_group(ranks, backend="hccl", pg_options=options)
+        if rank in ranks:
+            _AICPU_ROW_GROUP = group
+    assert _AICPU_ROW_GROUP is not None
+    logging.getLogger(__name__).warning(
+        'TASK18_HC_AICPU_ROW_GROUP rank=%s start=%s buffer_mib=64', rank, start,
+    )
+""", 1)
+    old = "    from sglang.srt.layers.dp_attention import attn_tp_reduce_scatter_tensor\n"
+    assert text.count(old) == 1
+    text = text.replace(old, "", 1)
+    old = "        attn_tp_reduce_scatter_tensor(y_local, y.partial.contiguous())\n"
+    assert text.count(old) == 1
+    return text.replace(old, """        assert _AICPU_ROW_GROUP is not None
+        dist.reduce_scatter_tensor(y_local, y.partial.contiguous(), group=_AICPU_ROW_GROUP)
+""", 1)
 
 
 def bind_hc_reduce_scatter(text, diagnostics=True):
@@ -314,7 +380,7 @@ def selected_hc_module(stage, args):
 
 
 def stage(reference, base, candidate, sublayers=False, attention=False, aligned_attention=False,
-          deterministic_collectives=False, row_reduce_scatter=False):
+          deterministic_collectives=False, row_reduce_scatter=False, aicpu_row_group=False):
     from stage_cold64_greedy_replay import prepare
 
     assert not any(candidate.iterdir())
@@ -334,17 +400,20 @@ def stage(reference, base, candidate, sublayers=False, attention=False, aligned_
         raise ValueError("Aligned attention taps need attention diagnostics")
     if deterministic_collectives and not aligned_attention:
         raise ValueError("The reduction contrast needs the aligned attention diagnostics")
-    if row_reduce_scatter and not deterministic_collectives:
-        raise ValueError("The row-scatter contrast needs the deterministic AllReduce control")
+    if aicpu_row_group and (not row_reduce_scatter or deterministic_collectives):
+        raise ValueError("Use the AI_CPU row group without process-wide determinism")
+    if row_reduce_scatter and not (aligned_attention and (deterministic_collectives or aicpu_row_group)):
+        raise ValueError("Row-scatter comparison needs aligned diagnostics and a reduction mode")
     if attention and not sublayers:
         raise ValueError("Attention taps need the resolved HC row scope")
     model.write_text(bind(model, sublayers=sublayers, attention=attention,
-                          aligned_attention=aligned_attention, row_reduce_scatter=row_reduce_scatter))
+                          aligned_attention=aligned_attention, row_reduce_scatter=row_reduce_scatter,
+                          aicpu_row_group=aicpu_row_group))
     changed = []
     if sublayers:
         hc_row = selected_hc_module(candidate, args)
         hc_row.write_text(bind_hc_row(hc_row, aligned_attention=aligned_attention,
-                                      row_reduce_scatter=row_reduce_scatter))
+                                      row_reduce_scatter=row_reduce_scatter, aicpu_row_group=aicpu_row_group))
         changed.append(hc_row)
     seeds = seed(reference, candidate, args)
 
@@ -362,6 +431,9 @@ def stage(reference, base, candidate, sublayers=False, attention=False, aligned_
     if deterministic_collectives:
         assert not any(token.startswith("HCCL_DETERMINISTIC=") for token in original)
         args[idx:idx] = ["-e", "HCCL_DETERMINISTIC=true"]
+    if aicpu_row_group:
+        assert "HCCL_OP_EXPANSION_MODE=AIV" in original
+        assert not any(token.startswith("HCCL_DETERMINISTIC=") for token in original)
     assert args[-1] == original[-1]
     (candidate / "name").write_text(name + "\n")
     launcher = candidate / "launch.sh"
@@ -383,6 +455,9 @@ def stage(reference, base, candidate, sublayers=False, attention=False, aligned_
     if deterministic_collectives:
         text = text.replace("samples.jsonl --target-only",
                             "samples.jsonl --target-only --verify-deterministic-collectives", 1)
+    if aicpu_row_group:
+        text = text.replace("samples.jsonl --target-only",
+                            "samples.jsonl --target-only --verify-aicpu-row-group", 1)
     script.write_text(text)
     for p in (candidate / "name", launcher, review, model, probe / OBSERVER, probe / WORKLOAD, script, *changed):
         entries[p.relative_to(candidate).as_posix()] = digest(p)
@@ -395,6 +470,7 @@ def stage(reference, base, candidate, sublayers=False, attention=False, aligned_
             "aligned_attention": aligned_attention,
             "deterministic_collectives": deterministic_collectives,
             "row_reduce_scatter": row_reduce_scatter,
+            "aicpu_row_group": aicpu_row_group,
             "hc_row_overlay_sha256": digest(changed[0]) if changed else None,
             "hc_row_module": changed[0].relative_to(candidate).as_posix() if changed else None,
             "scope": "Cold single-request layer snapshots. Same target-only backend, fixture and serving config."}
@@ -410,9 +486,10 @@ if __name__ == "__main__":
     parser.add_argument("--aligned-attention", action="store_true")
     parser.add_argument("--deterministic-collectives", action="store_true")
     parser.add_argument("--row-reduce-scatter", action="store_true")
+    parser.add_argument("--aicpu-row-group", action="store_true")
     a = parser.parse_args()
     args = (path.resolve(strict=True) for path in (a.reference, a.base, a.candidate))
     print(json.dumps(stage(*args, sublayers=a.sublayers, attention=a.attention,
                            aligned_attention=a.aligned_attention,
                            deterministic_collectives=a.deterministic_collectives,
-                           row_reduce_scatter=a.row_reduce_scatter), indent=2))
+                           row_reduce_scatter=a.row_reduce_scatter, aicpu_row_group=a.aicpu_row_group), indent=2))

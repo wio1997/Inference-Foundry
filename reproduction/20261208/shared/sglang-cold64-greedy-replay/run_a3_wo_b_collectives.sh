@@ -13,6 +13,7 @@ case "${5:-}" in
     "") ;;
     true) settings=(-e HCCL_DETERMINISTIC=true) ;;
     aicpu-group) probe=(--aicpu-group) ;;
+    aicpu-group-64) probe=(--aicpu-group --aicpu-buffer-mib 64) ;;
     *) exit 64 ;;
 esac
 cd "$job"

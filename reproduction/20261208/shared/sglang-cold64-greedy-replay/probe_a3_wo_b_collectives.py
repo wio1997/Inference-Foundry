@@ -59,7 +59,7 @@ def inspect(method, reference):
 
 
 @torch.inference_mode()
-def run(model, output, aicpu_group=False):
+def run(model, output, aicpu_group=False, aicpu_buffer_mib=None):
     rank = int(os.environ["RANK"])
     device = torch.device("npu", int(os.environ["LOCAL_RANK"]))
     torch.npu.set_device(device)
@@ -69,7 +69,10 @@ def run(model, output, aicpu_group=False):
     if aicpu_group:
         options = torch_npu._C._distributed_c10d.ProcessGroupHCCL.Options()
         # The serving image's hccl_types.h defines 2 as AI_CPU.
-        options.hccl_config = {"hccl_op_expansion_mode": 2}
+        config = {"hccl_op_expansion_mode": 2}
+        if aicpu_buffer_mib is not None:
+            config["hccl_buffer_size"] = aicpu_buffer_mib
+        options.hccl_config = config
     for start in range(0, WORLD, TP):
         group = dist.new_group(list(range(start, start + TP)), backend="hccl", pg_options=options)
         if start <= rank < start + TP:
@@ -104,6 +107,7 @@ def run(model, output, aicpu_group=False):
                "hccl_deterministic": os.environ.get("HCCL_DETERMINISTIC"),
                "hccl_process_expansion": os.environ.get("HCCL_OP_EXPANSION_MODE"),
                "hccl_group_expansion": "AI_CPU" if aicpu_group else None,
+               "hccl_group_buffer_mib": aicpu_buffer_mib,
                "output_width": WIDTH, "weight": WEIGHT}
 
     def save():
@@ -136,5 +140,8 @@ if __name__ == "__main__":
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--aicpu-group", action="store_true")
+    parser.add_argument("--aicpu-buffer-mib", type=int)
     args = parser.parse_args()
-    run(args.model, args.output, args.aicpu_group)
+    if args.aicpu_buffer_mib is not None and (not args.aicpu_group or args.aicpu_buffer_mib <= 0):
+        parser.error("--aicpu-buffer-mib requires --aicpu-group and a positive size")
+    run(args.model, args.output, args.aicpu_group, args.aicpu_buffer_mib)

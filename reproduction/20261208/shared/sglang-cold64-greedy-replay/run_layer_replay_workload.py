@@ -11,12 +11,18 @@ from urllib.request import ProxyHandler, build_opener
 from probe_cold64_greedy_replay import observe, serialized_prompt
 
 
-def run(fixtures, raw_results, expected_hc_sha256=None, verify_deterministic_collectives=False):
+def run(fixtures, raw_results, expected_hc_sha256=None, verify_deterministic_collectives=False,
+        verify_aicpu_row_group=False):
     resolved = {}
     if verify_deterministic_collectives:
         if os.environ.get("HCCL_DETERMINISTIC") != "true":
             raise ValueError("The container must receive the deterministic HCCL setting")
         resolved["HCCL_DETERMINISTIC"] = "true"
+    if verify_aicpu_row_group:
+        if os.environ.get("HCCL_OP_EXPANSION_MODE") != "AIV" or os.environ.get("HCCL_DETERMINISTIC"):
+            raise ValueError("AI_CPU row-group contrast requires the original process HCCL settings")
+        resolved["HCCL_OP_EXPANSION_MODE"] = "AIV"
+        resolved["HCCL_DETERMINISTIC"] = None
     if expected_hc_sha256:
         spec = find_spec("hc_row_shard")
         if spec is None or not spec.origin:
@@ -57,6 +63,7 @@ if __name__ == "__main__":
     p.add_argument("--target-only", action="store_true", required=True)
     p.add_argument("--expected-hc-sha256")
     p.add_argument("--verify-deterministic-collectives", action="store_true")
+    p.add_argument("--verify-aicpu-row-group", action="store_true")
     args = p.parse_args()
     print(json.dumps(run(args.fixtures, args.raw_results, args.expected_hc_sha256,
-                         args.verify_deterministic_collectives), indent=2))
+                         args.verify_deterministic_collectives, args.verify_aicpu_row_group), indent=2))
