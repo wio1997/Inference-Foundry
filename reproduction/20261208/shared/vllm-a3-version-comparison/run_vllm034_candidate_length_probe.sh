@@ -47,6 +47,9 @@ timeout --kill-after=20 300 docker run --rm --runtime ascend --network none --na
         set -e
         source /usr/local/Ascend/cann/set_env.sh 2>/dev/null || source /usr/local/Ascend/cann-9.3.0/set_env.sh
         export LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:/usr/local/Ascend/driver/lib64/common:${LD_LIBRARY_PATH:-}
+        vendor=/vllm-workspace/vllm-ascend/vllm_ascend/_cann_ops_custom/vendors/custom_transformer
+        test -s "$vendor/op_api/lib/libcust_opapi.so"
+        export ASCEND_CUSTOM_OPP_PATH="$vendor${ASCEND_CUSTOM_OPP_PATH:+:$ASCEND_CUSTOM_OPP_PATH}"
         exec python3 -Bu /diagnostic/probe_vllm034_candidate_length.py /diagnostic/device.json
     ' >device.log 2>&1 || status=$?
 if docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null | grep -qx true; then

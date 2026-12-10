@@ -1,0 +1,49 @@
+{
+  "scope": "固定 vLLM 0.34 同镜像与同一逻辑设备，2组20行A3 QLI候选。合成数值隔离夹具，用于区分子路径代价。",
+  "layer_capture_matches_length_geometry": "20、32、128 的 Q，128行页，候选块容量2048、块宽8。长组有效块数全部满2048。",
+  "exact_ordered_output_for_both_cases": true,
+  "actual_device_receipt_sha256": "978a037e6eb6fdb070f111e434947d7e5270cf8874ce31610d307ece8ed40168",
+  "costs_by_shape": [
+    {
+      "input_context_tokens": [
+        131282,
+        131312,
+        131149,
+        131109
+      ],
+      "consumer_only_ms": {
+        "indices_only": 0.1887500062584877,
+        "valid_lengths": 0.16043375432491302
+      },
+      "consumer_with_production_metadata_ms": {
+        "indices_only": 0.18227625638246536,
+        "valid_lengths": 0.2344449982047081
+      }
+    },
+    {
+      "input_context_tokens": [
+        8192,
+        16384,
+        32768,
+        65536
+      ],
+      "consumer_only_ms": {
+        "indices_only": 0.10047625005245209,
+        "valid_lengths": 0.1345137506723404
+      },
+      "consumer_with_production_metadata_ms": {
+        "indices_only": 0.09920750185847282,
+        "valid_lengths": 0.18500874936580658
+      }
+    }
+  ],
+  "decision": "当前不优先移植候选长度和每轮稀疏元数据组合作为128K提速。旧SGLang ABI确需迁移，图中较大差异不由该独立组合解释。",
+  "first_failed_fixture": {
+    "reason": "cmp_ratio=2 的 causal 元数据要求 cmp_residual_k",
+    "log_sha256": "942c80667e4dcd5d98160905f086a3b0363c544cd7080b5d1133f04bca9af211"
+  },
+  "second_failed_fixture": {
+    "reason": "OPP路径在设备初始化后才登记，tiling不可用；提前登记后原参数通过。",
+    "log_sha256": "9b32b985c9d1b118fa9401c7432a10166b7336da495e6266fd1f25822631b3d5"
+  }
+}

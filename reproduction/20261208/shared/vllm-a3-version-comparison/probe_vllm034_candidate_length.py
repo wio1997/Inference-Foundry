@@ -56,6 +56,7 @@ def compare(contexts, q, k, weights, qscale, kscale, table):
     common = {
         "cu_seqlens_q": torch.tensor([0, 5, 10, 15, 20], dtype=torch.int32, device=device),
         "seqused_k": torch.tensor(compressed, dtype=torch.int32, device=device),
+        "cmp_residual_k": torch.tensor([length % 2 for length in contexts], dtype=torch.int32, device=device),
         "max_seqlen_q": 5,
         "layout_q": "TND", "layout_k": "PA_BBND", "mask_mode": 3, "cmp_ratio": 2,
     }
@@ -136,7 +137,7 @@ def main():
     for i in range(4):
         table[i, :540] = torch.arange(1 + i * 540, 1 + (i + 1) * 540, dtype=torch.int32, device=device)
     cases = [
-        compare([131277, 131307, 131144, 131104], q, k, weights, qscale, kscale, table),
+        compare([131282, 131312, 131149, 131109], q, k, weights, qscale, kscale, table),
         compare([8192, 16384, 32768, 65536], q, k, weights, qscale, kscale, table),
     ]
     data = {

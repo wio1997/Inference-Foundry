@@ -8,14 +8,14 @@ from pathlib import Path
 import re
 
 
-def examine(stage, expect_flag):
+def examine(stage, expect_flag, input_tokens):
     assert (stage / "formal.exit").read_text().strip() == "0"
     report, = (stage / "runtime/results/sglang").glob("*/accepted_phases.json")
     accepted = report.read_bytes()
     doc = json.loads(accepted)
     phase, = (row for row in doc["phase_checks"]
-              if row["input_tokens"] == 131072 and row["phase"] == "formal")
-    metrics, = (row for row in doc["formal_metrics"] if row["input_tokens"] == 131072)
+              if row["input_tokens"] == input_tokens and row["phase"] == "formal")
+    metrics, = (row for row in doc["formal_metrics"] if row["input_tokens"] == input_tokens)
     assert (phase["successful"], phase["output_tokens"], phase["max_concurrency"]) == (32, 1024, 16)
     assert phase["exact_actual_inputs_match_shared_dataset"] and not phase["steady_activity"]["observed_activity"]
     log = stage / "runtime/baseline/sglang/server.log"
@@ -46,9 +46,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("control", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--input-tokens", type=int, choices=(131072, 262144), default=131072)
     args = parser.parse_args()
     print(json.dumps({
-        "scope": "同主机冷128K，两批相同计分输入。路由窗口按已验收 SQLite 墙时取样，未连接逐条客户端与服务 RID。",
-        "baseline": examine(args.control, False),
-        "dynamic_batch_tokenizer": examine(args.candidate, True),
+        "scope": "同主机同档，两批相同计分输入。路由窗口按已验收 SQLite 墙时取样，未连接逐条客户端与服务 RID。",
+        "input_tokens": args.input_tokens,
+        "baseline": examine(args.control, False, args.input_tokens),
+        "dynamic_batch_tokenizer": examine(args.candidate, True, args.input_tokens),
     }, ensure_ascii=False, indent=2))

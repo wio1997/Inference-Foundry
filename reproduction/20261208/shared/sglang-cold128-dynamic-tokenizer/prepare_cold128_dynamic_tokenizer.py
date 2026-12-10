@@ -10,8 +10,12 @@ import subprocess
 from stage_fuseep_batch_validation_formal import immutable_inputs
 
 
-CONTROL = "66611dfd1dc324c568cf9e4d42a9f4e3f35966136162d9e36a296a52460a819a"
-QUALITY = "a4e3ff1eaa16779c2bb71fd99268de66117af849acd5528439996d7604216f0a"
+CONTROLS = {
+    131072: ("66611dfd1dc324c568cf9e4d42a9f4e3f35966136162d9e36a296a52460a819a",
+             "a4e3ff1eaa16779c2bb71fd99268de66117af849acd5528439996d7604216f0a"),
+    262144: ("633400f9520fc6fefb725f6e96acaad1eaa057bd7d1b429ee07459a473655b85",
+             "60233db9d2726a53717d5a802aadd25d2596a8a5e45557cfc4cb94838a0eaf96"),
+}
 FLAG = "--enable-dynamic-batch-tokenizer"
 
 
@@ -19,11 +23,12 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def stage(control, candidate):
+def stage(control, candidate, input_tokens):
+    control_hash, quality_hash = CONTROLS[input_tokens]
     assert not any(candidate.iterdir())
     assert (control / "formal.exit").read_text().strip() == "0"
-    assert digest(control / "launch.sh") == CONTROL
-    assert digest(control / "fixed-answer-131072.json") == QUALITY
+    assert digest(control / "launch.sh") == control_hash
+    assert digest(control / f"fixed-answer-{input_tokens}.json") == quality_hash
     original = shlex.split((control / "launch.sh").read_text())
     engine = original[-1]
     assert FLAG not in shlex.split(engine) and "--skip-tokenizer-init" not in shlex.split(engine)
@@ -34,7 +39,7 @@ def stage(control, candidate):
     files, seeds = immutable_inputs(control, candidate, original, output)
 
     args = list(original)
-    name = "task18-sglang-cold128-tokenizer-" + candidate.name.rsplit(".", 1)[-1]
+    name = f"task18-sglang-cold{input_tokens // 1024}-tokenizer-" + candidate.name.rsplit(".", 1)[-1]
     name_at = args.index("--name") + 1
     label_at, = (i for i, item in enumerate(args) if item.startswith("task18.run="))
     args[name_at], args[label_at] = name, f"task18.run={name}"
@@ -81,8 +86,9 @@ def stage(control, candidate):
         receipt.write_text(json.dumps(proof, indent=2) + "\n")
         reused = {"groups": len(proof["cache_groups"]), "receipt_sha256": digest(receipt)}
     return {
-        "scope": "128K only, one native serving flag, same image, datasets, worker layout and exact model.",
-        "reference_launch_sha256": CONTROL, "candidate_launch_sha256": digest(launcher),
+        "scope": "One native serving flag, same image, datasets, worker layout and exact model.",
+        "input_tokens": input_tokens,
+        "reference_launch_sha256": control_hash, "candidate_launch_sha256": digest(launcher),
         "only_serving_arg_added": FLAG, "frozen_input_files": files, "compile_seed_files": seeds,
         "allocator_and_owner_cache_reuse": reused,
     }
@@ -92,5 +98,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("control", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--input-tokens", type=int, choices=tuple(CONTROLS), default=131072)
     args = parser.parse_args()
-    print(json.dumps(stage(args.control.resolve(strict=True), args.candidate.resolve(strict=True)), indent=2))
+    print(json.dumps(stage(args.control.resolve(strict=True), args.candidate.resolve(strict=True), args.input_tokens),
+                     indent=2))

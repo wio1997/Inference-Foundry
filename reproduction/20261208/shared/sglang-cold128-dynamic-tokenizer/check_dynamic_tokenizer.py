@@ -19,7 +19,7 @@ from sglang.srt.hf_transformers import get_tokenizer
 from sglang.srt.managers.async_dynamic_batch_tokenizer import AsyncDynamicbatchTokenizer
 
 
-async def check(model, dataset):
+async def check(model, dataset, input_tokens):
     with dataset.open() as stream:
         prompts = [json.loads(next(stream))["question"] for _ in range(16)]
     assert all(isinstance(p, str) and p for p in prompts)
@@ -47,7 +47,7 @@ async def check(model, dataset):
             rows = await asyncio.gather(*(dynamic.encode(prompt) for prompt in prompts))
             observed = [row["input_ids"] for row in rows]
             dynamic_times.append(perf_counter() - start)
-        assert len(observed) == 16 and all(len(ids) == 131072 for ids in observed)
+        assert len(observed) == 16 and all(len(ids) == input_tokens for ids in observed)
         if expected_id_lists is None:
             expected_id_lists = observed
         elif expected_id_lists != observed:
@@ -58,7 +58,7 @@ async def check(model, dataset):
         "scope": "实际 tokenizer 和首波 16 条冻结文本的 CPU 夹具，时间不包含 HTTP 或设备前向。",
         "torch_npu_backend_loaded": False,
         "requests": len(prompts),
-        "input_tokens_per_request": 131072,
+        "input_tokens_per_request": input_tokens,
         "exact_token_ids_for_all_texts": True,
         "tokenizer": type(tokenizer).__name__,
         "observed_dynamic_batch_sizes": per_batch,
@@ -74,6 +74,7 @@ if __name__ == "__main__":
     parser.add_argument("model", type=Path)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--input-tokens", type=int, choices=(131072, 262144), default=131072)
     args = parser.parse_args()
-    result = asyncio.run(check(args.model, args.dataset))
+    result = asyncio.run(check(args.model, args.dataset, args.input_tokens))
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
