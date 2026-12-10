@@ -77,7 +77,7 @@ def owners(histograms):
     return totals
 
 
-def prepare(base_path, samples_path, before_path, output_path, max_swaps, preserve_replicas):
+def prepare(base_path, samples_path, before_path, output_path, max_swaps, preserve_replicas, target_placement=None):
     base = base_path.read_bytes()
     assert sha256(base).hexdigest() == PLACEMENT_SHA256
     samples_raw, before_raw = samples_path.read_bytes(), before_path.read_bytes()
@@ -87,10 +87,17 @@ def prepare(base_path, samples_path, before_path, output_path, max_swaps, preser
     before = layouts[layer]
     counts = [(row, logical_load(before, row["per_expert_receives"])) for row in samples["samples"]
               if row["layer"] == layer and sum(row["per_expert_receives"])]
-    after = local_swaps(before, counts, max_swaps)
-    if before == after:
-        raise ValueError("Calibration rows yield no improving swaps")
-    assert objective(expected_peaks(after, counts)) < objective(expected_peaks(before, counts))
+    if target_placement:
+        target = target_placement.read_bytes()
+        after = json.loads(target)["physical_to_logical_map"][layer]
+        source = {"external_placement_sha256": sha256(target).hexdigest(),
+                  "scope": "Device replay of a preselected layout on a separate captured window."}
+    else:
+        after = local_swaps(before, counts, max_swaps)
+        if before == after:
+            raise ValueError("Calibration rows yield no improving swaps")
+        assert objective(expected_peaks(after, counts)) < objective(expected_peaks(before, counts))
+        source = {"scope": "Fit to recorded samples, including the replayed sample. No unseen-input estimate."}
     if preserve_replicas:
         new_histograms = preserve_replica_histograms(replay["ranks"], before, after)
     else:
@@ -109,7 +116,7 @@ def prepare(base_path, samples_path, before_path, output_path, max_swaps, preser
                              "slots_changed": sum(a != b for a, b in zip(before, after)),
                              "source_sample_sha256": sha256(samples_raw).hexdigest(),
                              "replay_fixture_sha256": sha256(before_raw).hexdigest(),
-                             "scope": "Fit to recorded samples, including the replayed sample. This is a causal device fixture, not an unseen-input or serving estimate."}
+                             **source}
     output_path.write_text(json.dumps(replay, separators=(",", ":")) + "\n")
     print(json.dumps(replay["fit_details"], indent=2))
 
@@ -120,5 +127,7 @@ if __name__ == "__main__":
         parser.add_argument(name, type=Path)
     parser.add_argument("--max-swaps", type=int, default=8)
     parser.add_argument("--preserve-replicas", action="store_true")
+    parser.add_argument("--target-placement", type=Path)
     args = parser.parse_args()
-    prepare(args.placement, args.samples, args.fixture, args.output, args.max_swaps, args.preserve_replicas)
+    prepare(args.placement, args.samples, args.fixture, args.output, args.max_swaps,
+            args.preserve_replicas, args.target_placement)

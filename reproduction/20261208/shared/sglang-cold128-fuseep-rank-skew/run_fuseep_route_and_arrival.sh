@@ -8,7 +8,7 @@ incumbent=$(realpath -e "$3")
 pool=$(realpath -e "$4")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$5")
-prebuilt=${6:-}
+prebuilt=("${@:6}")
 cd "$job"
 exec {guard}>run.lock
 flock -n "$guard"
@@ -23,7 +23,7 @@ trap 'exit 143' TERM
 sha256sum --check --strict --quiet SHA256SUMS
 
 if [[ "$capture" == "-" ]]; then
-    [[ -n "$prebuilt" ]]
+    (( ${#prebuilt[@]} > 0 ))
 else
     capture=$(realpath -e "$capture")
     printf 'waiting-for-cold128-observer\n' >run.phase
@@ -39,7 +39,7 @@ else
     source_stage=$(realpath -e -- "$(cat "$capture/candidate.path")")
     source_data="$source_stage/runtime/fuseep-rank-skew"
 fi
-if [[ -z "$prebuilt" ]]; then
+if (( ${#prebuilt[@]} == 0 )); then
     python3 -B summarize_cold128_fuseep_rank_skew.py "$source_data" >cold128-rank-skew.json
     python3 -B - "$source_data" <<'PY'
 import json
@@ -61,8 +61,10 @@ PY
     shopt -s nullglob
     fixtures=(*-fixture.json)
 else
-    [[ "$prebuilt" =~ ^[a-zA-Z0-9_-]+-fixture\.json$ && -f "$prebuilt" ]]
-    fixtures=("$prebuilt")
+    for file in "${prebuilt[@]}"; do
+        [[ "$file" =~ ^[a-zA-Z0-9_-]+-fixture\.json$ && -f "$file" ]]
+    done
+    fixtures=("${prebuilt[@]}")
 fi
 (( ${#fixtures[@]} > 0 ))
 printf '%s\n' "${fixtures[@]}" >selected-fixtures.txt
