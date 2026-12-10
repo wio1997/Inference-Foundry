@@ -55,6 +55,11 @@ def prepare(source, output, model):
     assert new_args[:option_index] == original_flags[:option_index]
     assert new_args[option_index + 1:] == original_flags[option_index + 1:]
     assert json.loads(new_args[option_index]) == {**config, OPTION: False}
+    ready_config = output / "deployment/vllm-extra-expected.json"
+    ready = json.loads(ready_config.read_bytes())
+    assert ready[OPTION] is True
+    ready[OPTION] = False
+    ready_config.write_text(json.dumps(ready, indent=2) + "\n")
     name = "task18-vllm034-engram-sync-" + output.parent.name.rsplit(".", 1)[-1]
     argv = [arg.replace(str(original), str(runtime)) for arg in argv]
     argv[argv.index("--name") + 1] = name
@@ -81,6 +86,7 @@ def prepare(source, output, model):
         "original_flags_sha256": sha256(flags.encode()).hexdigest(),
         "candidate_flags_sha256": sha256(new_flags.encode()).hexdigest(),
         "only_serving_option_change": {OPTION: [True, False]},
+        "ready_additional_config_sha256": digest(ready_config),
         "dataset_manifest_sha256": FROZEN, "seeded_triton_files": seeded_files,
     }
     (output / "preflight.json").write_text(json.dumps(result, indent=2) + "\n")
