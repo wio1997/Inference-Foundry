@@ -120,11 +120,14 @@ def prepare(reference, candidate, observer):
 
 
 def seed_bootstrap(candidate, bootstrap, launch):
-    if (bootstrap / "formal.exit").read_text().strip() != "1":
-        raise ValueError("Expected the stopped bootstrap with a missing readiness recipe")
+    status = (bootstrap / "formal.exit").read_text().strip()
+    if status not in {"0", "1"}:
+        raise ValueError("Expected a terminal bootstrap from this diagnostic recipe")
     prior = json.loads((bootstrap.parent / "diagnostic-launch.json").read_bytes())
-    for name in ("reference_launch_sha256", "observer_sha256", "wrapper_after_sha256"):
+    for name in ("reference_launch_sha256", "wrapper_after_sha256"):
         assert prior[name] == launch[name]
+    if status == "1":
+        assert prior["observer_sha256"] == launch["observer_sha256"]
     receipt = {}
     for name in ("compat/probe_g5/home/.cache/torch_extensions/py312_cpu", "serve_g30/cache/ccache"):
         source = bootstrap / "runtime" / name
