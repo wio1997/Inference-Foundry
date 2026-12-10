@@ -12,6 +12,7 @@ base=$(realpath -e "$7")
 trace_args=("${@:8}")
 case "${trace_args[*]}" in
     ""|--sublayers|"--sublayers --attention"|"--sublayers --attention --aligned-attention") ;;
+    "--sublayers --attention --aligned-attention --deterministic-collectives") ;;
     *) exit 64 ;;
 esac
 cd "$job"
@@ -52,7 +53,7 @@ summary_args=()
 case "${trace_args[*]}" in
     --sublayers) summary_args=(--require-sublayers) ;;
     "--sublayers --attention") summary_args=(--require-sublayers --require-attention --window-details) ;;
-    "--sublayers --attention --aligned-attention")
+    "--sublayers --attention --aligned-attention"|"--sublayers --attention --aligned-attention --deterministic-collectives")
         summary_args=(--require-sublayers --require-aligned-attention --window-details)
         ;;
 esac

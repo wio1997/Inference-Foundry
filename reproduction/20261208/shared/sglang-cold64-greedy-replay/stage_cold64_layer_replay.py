@@ -206,7 +206,8 @@ def selected_hc_module(stage, args):
     raise ValueError("The pinned runtime does not resolve an hc_row_shard overlay")
 
 
-def stage(reference, base, candidate, sublayers=False, attention=False, aligned_attention=False):
+def stage(reference, base, candidate, sublayers=False, attention=False, aligned_attention=False,
+          deterministic_collectives=False):
     from stage_cold64_greedy_replay import prepare
 
     assert not any(candidate.iterdir())
@@ -224,6 +225,8 @@ def stage(reference, base, candidate, sublayers=False, attention=False, aligned_
     model = Path(pin)
     if aligned_attention and not attention:
         raise ValueError("Aligned attention taps need attention diagnostics")
+    if deterministic_collectives and not aligned_attention:
+        raise ValueError("The reduction contrast needs the aligned attention diagnostics")
     if attention and not sublayers:
         raise ValueError("Attention taps need the resolved HC row scope")
     model.write_text(bind(model, sublayers=sublayers, attention=attention,
@@ -246,6 +249,9 @@ def stage(reference, base, candidate, sublayers=False, attention=False, aligned_
     args[label] = "task18.run=" + name
     idx = args.index(IMAGE)
     args[idx:idx] = ["-v", f"{probe / OBSERVER}:/sgl-workspace/sglang/python/{OBSERVER}:ro"]
+    if deterministic_collectives:
+        assert not any(token.startswith("HCCL_DETERMINISTIC=") for token in original)
+        args[idx:idx] = ["-e", "HCCL_DETERMINISTIC=true"]
     assert args[-1] == original[-1]
     (candidate / "name").write_text(name + "\n")
     launcher = candidate / "launch.sh"
@@ -264,6 +270,9 @@ def stage(reference, base, candidate, sublayers=False, attention=False, aligned_
         assert text.count("samples.jsonl --target-only") == 1
         text = text.replace("samples.jsonl --target-only",
                             f"samples.jsonl --target-only --expected-hc-sha256 {digest(hc_row)}")
+    if deterministic_collectives:
+        text = text.replace("samples.jsonl --target-only",
+                            "samples.jsonl --target-only --verify-deterministic-collectives", 1)
     script.write_text(text)
     for p in (candidate / "name", launcher, review, model, probe / OBSERVER, probe / WORKLOAD, script, *changed):
         entries[p.relative_to(candidate).as_posix()] = digest(p)
@@ -274,6 +283,7 @@ def stage(reference, base, candidate, sublayers=False, attention=False, aligned_
             "candidate_launch_sha256": digest(launcher), "observer_sha256": digest(probe / OBSERVER),
             "existing_compiler_seeds": seeds, "sublayers": sublayers, "attention": attention,
             "aligned_attention": aligned_attention,
+            "deterministic_collectives": deterministic_collectives,
             "hc_row_overlay_sha256": digest(changed[0]) if changed else None,
             "hc_row_module": changed[0].relative_to(candidate).as_posix() if changed else None,
             "scope": "Cold single-request layer snapshots. Same target-only backend, fixture and serving config."}
@@ -287,7 +297,9 @@ if __name__ == "__main__":
     parser.add_argument("--sublayers", action="store_true")
     parser.add_argument("--attention", action="store_true")
     parser.add_argument("--aligned-attention", action="store_true")
+    parser.add_argument("--deterministic-collectives", action="store_true")
     a = parser.parse_args()
     args = (path.resolve(strict=True) for path in (a.reference, a.base, a.candidate))
     print(json.dumps(stage(*args, sublayers=a.sublayers, attention=a.attention,
-                           aligned_attention=a.aligned_attention), indent=2))
+                           aligned_attention=a.aligned_attention,
+                           deterministic_collectives=a.deterministic_collectives), indent=2))

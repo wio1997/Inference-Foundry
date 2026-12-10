@@ -4,14 +4,19 @@ import argparse
 from hashlib import sha256
 from importlib.util import find_spec
 import json
+import os
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
 from probe_cold64_greedy_replay import observe, serialized_prompt
 
 
-def run(fixtures, raw_results, expected_hc_sha256=None):
+def run(fixtures, raw_results, expected_hc_sha256=None, verify_deterministic_collectives=False):
     resolved = {}
+    if verify_deterministic_collectives:
+        if os.environ.get("HCCL_DETERMINISTIC") != "true":
+            raise ValueError("The container must receive the deterministic HCCL setting")
+        resolved["HCCL_DETERMINISTIC"] = "true"
     if expected_hc_sha256:
         spec = find_spec("hc_row_shard")
         if spec is None or not spec.origin:
@@ -51,5 +56,7 @@ if __name__ == "__main__":
     p.add_argument("raw_results", type=Path)
     p.add_argument("--target-only", action="store_true", required=True)
     p.add_argument("--expected-hc-sha256")
+    p.add_argument("--verify-deterministic-collectives", action="store_true")
     args = p.parse_args()
-    print(json.dumps(run(args.fixtures, args.raw_results, args.expected_hc_sha256), indent=2))
+    print(json.dumps(run(args.fixtures, args.raw_results, args.expected_hc_sha256,
+                         args.verify_deterministic_collectives), indent=2))

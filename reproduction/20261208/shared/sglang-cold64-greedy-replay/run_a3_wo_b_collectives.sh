@@ -7,6 +7,12 @@ model=$(realpath -e "$2")
 pool=$(realpath -e "$3")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$4")
+settings=()
+case "${5:-}" in
+    "") ;;
+    true) settings=(-e HCCL_DETERMINISTIC=true) ;;
+    *) exit 64 ;;
+esac
 cd "$job"
 exec {guard}>run.lock
 flock -n "$guard"
@@ -37,6 +43,7 @@ timeout --kill-after=30 550 docker run --rm --runtime ascend --network host --na
     -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
     -e HCCL_OP_EXPANSION_MODE=AIV -e HCCL_BUFFSIZE=1024 -e HCCL_IF_BASE_PORT=62004 \
     -e HCCL_CONNECT_TIMEOUT=120 -e HCCL_EXEC_TIMEOUT=90 -e ASCEND_PROCESS_LOG_PATH=/output/ascend \
+    "${settings[@]}" \
     -v "$model:/model:ro" -v "$job:/probe:ro" -v "$output:/output" --entrypoint python3 "$image" \
     -B /probe/clone3_compat_exec.py python3 -Bu /probe/run_compact_probe_ranks.py \
     /probe/probe_a3_wo_b_collectives.py /model /output >"$job/device.log" 2>&1 || status=$?

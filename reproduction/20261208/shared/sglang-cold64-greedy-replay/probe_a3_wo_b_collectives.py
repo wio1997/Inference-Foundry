@@ -96,6 +96,7 @@ def run(model, output):
 
     destination = output / f"rank-{rank:02}.json"
     receipt = {"rank": rank, "input": [ROWS, LOCAL_K], "weight_sha256": weight_sha256,
+               "hccl_deterministic": os.environ.get("HCCL_DETERMINISTIC"),
                "output_width": WIDTH, "weight": WEIGHT}
 
     def save():
