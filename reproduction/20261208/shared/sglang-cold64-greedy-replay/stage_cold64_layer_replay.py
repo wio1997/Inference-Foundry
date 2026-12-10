@@ -236,7 +236,7 @@ def bind_hc_row(path, aligned_attention=False, row_reduce_scatter=False, aicpu_r
     return result
 
 
-def bind_aicpu_row_group(text, all_reduce=False):
+def bind_aicpu_row_group(text, all_reduce=False, diagnostics=True):
     anchor = "from dataclasses import dataclass\n"
     assert text.count(anchor) == 1
     text = text.replace(anchor, anchor + "import torch.distributed as dist\n", 1)
@@ -253,6 +253,8 @@ def init_aicpu_row_group():
     global _AICPU_ROW_GROUP
     if _AICPU_ROW_GROUP is not None:
         return
+    assert os.environ.get("HCCL_OP_EXPANSION_MODE") == "AIV"
+    assert not os.environ.get("HCCL_DETERMINISTIC")
     parallel = get_parallel()
     assert dist.get_world_size() == parallel.tp_size == 16
     assert parallel.attn_tp_size == 4 and parallel.attn_dp_size == 4
@@ -276,17 +278,19 @@ def init_aicpu_row_group():
     assert text.count(old) == 1
     text = text.replace(old, "", 1)
     if all_reduce:
-        old = """        y_local = torch.empty_like(y.partial[:layout.chunk])
-        attn_tp_reduce_scatter_tensor(y_local, y.partial.contiguous())
-        attention_tensor('attn_row_reduce_scatter', y_local, rows=layout.chunk)
+        old = ("        y_local = torch.empty_like(y.partial[:layout.chunk])\n"
+               "        attn_tp_reduce_scatter_tensor(y_local, y.partial.contiguous())\n")
+        reduction = """        assert _AICPU_ROW_GROUP is not None
+        dist.all_reduce(y.partial, group=_AICPU_ROW_GROUP)
+"""
+        if diagnostics:
+            old += "        attention_tensor('attn_row_reduce_scatter', y_local, rows=layout.chunk)\n"
+            reduction += """        attention_tensor('attn_after_tp_reduce', y.partial, rows=128)
+        attention_tensor('attn_before_hc_row_shard', y.partial, rows=128)
 """
         assert text.count(old) == 1
-        return text.replace(old, """        assert _AICPU_ROW_GROUP is not None
-        dist.all_reduce(y.partial, group=_AICPU_ROW_GROUP)
-        attention_tensor('attn_after_tp_reduce', y.partial, rows=128)
-        attention_tensor('attn_before_hc_row_shard', y.partial, rows=128)
-        y_local = layout.shard(y.partial)
-""", 1)
+        text = text.replace(old, reduction + "        y_local = layout.shard(y.partial)\n", 1)
+        return text.replace("TASK18_ATTN_ROW_REDUCE_SCATTER", "TASK18_ATTN_SCOPED_AICPU_ALL_REDUCE")
     old = "        attn_tp_reduce_scatter_tensor(y_local, y.partial.contiguous())\n"
     assert text.count(old) == 1
     return text.replace(old, """        assert _AICPU_ROW_GROUP is not None

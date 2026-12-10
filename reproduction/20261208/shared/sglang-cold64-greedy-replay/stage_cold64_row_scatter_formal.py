@@ -8,14 +8,21 @@ import shlex
 import subprocess
 
 from stage_cold64_layer_replay import (
-    DESTINATION, IMAGE, MODEL, bind_hc_reduce_scatter, bind_wo_b_partial,
+    DESTINATION, IMAGE, MODEL, bind_aicpu_row_group, bind_hc_reduce_scatter,
+    bind_row_group_initialization, bind_wo_b_partial,
     digest, normalized_launch, selected_hc_module,
 )
 from stage_graph_query_readback import stage as clone_formal
 
 
-def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, row_scatter):
-    label = "deterministic-row-scatter" if row_scatter else "deterministic-all-reduce"
+def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, row_scatter, scoped_all_reduce=False):
+    assert not (row_scatter and scoped_all_reduce)
+    labels = {
+        (False, False): "deterministic-all-reduce",
+        (True, False): "deterministic-row-scatter",
+        (False, True): "aicpu-scoped-all-reduce",
+    }
+    label = labels[row_scatter, scoped_all_reduce]
     proof = clone_formal(control, candidate, accepted_hash, launch_hash, inputs_hash,
                          build_backend=None, run_label=label)
     manifest = candidate / "inputs.sha256"
@@ -28,23 +35,31 @@ def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, row_scatt
     original = shlex.split((control / "launch.sh").read_text())
     assert normalized_launch(original, control) == normalized_launch(args, candidate)
     assert not any(value.startswith("HCCL_DETERMINISTIC=") for value in args)
-    idx = args.index(IMAGE)
-    args[idx:idx] = ["-e", "HCCL_DETERMINISTIC=true"]
-    launcher.write_text(shlex.join(args) + "\n")
-    review = candidate / "launch-review.json"
-    notes = json.loads(review.read_bytes())
-    notes["formal_launch_sha256"] = digest(launcher)
-    review.write_text(json.dumps(notes, indent=2) + "\n")
-    changed = [launcher, review]
+    changed = []
+    if scoped_all_reduce:
+        assert "HCCL_OP_EXPANSION_MODE=AIV" in args
+    else:
+        idx = args.index(IMAGE)
+        args[idx:idx] = ["-e", "HCCL_DETERMINISTIC=true"]
+        launcher.write_text(shlex.join(args) + "\n")
+        review = candidate / "launch-review.json"
+        notes = json.loads(review.read_bytes())
+        notes["formal_launch_sha256"] = digest(launcher)
+        review.write_text(json.dumps(notes, indent=2) + "\n")
+        changed.extend((launcher, review))
 
-    if row_scatter:
+    if row_scatter or scoped_all_reduce:
         model_path, = (token.split(":")[0] for token in args if token.endswith(f":{DESTINATION}:ro"))
         model = Path(model_path)
         assert digest(model) == MODEL and not model.is_symlink()
         hc = selected_hc_module(candidate, args)
         assert not hc.is_symlink()
-        for path, source in ((model, bind_wo_b_partial(model.read_text())),
-                             (hc, bind_hc_reduce_scatter(hc.read_text(), diagnostics=False))):
+        model_source = bind_wo_b_partial(model.read_text())
+        hc_source = bind_hc_reduce_scatter(hc.read_text(), diagnostics=False)
+        if scoped_all_reduce:
+            model_source = bind_row_group_initialization(model_source)
+            hc_source = bind_aicpu_row_group(hc_source, all_reduce=True, diagnostics=False)
+        for path, source in ((model, model_source), (hc, hc_source)):
             compile(source, str(path), "exec")
             path.write_text(source)
             changed.append(path)
@@ -56,7 +71,8 @@ def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, row_scatt
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=candidate, check=True)
     return {
         **proof, "candidate_launch_sha256": digest(launcher),
-        "hccl_deterministic": "true", "row_reduce_scatter": row_scatter,
+        "hccl_deterministic": None if scoped_all_reduce else "true",
+        "row_reduce_scatter": row_scatter, "scoped_all_reduce": scoped_all_reduce,
         "changed_files": {path.relative_to(candidate).as_posix(): digest(path) for path in changed},
     }
 
@@ -70,8 +86,9 @@ if __name__ == "__main__":
     p.add_argument("inputs_hash")
     a = p.parse_args()
     variant = os.environ["TASK18_FORMAL_ATTENTION_REDUCTION"]
-    if variant not in {"all-reduce", "reduce-scatter"}:
-        p.error("Expected all-reduce or reduce-scatter")
+    if variant not in {"all-reduce", "reduce-scatter", "scoped-all-reduce"}:
+        p.error("Expected all-reduce, reduce-scatter, or scoped-all-reduce")
     print(json.dumps(stage(a.control.resolve(strict=True), a.candidate.resolve(strict=True),
-                           a.accepted_hash, a.launch_hash, a.inputs_hash, variant == "reduce-scatter"),
+                           a.accepted_hash, a.launch_hash, a.inputs_hash, variant == "reduce-scatter",
+                           scoped_all_reduce=variant == "scoped-all-reduce"),
                      indent=2))
