@@ -9,6 +9,8 @@ helpers=$(realpath -e "$4")
 pool=$(realpath -e "$5")
 legacy=$(realpath -e "$6")
 recipe=$(realpath -e "$7")
+prior_job=${8:-}
+calibration=${9:-}
 export PYTHONPATH="$helpers"
 cd "$job"
 exec {guard}>trial.lock
@@ -40,11 +42,27 @@ done
 
 printf 'staging-placement-and-control\n' >trial.phase
 candidate=$(mktemp -d "$job/candidate.XXXXXX")
-control=$(mktemp -d "$job/control.XXXXXX")
+arms=(candidate control)
+args=()
+if [[ -n "$prior_job" ]]; then
+    prior_job=$(realpath -e -- "$prior_job")
+    [[ $(cat "$prior_job/trial.exit") == 0 ]]
+    control=$(realpath -e -- "$(cat "$prior_job/control.path")")
+    args+=(--prior-job "$prior_job")
+    arms=(candidate)
+else
+    control=$(mktemp -d "$job/control.XXXXXX")
+fi
+if [[ -n "$calibration" ]]; then
+    args+=(--calibration "$(realpath -e -- "$calibration")")
+fi
 printf '%s\n' "$candidate" >candidate.path
 printf '%s\n' "$control" >control.path
-python3 -B qualify_fuseep_placement_pair.py stage "$reference" "$candidate" "$control" "$analysis" >launch-contrast.json
-for arm in candidate control; do
+python3 -B qualify_fuseep_placement_pair.py stage "$reference" "$candidate" "$control" "$analysis" "${args[@]}" >launch-contrast.json
+if [[ -n "$prior_job" ]]; then
+    cp -p "$prior_job/control-qualified-sqlite.json" control-qualified-sqlite.json
+fi
+for arm in "${arms[@]}"; do
     stage=$(cat "$arm.path")
     printf 'running-%s-cold128\n' "$arm" >trial.phase
     bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$reference/smoke-reference" \

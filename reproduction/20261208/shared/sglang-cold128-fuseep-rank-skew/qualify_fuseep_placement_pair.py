@@ -5,8 +5,9 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import shlex
 
-from stage_cold128_fuseep_rank_skew import PINS, copy_startup_cache, prepare
+from stage_cold128_fuseep_rank_skew import PINS, copy_startup_cache, prepare, read_manifest
 
 
 PROFILE = 131072
@@ -19,24 +20,54 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def stage(reference, candidate, control, analysis):
+def stage(reference, candidate, control, analysis, calibration=None, prior_job=None):
     evaluated = json.loads((analysis / "placement-evaluation.json").read_bytes())
     placement = analysis / "candidate-placement.json"
+    calibration = calibration or analysis / "calibration-receipts.json"
     assert evaluated["candidate_placement_sha256"] == digest(placement)
     assert evaluated["policy_commit"] == FROZEN_SOURCE
-    assert evaluated["skew_summary_sha256"] == digest(analysis / "calibration-receipts.json")
+    assert evaluated["skew_summary_sha256"] == digest(calibration)
     changes = {layer: row["changed_slots"] for layer, row in evaluated["layers"].items() if row["changed_slots"]}
     if not changes:
         raise ValueError("Offline calibration retained the incumbent layout")
     candidate_launch = prepare(reference, candidate, placement=placement)
     assert candidate_launch["changed_slots_by_layer"] == changes
-    control_launch = prepare(reference, control)
-    for arm, launch in ((candidate, candidate_launch), (control, control_launch)):
+    if prior_job:
+        control_launch = reuse_control(control, candidate, candidate_launch, prior_job)
+        staged = ((candidate, candidate_launch),)
+    else:
+        control_launch = prepare(reference, control)
+        staged = ((candidate, candidate_launch), (control, control_launch))
+    for arm, launch in staged:
         assert launch["observer_sha256"] is None
         assert launch["wrapper_before_sha256"] == launch["wrapper_after_sha256"]
         launch["reused_bootstrap_compile_files"] = copy_startup_cache(arm, reference)
     return {"candidate": candidate_launch, "control": control_launch,
             "placement_evaluation_sha256": digest(analysis / "placement-evaluation.json")}
+
+
+def reuse_control(control, candidate, candidate_launch, prior_job):
+    assert (prior_job / "trial.exit").read_text().strip() == "0"
+    assert control == Path((prior_job / "control.path").read_text().strip()).resolve(strict=True)
+    old = json.loads((prior_job / "paired-placements.json").read_bytes())["results"]["control"]
+    launch = json.loads((prior_job / "launch-contrast.json").read_bytes())["control"]
+    assert old["mapping_sha256"] == launch["mapping_sha256"]
+    assert digest(control / "launch.sh") == launch["candidate_launch_sha256"]
+    assert digest(prior_job / "control-qualified-sqlite.json") == old["sqlite_receipt_sha256"]
+    assert launch["observer_sha256"] is None
+    for key in ("reference_launch_sha256", "reference_accepted_sha256", "wrapper_after_sha256"):
+        assert launch[key] == candidate_launch[key]
+    control_args, candidate_args = (shlex.split((root / "launch.sh").read_text()) for root in (control, candidate))
+    assert control_args[-1] == candidate_args[-1]
+    prefix = "SGLANG_G95_MAPPING_AUDIT_PLAN="
+    plan, = (Path(a.removeprefix(prefix)).relative_to("/task") for a in control_args if a.startswith(prefix))
+    mapping = Path(json.loads((control / "runtime" / plan).read_bytes())["mapping_path"]).relative_to("/task")
+    left, right = (read_manifest(root / "inputs.sha256") for root in (control, candidate))
+    allowed = {"name", "launch.sh", "launch-review.json", f"runtime/{plan}", f"runtime/{mapping}"}
+    delta = {k for k in left.keys() | right.keys() if left.get(k) != right.get(k)}
+    assert delta == allowed, sorted(delta)
+    return launch | {"reused_control_accepted_sha256": old["accepted_sha256"],
+                     "reused_control_sqlite_sha256": old["sqlite_receipt_sha256"]}
 
 
 def verify_mapping(root, expected):
@@ -79,7 +110,23 @@ def qualify(root, receipt, expected):
     return {"accepted_sha256": digest(accepted), "fixed_answer_sha256": PINS["fixed-answer-131072.json"],
             "formal_shared_scheduler_ranks": sorted(hit_ranks), "weight_receipt_sha256": fingerprints,
             "mapping_sha256": expected["mapping_sha256"], "sqlite_receipt_sha256": digest(receipt),
-            "metrics": {name: scored[name] for name in TARGETS}}
+            "metrics": {name: scored[name] for name in TARGETS},
+            "client_phases_seconds": split_client_phases(exported, scored["duration_s"])}
+
+
+def split_client_phases(exported, wall_seconds):
+    phase, = (row for row in exported["phases"] if row["phase"] == "formal")
+    times = [(row["start"], row["first_token"], row["end"]) for row in phase["timestamps_s"]]
+    assert len(times) == 32 and all(start <= first <= end for start, first, end in times)
+    endpoints = sorted({timestamp for row in times for timestamp in row})
+    values = {"waiting_only": 0.0, "mixed": 0.0, "streaming_only": 0.0, "idle": 0.0}
+    for start, end in zip(endpoints, endpoints[1:]):
+        waiting = any(a <= start < b for a, b, _ in times)
+        streaming = any(b <= start < c for _, b, c in times)
+        label = ("mixed" if streaming else "waiting_only") if waiting else ("streaming_only" if streaming else "idle")
+        values[label] += end - start
+    assert abs(sum(values.values()) - wall_seconds) < 0.001
+    return values
 
 
 def compare(job):
@@ -91,15 +138,28 @@ def compare(job):
             key: (value >= TARGETS[key] if key == "aggregate_output_tokens_per_s" else value <= TARGETS[key])
             for key, value in result["metrics"].items()
         }
+    control = launch["control"]
+    if "reused_control_accepted_sha256" in control:
+        assert results["control"]["accepted_sha256"] == control["reused_control_accepted_sha256"]
+        assert results["control"]["sqlite_receipt_sha256"] == control["reused_control_sqlite_sha256"]
     delta = {name: results["candidate"]["metrics"][name] - results["control"]["metrics"][name] for name in TARGETS}
+    phase_delta = {k: results["candidate"]["client_phases_seconds"][k] - v
+                   for k, v in results["control"]["client_phases_seconds"].items()}
     return {"scope": "An uninstrumented same-host placement-only pair with identical model and request contract.",
-            "thresholds": TARGETS, "delta_candidate_minus_control": delta, "results": results}
+            "thresholds": TARGETS, "delta_candidate_minus_control": delta, "results": results,
+            "client_phase_delta_seconds": phase_delta}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("stage", "compare"))
     parser.add_argument("paths", nargs="+", type=Path)
+    parser.add_argument("--calibration", type=Path)
+    parser.add_argument("--prior-job", type=Path)
     args = parser.parse_args()
-    result = stage(*(path.resolve(strict=True) for path in args.paths)) if args.action == "stage" else compare(args.paths[0])
+    if args.action == "stage":
+        result = stage(*(path.resolve(strict=True) for path in args.paths), calibration=args.calibration,
+                       prior_job=args.prior_job)
+    else:
+        result = compare(args.paths[0])
     print(json.dumps(result, indent=2, allow_nan=False))
