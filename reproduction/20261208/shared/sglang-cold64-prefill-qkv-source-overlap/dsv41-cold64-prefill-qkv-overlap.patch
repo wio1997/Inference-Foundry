@@ -1,6 +1,6 @@
 --- a/deepseek_v4.py
 +++ b/deepseek_v4.py
-@@ -2289,6 +2289,88 @@
+@@ -2289,6 +2289,89 @@
  
          return q
  
@@ -20,7 +20,8 @@
 +            and not unified
 +            and not get_is_capture_mode()
 +            and not _low_ratio_sources_break(attn_backend, forward_batch)
-+            and not attn_backend._low_ratio_in_prefill_graph()
++            and not is_in_breakable_cuda_graph()
++            and type(attn_backend).__name__ == "A3V41AttentionBackend"
 +        ):
 +            return self.alt_streams[2]
 +        return None
@@ -89,7 +90,7 @@
      def _forward_prepare(
          self,
          x: torch.Tensor,
-@@ -2309,6 +2391,7 @@
+@@ -2309,6 +2392,7 @@
              q_lora, _ = self.wq_a(x_linear)
              qkv_a = None
  
@@ -97,7 +98,7 @@
          use_cp = is_cp_active(forward_batch)
          kv: Optional[torch.Tensor]
  
-@@ -2499,42 +2582,42 @@
+@@ -2499,42 +2583,42 @@
                  kv = None
          elif _is_npu:
              q_lora = self.q_norm(q_lora)
@@ -173,7 +174,7 @@
          else:
              q_lora, q_for_wqb = self._normalize_q_lora(q_lora)
              if _is_hip:
-@@ -2611,6 +2694,9 @@
+@@ -2611,6 +2695,9 @@
  
          del qkv_a
  
@@ -183,7 +184,7 @@
          if self.compress_ratio in (1, 2) and (
              self.compressor is not None or self.indexer is not None
          ):
-@@ -3233,6 +3319,11 @@
+@@ -3233,6 +3320,11 @@
          )
  
  

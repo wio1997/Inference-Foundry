@@ -40,7 +40,7 @@ def normalized_ops(before, after):
     return len(old)
 
 
-def exercise(after, enabled, rows, fail_sources=False):
+def exercise(after, enabled, rows, fail_sources=False, actual_a3=True):
     ledger = []
     active = "current"
     bf16 = object()
@@ -96,6 +96,7 @@ def exercise(after, enabled, rows, fail_sources=False):
         "_TASK18_C64_PREFILL_QKV_OVERLAP": enabled,
         "_low_ratio_sources_break": lambda *_args: False,
         "get_is_capture_mode": lambda: False,
+        "is_in_breakable_cuda_graph": lambda: False,
         "torch": SimpleNamespace(bfloat16=bf16, npu=SimpleNamespace(
             current_stream=lambda _device:current, stream=switch)),
     }
@@ -109,7 +110,9 @@ def exercise(after, enabled, rows, fail_sources=False):
         _note_eager_a3_prefill_qkv_overlap=trace("enabled"),
         is_dsv41=True, alt_streams=(None,None,side), compress_ratio=2, compressor=object(), indexer=None,
     )
-    backend = SimpleNamespace(forward_low_ratio_sources=sources, _low_ratio_in_prefill_graph=lambda:False)
+    kind = "A3V41AttentionBackend" if actual_a3 else "DifferentAttentionBackend"
+    backend = type(kind, (), {})()
+    backend.forward_low_ratio_sources = sources
     batch = SimpleNamespace(forward_mode=SimpleNamespace(name="EXTEND"))
     args = (self, values, values, batch, backend, values, None, None)
     if fail_sources:
@@ -121,7 +124,7 @@ def exercise(after, enabled, rows, fail_sources=False):
             raise AssertionError("The exception was swallowed")
     else:
         answer = environment["prepare"](*args)
-        active_path = enabled and rows == 8192
+        active_path = enabled and rows == 8192 and actual_a3
         assert answer == (values, None, active_path)
         ledger = [item for item in ledger if item[0] != "record"]
         expected = [("norm","current"),("qkv","current")]
@@ -134,12 +137,12 @@ def exercise(after, enabled, rows, fail_sources=False):
 def verify(source, candidate):
     before, after = methods(source), methods(candidate)
     count = normalized_ops(before, after)
-    for args in ((False,8192), (True,4096), (True,8192), (True,8192,True)):
+    for args in ((False,8192), (True,4096), (True,8192), (True,8192,True), (True,8192,False,False)):
         exercise(after, *args)
     return {"reference_sha256":sha256(source.read_bytes()).hexdigest(),
             "candidate_sha256":sha256(candidate.read_bytes()).hexdigest(),
             "same_qkv_statement_count":count,
-            "python_order_fixtures":["disabled","unsupported_rows","side_stream_before_attention","failure_join"],
+            "python_order_fixtures":["disabled","unsupported_rows","side_stream_before_attention","failure_join","unexpected_backend_fallback"],
             "scope":"Python source and call ordering. No NPU numerical or latency claims."}
 
 

@@ -78,7 +78,8 @@ STREAM_HELPER = """    def _eager_a3_prefill_qkv_stream(self, x, forward_batch, 
             and not unified
             and not get_is_capture_mode()
             and not _low_ratio_sources_break(attn_backend, forward_batch)
-            and not attn_backend._low_ratio_in_prefill_graph()
+            and not is_in_breakable_cuda_graph()
+            and type(attn_backend).__name__ == "A3V41AttentionBackend"
         ):
             return self.alt_streams[2]
         return None
