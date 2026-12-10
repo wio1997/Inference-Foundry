@@ -79,6 +79,16 @@ def render(source):
 
 def prepare(control, candidate, source, library):
     binding = stage(control, candidate, 65536)
+    args = shlex.split((candidate / "launch.sh").read_text())
+    original = shlex.split((control / "launch.sh").read_text())
+    assert args[-1] == f"{original[-1]} {FLAG}"
+    args[-1] = original[-1]
+    return bind_shared_exchange(control, candidate, source, library, args, binding, 65536)
+
+
+def bind_shared_exchange(control, candidate, source, library, args, binding, profile):
+    original = shlex.split((control / "launch.sh").read_text())
+    assert args[-1] == original[-1]
     root = candidate / "runtime/dp-sync-shm"
     root.mkdir()
     for path in (library, Path(__file__).with_name("dp_sync_shm.py")):
@@ -89,16 +99,12 @@ def prepare(control, candidate, source, library):
     state.close()
 
     launcher = candidate / "launch.sh"
-    args = shlex.split(launcher.read_text())
-    original = shlex.split((control / "launch.sh").read_text())
-    assert args[-1] == f"{original[-1]} {FLAG}"
-    args[-1] = original[-1]
     assert "--disable-overlap-schedule" not in shlex.split(args[-1])
     assert f"{candidate / 'runtime'}:/task" in args or f"{candidate / 'runtime'}:/task:rw" in args
     assert not any(DP_SOURCE in arg for arg in args)
     path_at, = (i for i, item in enumerate(args) if item.startswith("PYTHONPATH="))
     args[path_at] = args[path_at].replace("PYTHONPATH=", f"PYTHONPATH={DEVICE_ROOT}:", 1)
-    name = "task18-sglang-cold64-scheduler-shm-" + candidate.name.rsplit(".", 1)[-1]
+    name = f"task18-sglang-cold{profile // 1024}-scheduler-shm-" + candidate.name.rsplit(".", 1)[-1]
     args[args.index("--name") + 1] = name
     label, = (i for i, item in enumerate(args) if item.startswith("task18.run="))
     args[label] = "task18.run=" + name
