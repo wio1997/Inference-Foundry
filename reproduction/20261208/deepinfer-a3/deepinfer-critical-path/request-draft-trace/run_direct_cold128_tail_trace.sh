@@ -81,7 +81,7 @@ run=$(realpath -e -- "$(cat arm/active-run.path)")
 [[ "$run" == "$root/deepinfer-pr285/single-run."* ]]
 printf '%s\n' "$run" >run.path
 cmp -- "$predecessor/fixed-answer-131072.json" "$run/fixed-answer-131072.json"
-python3 -B extract_formal_draft_trace.py "$run" >cold128-per-request-draft-trace.json
+python3 -B extract_formal_draft_trace_rank_identity.py "$run" >cold128-per-request-draft-trace.json
 python3 -B - "$run/draft-prefix-trace" <<'PY'
 import json,sys
 from pathlib import Path
