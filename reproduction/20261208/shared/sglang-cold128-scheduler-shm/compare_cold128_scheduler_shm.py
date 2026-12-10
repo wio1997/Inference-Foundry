@@ -10,6 +10,8 @@ from stage_cold128_scheduler_shm import CONTROLS, PROFILE
 
 
 TARGETS = {
+    32768: {"output_tps": 618.521008247063, "ttft_mean_ms": 3452.3333333333335,
+            "ttft_p99_ms": 7966.533333333333, "tpot_mean_ms": 18.2, "tpot_p99_ms": 30.866666666666664},
     131072: {"output_tps": 234.37353219265984, "ttft_mean_ms": 16388.066666666666,
              "ttft_p99_ms": 36559.46666666667, "tpot_mean_ms": 40.53333333333333,
              "tpot_p99_ms": 78.73333333333333},

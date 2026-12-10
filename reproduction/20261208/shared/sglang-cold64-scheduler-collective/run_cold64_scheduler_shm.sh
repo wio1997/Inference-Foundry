@@ -11,7 +11,7 @@ profile=${6:-65536}
 previous=${7:-}
 case "$profile" in
     65536) stage_script=(stage_cold64_scheduler_shm.py) ;;
-    131072|262144) stage_script=(stage_cold128_scheduler_shm.py) ;;
+    32768|131072|262144) stage_script=(stage_cold128_scheduler_shm.py) ;;
     *) exit 64 ;;
 esac
 cd "$job"
