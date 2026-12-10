@@ -43,6 +43,11 @@ case "$fixture" in
         probe=(/proof/check_gather_page_tables.py /proof/reference/qli_virtual_pages.py
                /proof/qli_virtual_pages_gathered.py --device npu --receipt /proof/device.json)
         ;;
+    prefix-lengths)
+        probe=(/proof/check_mode3_prefix_lengths.py
+               --finalizer-source /proof/reference/prepare_indexer_indices.py
+               --device npu --receipt /proof/device.json)
+        ;;
     *) exit 64 ;;
 esac
 printf 'acquiring-%s-%s\n' "$scope" "$physical" >probe.phase

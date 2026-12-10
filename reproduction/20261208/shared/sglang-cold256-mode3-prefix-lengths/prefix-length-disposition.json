@@ -1,0 +1,71 @@
+{
+  "scope": "只更换mode3有序索引的长度计算，保留排序和全收集。CPU解释器与实际910C逐值比较。",
+  "device": "10-169物理1、逻辑2，持全节点双锁与已验证镜像运行，退出0后8物理卡无运行进程。",
+  "evidence_sha256": {
+    "device.log": "590b9a326cc898c99c5358f9c9ef5248584e4cf829a4a5d26e7ed22acd59b5ed",
+    "npu-before.txt": "ef5daf65b0e8ab0d27430c228ccd0f5feeed2f4dcb4111852d0956ed091d79c6",
+    "npu-after.txt": "02937b3dd3d09185396e3b5d6464353a0591b600da2afdeefd38520d37a3e78b"
+  },
+  "synthetic": [
+    {
+      "rows": 1,
+      "exact_lengths": 1,
+      "empty_rows": 1,
+      "full_rows": 0,
+      "distribution": "all_lengths"
+    },
+    {
+      "rows": 33,
+      "exact_lengths": 33,
+      "empty_rows": 1,
+      "full_rows": 0,
+      "distribution": "all_lengths"
+    },
+    {
+      "rows": 513,
+      "exact_lengths": 513,
+      "empty_rows": 1,
+      "full_rows": 1,
+      "distribution": "all_lengths"
+    },
+    {
+      "rows": 8192,
+      "exact_lengths": 8192,
+      "empty_rows": 1,
+      "full_rows": 7760,
+      "baseline_ms": 0.18426499888300896,
+      "prefix_ms": 0.2880600094795227,
+      "distribution": "mostly_full"
+    },
+    {
+      "rows": 8192,
+      "exact_lengths": 8192,
+      "empty_rows": 16,
+      "full_rows": 15,
+      "baseline_ms": 0.18457499891519547,
+      "prefix_ms": 0.2805199921131134,
+      "distribution": "all_lengths"
+    }
+  ],
+  "production_finalizer": [
+    {
+      "ratio": 1,
+      "rows": 8192,
+      "exact_lengths": 8192,
+      "empty_rows": 0,
+      "full_rows": 392,
+      "baseline_ms": 0.18624500185251236,
+      "prefix_ms": 0.28821999579668045
+    },
+    {
+      "ratio": 2,
+      "rows": 8192,
+      "exact_lengths": 8192,
+      "empty_rows": 0,
+      "full_rows": 0,
+      "baseline_ms": 0.19176499918103218,
+      "prefix_ms": 0.29599999636411667
+    }
+  ],
+  "decision": "原长度归约更快。保留已入选配方，当前路径的五段实际时延另收。"
+}
