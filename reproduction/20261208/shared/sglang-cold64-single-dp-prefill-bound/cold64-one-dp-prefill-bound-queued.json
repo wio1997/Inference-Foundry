@@ -1,0 +1,16 @@
+{
+  "scope": "单个DP头有8192个Prefill token，实际前层由TP4切行。只有四个源rank各2048行，每行最多六个目标专家，所有接收端共同容量49152。",
+  "formal_recipe": "沿用冷64K当前入选的分词、路由权重、表布局、原生尾层和Decode。",
+  "preflight": {
+    "rank_cases": 64,
+    "fallback_cases": 6,
+    "rejects_mismatched_shard": true,
+    "frozen_input_files": 378,
+    "compile_seed_files": 448
+  },
+  "known_operator_evidence": {
+    "same_geometry_probe": "015fcadbc8ff0153cfa118f81a78347fe93e42bb",
+    "note": "同形状单活跃DP的历史等值对照，均匀分布同步调用2.94→2.13ms，Torch峰值约增加675MiB。当前整机回执仍待。"
+  },
+  "current_state": "同主机独立队列已排在冷256K QLI 排查之后。"
+}
