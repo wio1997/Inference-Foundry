@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+job=$(realpath -e "$1")
+reference=$(realpath -e "$2")
+preceding=$(realpath -e "$3")
+pool=$(realpath -e "$4")
+legacy=$(realpath -e "$5")
+recipe=$(realpath -e "$6")
+cd "$job"
+exec {guard}>trial.lock
+flock -n "$guard"
+[[ ! -e trial.exit ]]
+finish() {
+    local status=$?
+    printf '%s\n' "$status" >trial.exit.next
+    mv -- trial.exit.next trial.exit
+}
+trap finish EXIT
+trap 'exit 143' TERM
+sha256sum --check --strict --quiet SHA256SUMS
+printf '%s  %s\n' \
+    45b166691255df30141c4bb0e3cbe5414681ec0632d2befe42f1078dabfab44f "$recipe/check_ready.py" \
+    520072f21a69d7df0764c1762597273189ac649d0203ae4c565d30582b926208 "$recipe/deployment/sglang-docker.json" \
+    | sha256sum --check --strict --quiet
+printf 'waiting-for-formal-remap-release\n' >trial.phase
+pid=$(cat "$preceding/trial.pid")
+deadline=$((SECONDS + 5400))
+until [[ -s "$preceding/trial.exit" ]]; do
+    ps -p "$pid" -o args= | grep -Fq "$preceding/" || [[ -s "$preceding/trial.exit" ]] || exit 76
+    (( SECONDS < deadline )) || exit 75
+    sleep 20
+done
+[[ $(cat "$preceding/trial.exit") == 0 ]]
+printf 'staging-target-only-layer-replay\n' >trial.phase
+stage=$(mktemp -d "$job/diagnostic.XXXXXX")
+printf '%s\n' "$stage" >candidate.path
+python3 -B stage_cold64_layer_replay.py "$reference" "$stage" >launch-contrast.json
+printf 'running-target-only-layer-replay\n' >trial.phase
+bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$reference/smoke-reference" \
+    "$pool" "$legacy" "$recipe" "" 65536 >diagnostic.log 2>&1
+[[ $(cat "$stage/formal.exit") == 0 ]]
+cmp -- "$reference/fixed-answer-65536.json" "$stage/fixed-answer-65536.json"
+python3 -B summarize_cold64_layer_replay.py "$stage/runtime/greedy-replay" >layer-replay.json
+printf 'cold64-layer-replay-verified\n' >trial.phase

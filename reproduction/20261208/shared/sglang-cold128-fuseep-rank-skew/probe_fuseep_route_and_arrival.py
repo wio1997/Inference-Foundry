@@ -154,7 +154,12 @@ def run(args):
     name = dist.group.WORLD._get_backend(device).get_hccl_comm_name(rank)
     raw = args.fixture.read_bytes()
     case = json.loads(raw)
-    result = compare(case, rank, name, device, pack_weights(device))
+    if case.get("probe_kind") == "placement_numerics":
+        from probe_fuseep_placement_numerics import compare as compare_numerics
+
+        result = compare_numerics(case, rank, name, device, restore_with_placement)
+    else:
+        result = compare(case, rank, name, device, pack_weights(device))
     result["fixture_sha256"] = sha256(raw).hexdigest()
     dist.barrier()
     dist.destroy_process_group()
