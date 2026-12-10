@@ -11,7 +11,7 @@ recipe=$(realpath -e "$6")
 base=$(realpath -e "$7")
 trace_args=("${@:8}")
 case "${trace_args[*]}" in
-    ""|--sublayers) ;;
+    ""|--sublayers|"--sublayers --attention") ;;
     *) exit 64 ;;
 esac
 cd "$job"
@@ -49,8 +49,9 @@ bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$reference/smoke-reference"
 [[ $(cat "$stage/formal.exit") == 0 ]]
 cmp -- "$reference/fixed-answer-65536.json" "$stage/fixed-answer-65536.json"
 summary_args=()
-if [[ "${trace_args[*]}" == --sublayers ]]; then
-    summary_args=(--require-sublayers)
-fi
+case "${trace_args[*]}" in
+    --sublayers) summary_args=(--require-sublayers) ;;
+    "--sublayers --attention") summary_args=(--require-sublayers --require-attention --window-details) ;;
+esac
 python3 -B summarize_cold64_layer_replay.py "$stage/runtime/greedy-replay" "${summary_args[@]}" >layer-replay.json
 printf 'cold64-layer-replay-verified\n' >trial.phase

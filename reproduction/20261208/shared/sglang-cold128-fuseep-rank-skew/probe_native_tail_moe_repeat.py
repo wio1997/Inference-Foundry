@@ -90,7 +90,7 @@ def compare(case, rank, _, device, restore):
         observed.append(dispatch(sampled[0]))
     alternative = None
     if case.get("rotate_replicas"):
-        values, expected = inputs(32, range(4), 0, rotate=True)
+        values, rotated_expected = inputs(32, range(4), 0, rotate=True)
         alternative = dispatch(values)
     torch.npu.synchronize()
     output = []
@@ -106,10 +106,13 @@ def compare(case, rank, _, device, restore):
             ("adjacent_same_input", "after_dense_32", "after_idle_20", "after_idle_5"), output[1:]
         )
     }
+    rotation_counts = {}
     if alternative is not None:
         rotated_output, rotated_counts = alternative
-        assert rotated_counts.cpu().reshape(-1).tolist() == expected
+        actual = rotated_counts.cpu().reshape(-1).tolist()
+        rotation_counts = {"rotated_counts_match": actual == rotated_expected,
+                           "rotated_counts_expected": rotated_expected, "rotated_counts_observed": actual}
         results["same_logical_routes_other_replicas"] = compare_values(output[0], rotated_output.cpu())
     dist.barrier()
     ctx.destroy()
-    return {"rank": rank, "active_sender": rank < 4, "cases": results}
+    return {"rank": rank, "active_sender": rank < 4, "cases": results, **rotation_counts}

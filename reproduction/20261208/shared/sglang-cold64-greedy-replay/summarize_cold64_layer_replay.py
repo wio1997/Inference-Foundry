@@ -39,15 +39,24 @@ def compare(a, b):
     compared = 0
     count = 0
     first = None
+    attention_counts = defaultdict(lambda: {"compared": 0, "different": 0})
     for prefix, rows in common:
         left, right = (arm[(prefix, rows)] for arm in (a, b))
-        labels = lambda entries: [(v["event"], v["layer"], v["field"], v["shape"], v["dtype"]) for v in entries]
+        labels = lambda entries: [(v["event"], v["layer"], v["field"], v["shape"], v["dtype"],
+                                   v.get("full_rows")) for v in entries]
         if labels(left) != labels(right):
             shape_differences.append({"prefix": prefix, "rows": rows})
             continue
         for x, y in zip(left, right):
             compared += 1
-            if x["bits"] != y["bits"]:
+            full_rows = x.get("full_rows")
+            different = (x["bits"] != y["bits"] or
+                         x.get("full_rows_sha256") != y.get("full_rows_sha256"))
+            if full_rows:
+                key = f"{x['layer']}:{x['event']}"
+                attention_counts[key]["compared"] += 1
+                attention_counts[key]["different"] += different
+            if different:
                 count += 1
                 if first is None:
                     p, q = (base64.b64decode(item["bits"], validate=True) for item in (x, y))
@@ -55,10 +64,14 @@ def compare(a, b):
                     first = {"prefix": prefix, "rows": rows, "event": x["event"], "layer": x["layer"],
                              "field": x["field"], "dtype": x["dtype"], "sample_bytes": len(p),
                              "different_bytes": sum(u != v for u, v in zip(p, q))}
+                    if full_rows:
+                        first["full_rows"] = full_rows
+                        first["different_full_rows_sha256"] = x["full_rows_sha256"] != y["full_rows_sha256"]
                     first.update(magnitude(p, q, x["dtype"]))
     return {"matched_chunks": len(common), "unmatched_chunks": sorted(a.keys() ^ b.keys()),
             "different_snapshot_shapes": shape_differences, "tensor_comparisons": compared,
-            "different_tensors": count, "first_sampled_difference": first}
+            "different_tensors": count, "first_sampled_difference": first,
+            "attention_boundaries": dict(attention_counts)}
 
 
 def magnitude(a, b, dtype):
@@ -82,13 +95,28 @@ def magnitude(a, b, dtype):
             "max_absolute_before": max((abs(p) for p, _ in finite), default=None)}
 
 
-def summarize(directory, window_details=False, require_sublayers=False):
+def summarize(directory, window_details=False, require_sublayers=False, require_attention=False):
     records, pins, native_layers = read(directory)
     if require_sublayers:
         events = {t["event"] for windows in records.values() for samples in windows.values() for t in samples}
         expected = {"attention_input", "attention_output", "attention_post", "moe_input", "moe_output", "moe_post"}
         if expected - events:
             raise ValueError(f"Missing executed sublayer boundaries: {sorted(expected - events)}")
+    if require_attention:
+        expected = {"attn_projection_input", "attn_query", "attn_backend_output",
+                    "attn_wo_a_output", "attn_wo_b_output"}
+        windows = {(prefix, 8192) for prefix in range(0, 65536, 8192)}
+        if set(records) != {(rank, occurrence) for rank in range(4) for occurrence in range(1, 4)}:
+            raise ValueError("Expected all four TP ranks for three occurrences")
+        for key, recorded in records.items():
+            if set(recorded) != windows:
+                raise ValueError(f"Unexpected request chunk boundaries for {key}")
+            for chunk, samples in recorded.items():
+                for layer in (20, 21):
+                    events = {t["event"] for t in samples if t["layer"] == layer and t.get("full_rows")}
+                    if expected - events:
+                        raise ValueError(f"Missing attention boundaries for {key}, {chunk}, layer {layer}: "
+                                         f"{sorted(expected - events)}")
     verified = [json.loads(line) for line in (directory / "samples.jsonl").read_bytes().splitlines()]
     assert len(verified) == 3 and all(row["dp"] == 0 and row["verify_rounds"] == 0 for row in verified)
     assert len({row["input_sha256"] for row in verified}) == 1
@@ -111,7 +139,7 @@ def summarize(directory, window_details=False, require_sublayers=False):
         raise ValueError("No repeated tensor samples found")
     return {"rank_receipts_sha256": pins, "target_only_requests": verified, "comparisons": by_rank,
             "native_moe_scope_layers": native_layers,
-            "scope": "Only the first 256 elements of each captured last row. A first sampled difference does not exclude an earlier unsampled tensor or KV difference."}
+            "scope": "First 256 elements of the captured last row, plus complete trailing-row digests at marked attention boundaries. This cannot exclude earlier differences in unobserved attention inputs or cache state."}
 
 
 if __name__ == "__main__":
@@ -119,5 +147,7 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--window-details", action="store_true")
     parser.add_argument("--require-sublayers", action="store_true")
+    parser.add_argument("--require-attention", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(summarize(args.directory, args.window_details, args.require_sublayers), indent=2, allow_nan=False))
+    print(json.dumps(summarize(args.directory, args.window_details, args.require_sublayers, args.require_attention),
+                     indent=2, allow_nan=False))

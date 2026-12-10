@@ -3,6 +3,7 @@
 import base64
 from contextlib import contextmanager
 from contextvars import ContextVar
+from hashlib import sha256
 import json
 from pathlib import Path
 
@@ -32,6 +33,13 @@ def sublayer_state(tag, state):
         observer.state(tag, layer, state)
 
 
+def attention_tensor(tag, value, rows=1):
+    active = _active.get()
+    if active is not None and active[1] in (20, 21):
+        observer, layer = active
+        observer.tensor(tag, layer, "output", value, full_rows=rows)
+
+
 class Observer:
     def __init__(self, arm, rank, prefix, rows):
         self.arm = arm
@@ -53,11 +61,13 @@ class Observer:
             return None
         return cls(json.loads(ARM.read_bytes()), dist.get_rank(), prefix, rows)
 
-    def tensor(self, label, layer, field, value):
+    def tensor(self, label, layer, field, value, full_rows=0):
         if not isinstance(value, torch.Tensor) or not value.ndim or value.shape[0] == 0:
             return
-        row = value[-1].reshape(-1)[:256].detach().clone()
-        self.items.append((label, layer, field, list(value.shape), row))
+        row = value[-max(1, full_rows):].detach()
+        if not full_rows:
+            row = row[-1].reshape(-1)[:256]
+        self.items.append((label, layer, field, list(value.shape), row.contiguous().clone(), full_rows))
 
     def state(self, label, layer, state):
         for name in FIELDS:
@@ -81,11 +91,16 @@ class Observer:
 
     def finish(self):
         items = []
-        for label, layer, field, shape, sample in self.items:
+        for label, layer, field, shape, sample, full_rows in self.items:
             value = sample.cpu().contiguous()
-            raw = bytes(value.view(torch.uint8).tolist())
-            items.append({"event": label, "layer": layer, "field": field, "shape": shape,
-                          "dtype": str(value.dtype), "bits": base64.b64encode(raw).decode()})
+            last_row = value[-1].reshape(-1)[:256] if full_rows else value
+            raw = last_row.view(torch.uint8).numpy().tobytes()
+            item = {"event": label, "layer": layer, "field": field, "shape": shape,
+                    "dtype": str(value.dtype), "bits": base64.b64encode(raw).decode()}
+            if full_rows:
+                item["full_rows"] = value.shape[0]
+                item["full_rows_sha256"] = sha256(value.view(torch.uint8).numpy().tobytes()).hexdigest()
+            items.append(item)
         name = f"layer-probe-rank-{self.rank:02}.jsonl"
         with (TRACE_DIR / name).open("a", encoding="utf-8") as out:
             out.write(json.dumps({"arm": self.arm, "rank": self.rank, "prefix": self.prefix,

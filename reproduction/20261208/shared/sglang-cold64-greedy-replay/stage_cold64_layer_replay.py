@@ -27,7 +27,7 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def bind(path, sublayers=False):
+def bind(path, sublayers=False, attention=False):
     assert digest(path) == MODEL
     text = path.read_text()
     tree = ast.parse(text)
@@ -74,8 +74,57 @@ def bind(path, sublayers=False):
                             with moe_scope, tap_scope:
 """, 1)
     result = "".join(lines[:begin]) + block + "".join(lines[end:])
+    if attention:
+        result = bind_attention(result)
     compile(result, path.name, "exec")
     return result
+
+
+def bind_attention(text):
+    tree = ast.parse(text)
+    cls, = (node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "MQALayer")
+    methods = {
+        "_forward_prepare": (
+            ("        x_linear = x_quant if x_quant is not None else x\n",
+             "        from layer_replay_observer import attention_tensor\n"
+             "        attention_tensor('attn_projection_input', x_linear)\n"),
+            ("            kv_for_cache = kv\n",
+             "            attention_tensor('attn_cache_write_input', kv, rows=128)\n"),
+        ),
+        "forward": (
+            ("        attn_k = kv if kv is not None else q\n",
+             "        from layer_replay_observer import attention_tensor\n"),
+            ("            save_kv_cache = False\n",
+             "            attention_tensor('attn_query', attn_q)\n"),
+            ("        o = self._project_wo_a(\n",
+             "        attention_tensor('attn_backend_output', o)\n", "before"),
+            ("        return self._project_wo_b(o, defer_all_reduce)\n",
+             "        attention_tensor('attn_wo_a_output', o)\n", "before_last"),
+        ),
+        "_project_wo_b": (
+            ("        if defer_all_reduce:\n",
+             "        from layer_replay_observer import attention_tensor\n"
+             "        attention_tensor('attn_wo_b_output', o)\n", "before"),
+        ),
+    }
+    lines = text.splitlines(keepends=True)
+    for node in reversed(cls.body):
+        if not isinstance(node, ast.FunctionDef) or node.name not in methods:
+            continue
+        start, stop = node.lineno - 1, node.end_lineno
+        method = "".join(lines[start:stop])
+        for old, addition, *mode in methods.pop(node.name):
+            if mode == ["before_last"]:
+                head, exact, tail = method.rpartition("\n" + old)
+                assert exact and not tail
+                method = head + "\n" + addition + old
+                continue
+            assert method.count(old) == 1, (node.name, old)
+            replacement = addition + old if mode else old + addition
+            method = method.replace(old, replacement, 1)
+        lines[start:stop] = method.splitlines(keepends=True)
+    assert not methods
+    return "".join(lines)
 
 
 def bind_hc_row(path):
@@ -144,7 +193,7 @@ def selected_hc_module(stage, args):
     raise ValueError("The pinned runtime does not resolve an hc_row_shard overlay")
 
 
-def stage(reference, base, candidate, sublayers=False):
+def stage(reference, base, candidate, sublayers=False, attention=False):
     from stage_cold64_greedy_replay import prepare
 
     assert not any(candidate.iterdir())
@@ -160,7 +209,9 @@ def stage(reference, base, candidate, sublayers=False):
     assert normalized_launch(original, reference) == normalized_launch(args, candidate)
     pin, = (token.split(":")[0] for token in args if token.endswith(f":{DESTINATION}:ro"))
     model = Path(pin)
-    model.write_text(bind(model, sublayers=sublayers))
+    if attention and not sublayers:
+        raise ValueError("Attention taps need the resolved HC row scope")
+    model.write_text(bind(model, sublayers=sublayers, attention=attention))
     changed = []
     if sublayers:
         hc_row = selected_hc_module(candidate, args)
@@ -205,7 +256,7 @@ def stage(reference, base, candidate, sublayers=False):
     subprocess.run(["bash", "-n", script], check=True)
     return {"original_model_sha256": MODEL, "model_overlay_sha256": digest(model),
             "candidate_launch_sha256": digest(launcher), "observer_sha256": digest(probe / OBSERVER),
-            "existing_compiler_seeds": seeds, "sublayers": sublayers,
+            "existing_compiler_seeds": seeds, "sublayers": sublayers, "attention": attention,
             "hc_row_overlay_sha256": digest(changed[0]) if changed else None,
             "hc_row_module": changed[0].relative_to(candidate).as_posix() if changed else None,
             "scope": "Cold single-request layer snapshots. Same target-only backend, fixture and serving config."}
@@ -217,6 +268,7 @@ if __name__ == "__main__":
     parser.add_argument("base", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--sublayers", action="store_true")
+    parser.add_argument("--attention", action="store_true")
     a = parser.parse_args()
     args = (path.resolve(strict=True) for path in (a.reference, a.base, a.candidate))
-    print(json.dumps(stage(*args, sublayers=a.sublayers), indent=2))
+    print(json.dumps(stage(*args, sublayers=a.sublayers, attention=a.attention), indent=2))
