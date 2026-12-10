@@ -45,7 +45,7 @@ def bind(text):
     return text
 
 
-def prepare(reference, candidate, observer):
+def prepare(reference, candidate, observer=None, placement=None):
     if any(candidate.iterdir()) or (reference / "formal.exit").read_text().strip() != "0":
         raise ValueError("Use a fresh output and an admitted reference")
     accepted, = (reference / "runtime/results/sglang").glob("*/accepted_phases.json")
@@ -55,14 +55,18 @@ def prepare(reference, candidate, observer):
     assert original[:2] == ["docker", "run"] and IMAGE in original
     mapping = "SGLANG_G95_MAPPING_AUDIT_PLAN="
     plan, = (Path(arg.removeprefix(mapping)).relative_to("/task") for arg in original if arg.startswith(mapping))
-    output = Path(json.loads((reference / "runtime" / plan).read_bytes())["output_dir"]).relative_to("/task")
+    plan_data = json.loads((reference / "runtime" / plan).read_bytes())
+    output = Path(plan_data["output_dir"]).relative_to("/task")
     files, seeds = copy_inputs(reference, candidate, original, output)
 
     (candidate / "runtime/baseline/sglang").mkdir(parents=True, exist_ok=True)
-    (candidate / "runtime/fuseep-rank-skew").mkdir()
-    overlay = candidate / "fuseep-skew-overlay"
-    overlay.mkdir()
-    copyfile(observer, overlay / OBSERVER)
+    changed = []
+    if observer:
+        (candidate / "runtime/fuseep-rank-skew").mkdir()
+        overlay = candidate / "fuseep-skew-overlay"
+        overlay.mkdir()
+        copyfile(observer, overlay / OBSERVER)
+        changed.append(overlay / OBSERVER)
 
     args = original.copy()
     mount_count = 0
@@ -74,8 +78,12 @@ def prepare(reference, candidate, observer):
         if dest == WRAPPER_MOUNT:
             if mode != ["ro"] or digest(path) != WRAPPER:
                 raise ValueError("The selected FuseEP source differs")
-            copy = overlay / path.name
-            copy.write_text(bind(path.read_text()))
+            copy = candidate / path.relative_to(reference)
+            if observer:
+                copy = overlay / path.name
+                copy.write_text(bind(path.read_text()))
+                changed.append(copy)
+            wrapper_after = digest(copy)
             mount_count += 1
         elif path.is_relative_to(reference):
             copy = candidate / path.relative_to(reference)
@@ -93,11 +101,45 @@ def prepare(reference, candidate, observer):
     exchange = SharedExchange(library, state, 16, 13, create=True)
     exchange.close()
 
-    label = f"task18-sglang-cold128-fuseep-skew-{candidate.name.rsplit('.', 1)[-1]}"
+    placement_details = {}
+    if placement:
+        if observer:
+            raise ValueError("Use an uninstrumented launch to score expert placement")
+        mapping = Path(plan_data["mapping_path"])
+        command = shlex.split(original[-1])
+        assert command[command.index("--init-expert-location") + 1] == str(mapping)
+        placement_path = candidate / "runtime" / mapping.relative_to("/task")
+        old = json.loads(placement_path.read_bytes())
+        assert digest(placement_path) == plan_data["mapping_sha256"]
+        new = json.loads(placement.read_bytes())
+        if set(new) != {"physical_to_logical_map"}:
+            raise ValueError("Unexpected placement schema")
+        before = old["physical_to_logical_map"]
+        after = new["physical_to_logical_map"]
+        assert len(before) == len(after) == 40
+        changed_slots = {}
+        for layer, (a, b) in enumerate(zip(before, after)):
+            assert len(a) == len(b) == 400 and all(type(x) is int for x in b) and set(b) == set(range(384))
+            if a != b:
+                if layer >= 20:
+                    raise ValueError("Placement modifies a layer outside the calibrated Prefill set")
+                changed_slots[str(layer)] = sum(x != y for x, y in zip(a, b))
+        if not changed_slots:
+            raise ValueError("Placement is identical to the control")
+        copyfile(placement, placement_path)
+        plan_file = candidate / "runtime" / plan
+        plan_data["mapping_sha256"] = candidate_digest = digest(placement_path)
+        plan_file.write_text(json.dumps(plan_data, indent=2) + "\n")
+        changed.extend((placement_path, plan_file))
+        placement_details = {"evaluated_placement_sha256": candidate_digest, "changed_slots_by_layer": changed_slots}
+
+    purpose = "fuseep-skew" if observer else ("expert-placement" if placement else "expert-placement-control")
+    label = f"task18-sglang-cold128-{purpose}-{candidate.name.rsplit('.', 1)[-1]}"
     args[args.index("--name") + 1] = label
     index, = (i for i, arg in enumerate(args) if arg.startswith("task18.run="))
     args[index] = f"task18.run={label}"
-    args[args.index(IMAGE):args.index(IMAGE)] = ["-v", f"{overlay / OBSERVER}:/sgl-workspace/sglang/python/{OBSERVER}:ro"]
+    if observer:
+        args[args.index(IMAGE):args.index(IMAGE)] = ["-v", f"{overlay / OBSERVER}:/sgl-workspace/sglang/python/{OBSERVER}:ro"]
     (candidate / "name").write_text(label + "\n")
     launcher = candidate / "launch.sh"
     launcher.write_text(shlex.join(args) + "\n")
@@ -107,16 +149,18 @@ def prepare(reference, candidate, observer):
     review.write_text(json.dumps(details, indent=2) + "\n")
     manifest = candidate / "inputs.sha256"
     entries = read_manifest(manifest)
-    for path in (candidate / "name", launcher, review, *sorted(overlay.iterdir())):
+    for path in (candidate / "name", launcher, review, *changed):
         entries[path.relative_to(candidate).as_posix()] = digest(path)
     manifest.write_text("".join(f"{entries[p]}  {p}\n" for p in sorted(entries)))
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=candidate, check=True)
     subprocess.run(["bash", "-n", launcher], check=True)
     return {"reference_launch_sha256": PINS["launch.sh"], "reference_accepted_sha256": ACCEPTED,
-            "candidate_launch_sha256": digest(launcher), "observer_sha256": digest(overlay / OBSERVER),
-            "wrapper_before_sha256": WRAPPER, "wrapper_after_sha256": digest(overlay / "fuseep_dsv41.py"),
+            "candidate_launch_sha256": digest(launcher), "observer_sha256": digest(overlay / OBSERVER) if observer else None,
+            "wrapper_before_sha256": WRAPPER, "wrapper_after_sha256": wrapper_after,
+            "mapping_sha256": plan_data["mapping_sha256"], "mapping_audit_dir": output.as_posix(),
             "immutable_files": files, "compile_seed_files": seeds,
-            "scope": "Diagnostic launch with the same serving command and model. No extra collective."}
+            "scope": "The serving command and model are fixed. No extra collective.",
+            **placement_details}
 
 
 def seed_bootstrap(candidate, bootstrap, launch):
@@ -128,6 +172,10 @@ def seed_bootstrap(candidate, bootstrap, launch):
         assert prior[name] == launch[name]
     if status == "1":
         assert prior["observer_sha256"] == launch["observer_sha256"]
+    launch["reused_bootstrap_compile_files"] = copy_startup_cache(candidate, bootstrap)
+
+
+def copy_startup_cache(candidate, bootstrap):
     receipt = {}
     for name in ("compat/probe_g5/home/.cache/torch_extensions/py312_cpu", "serve_g30/cache/ccache"):
         source = bootstrap / "runtime" / name
@@ -144,7 +192,7 @@ def seed_bootstrap(candidate, bootstrap, launch):
             copyfile(path, dest)
             receipt[rel.as_posix()] = digest(dest)
     (candidate / "startup-compile-cache.json").write_text(json.dumps(receipt, indent=2) + "\n")
-    launch["reused_bootstrap_compile_files"] = len(receipt)
+    return len(receipt)
 
 
 if __name__ == "__main__":
