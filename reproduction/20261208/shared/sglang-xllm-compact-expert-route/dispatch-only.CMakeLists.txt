@@ -1,0 +1,64 @@
+cmake_minimum_required(VERSION 3.19)
+project(task18_xllm_compact_dispatch LANGUAGES CXX)
+find_package(ASC REQUIRED HINTS "${ASCEND_CANN_PACKAGE_PATH}/compiler/tikcpp/ascendc_kernel_cmake")
+
+set(vendor task18_xllm_compact)
+set(CMAKE_SKIP_RPATH ON)
+set(ENABLE_SOURCE_PACKAGE OFF)
+set(host "${CMAKE_CURRENT_SOURCE_DIR}/dispatch_gmm_combine_decode/op_host")
+set(catlass "${CMAKE_CURRENT_SOURCE_DIR}/catlass")
+if(NOT EXISTS "${catlass}/catlass/catlass.hpp")
+    message(FATAL_ERROR "The pinned CATLASS headers are required.")
+endif()
+
+npu_op_package(${vendor} TYPE RUN CONFIG INSTALL_PATH "${CMAKE_BINARY_DIR}")
+npu_op_code_gen(
+    SRC "${host}/dispatch_gmm_combine_decode_def.cpp"
+    PACKAGE ${vendor}
+    OUT_DIR "${ASCEND_AUTOGEN_PATH}"
+)
+
+npu_op_library(cust_opapi ACLNN
+    "${ASCEND_AUTOGEN_PATH}/aclnn_xllm_kernel_dispatch_gmm_combine_decode_op.cpp"
+    "${host}/op_api/aclnn_dispatch_gmm_combine_decode.cpp"
+)
+target_include_directories(cust_opapi PRIVATE
+    "${ASCEND_CANN_PACKAGE_PATH}/include/aclnn"
+    "${ASCEND_AUTOGEN_PATH}"
+)
+target_link_libraries(cust_opapi PRIVATE
+    "${ASCEND_CANN_PACKAGE_PATH}/lib64/libopapi_math.so"
+    "${ASCEND_CANN_PACKAGE_PATH}/lib64/libnnopbase.so"
+)
+
+npu_op_library(cust_op_proto GRAPH "${ASCEND_AUTOGEN_PATH}/op_proto.cc")
+file(GLOB generated_fallback CONFIGURE_DEPENDS "${ASCEND_AUTOGEN_PATH}/fallback_*.cpp")
+npu_op_library(cust_optiling TILING
+    "${host}/dispatch_gmm_combine_decode_def.cpp"
+    "${host}/dispatch_gmm_combine_decode_proto.cpp"
+    "${host}/dispatch_gmm_combine_decode_tiling.cpp"
+    ${generated_fallback}
+)
+foreach(target cust_optiling cust_op_proto)
+    target_include_directories(${target} PRIVATE "${ASCEND_CANN_PACKAGE_PATH}/include/op_common")
+    target_link_libraries(${target} PRIVATE "${ASCEND_CANN_PACKAGE_PATH}/lib64/libops_base.so")
+endforeach()
+target_include_directories(cust_optiling PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${ASCEND_CANN_PACKAGE_PATH}/pkg_inc"
+    "${ASCEND_CANN_PACKAGE_PATH}/include/op_common/op_host"
+)
+target_link_libraries(cust_optiling PRIVATE
+    "${ASCEND_CANN_PACKAGE_PATH}/lib64/libascendalog.so"
+    "${ASCEND_CANN_PACKAGE_PATH}/lib64/libgraph_base.so"
+)
+
+npu_op_kernel_sources(ascendc_kernels OP_TYPE XllmKernelDispatchGmmCombineDecodeOp
+    KERNEL_DIR dispatch_gmm_combine_decode/op_kernel
+    KERNEL_FILE xllm_kernel_dispatch_gmm_combine_decode_op.cpp)
+npu_op_kernel_options(ascendc_kernels XllmKernelDispatchGmmCombineDecodeOp
+    OPTIONS --cce-auto-sync=off -Wno-deprecated-declarations -Werror -DASCENDC_DUMP=0 "-I${catlass}")
+npu_op_kernel_library(ascendc_kernels SRC_BASE "${CMAKE_CURRENT_SOURCE_DIR}" TILING_LIBRARY cust_optiling)
+npu_op_package_add(${vendor} LIBRARY cust_opapi cust_op_proto cust_optiling ascendc_kernels)
+install(FILES "${host}/op_api/aclnn_xllm_kernel_dispatch_gmm_combine_decode.h"
+    DESTINATION "packages/vendors/${vendor}/op_api/include")

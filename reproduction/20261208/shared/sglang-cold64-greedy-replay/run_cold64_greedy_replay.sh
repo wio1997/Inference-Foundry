@@ -40,6 +40,10 @@ printf 'staging-cold64-greedy-replay\n' >trial.phase
 candidate=$(mktemp -d "$job/candidate.XXXXXX")
 printf '%s\n' "$candidate" >candidate.path
 python3 -B stage_cold64_greedy_replay.py "$control" "$candidate" "${probe_args[@]}" >launch-contrast.json
+if [[ "${probe_args[*]}" == --target-only ]]; then
+    python3 -B prepare_target_only_ready.py "$recipe" "$job/target-only-recipe"
+    recipe="$job/target-only-recipe"
+fi
 printf 'running-cold64-greedy-replay\n' >trial.phase
 bash "$candidate/run_sglang_a3_tail_formal.sh" "$candidate" "$control/smoke-reference" \
     "$pool" "$legacy" "$recipe" "" 65536 >diagnostic.log 2>&1
