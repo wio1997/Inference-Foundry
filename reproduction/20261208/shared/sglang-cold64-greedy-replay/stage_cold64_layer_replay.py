@@ -16,6 +16,8 @@ PINS = {
     "run_sglang_a3_tail_formal.sh": "fba3d7b1430c506615578ed4d6322ceab0c0e59f47a935b8fc7e460a5135d40e",
 }
 MODEL = "446a7bde07f90ae27690c023ff83d3d1cfe897b73fb7a2d463dcbb6b9eb38c63"
+HC_ROW = "eece57ec518752f9e805446c8bb9a686753fdfeadde687af330c0b828b7f490f"
+HC_PATH = "runtime/compat/runtime/g43/hc_row_shard.py"
 IMAGE = "sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517"
 DESTINATION = "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py"
 OBSERVER = "layer_replay_observer.py"
@@ -26,7 +28,7 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def bind(path):
+def bind(path, sublayers=False):
     assert digest(path) == MODEL
     text = path.read_text()
     tree = ast.parse(text)
@@ -56,7 +58,49 @@ def bind(path):
     block = block.replace(loop, loop + """            if layer_probe is not None:
                 layer_probe.state('layer_input', i, state)
 """, 1)
+    if sublayers:
+        anchor = "                state = state.take_rows(tail.rows)\n"
+        assert block.count(anchor) == 1
+        block = block.replace(anchor, anchor + """                if layer_probe is not None:
+                    layer_probe.state('after_tail_slice', i, state)
+""", 1)
+        scope = "                            with moe_scope:\n"
+        assert block.count(scope) == 1
+        native = "                                moe_scope = replay_tail_mega_moe(late_dp_counts, hc_rows.size)\n"
+        assert block.count(native) == 1
+        block = block.replace(native, native + """                                if layer_probe is not None:
+                                    layer_probe.native_moe_layers.append(i)
+""", 1)
+        block = block.replace(scope, """                            tap_scope = layer_probe.sublayer(i) if layer_probe is not None else nullcontext()
+                            with moe_scope, tap_scope:
+""", 1)
     result = "".join(lines[:begin]) + block + "".join(lines[end:])
+    compile(result, path.name, "exec")
+    return result
+
+
+def bind_hc_row(path):
+    assert digest(path) == HC_ROW
+    text = path.read_text()
+    edits = (
+        ("    from sglang.srt.models.deepseek_common.moe_transport import MoeRowTransport\n",
+         "    from layer_replay_observer import sublayer_state, sublayer_tensor\n"),
+        ("    x = layout.gather(mhc.combine(layer.attn_hc, state))\n", "    sublayer_tensor('attention_input', x)\n"),
+        ("    y_local = layout.shard(y)\n", "    sublayer_tensor('attention_output', y_local)\n"),
+        ("    del residual, y_local\n", "    sublayer_state('attention_post', state)\n"),
+        ("    x = mhc.combine(layer.ffn_hc, state)\n", "    sublayer_tensor('moe_input', x)\n"),
+        ("    y = prepared.return_output(y)\n", "    sublayer_tensor('moe_output', y)\n"),
+    )
+    for old, addition in edits:
+        assert text.count(old) == 1
+        text = text.replace(old, old + addition, 1)
+    old = "    return mhc.run_moe_post("
+    assert text.count(old) == 1
+    text = text.replace(old, "    completed = mhc.run_moe_post(", 1)
+    method = next(node for node in ast.parse(text).body if isinstance(node, ast.FunctionDef) and node.name == "forward_layer")
+    lines = text.splitlines(keepends=True)
+    lines.insert(method.end_lineno, "    sublayer_state('moe_post', completed)\n    return completed\n")
+    result = "".join(lines)
     compile(result, path.name, "exec")
     return result
 
@@ -89,7 +133,7 @@ def normalized_launch(args, root):
     return result
 
 
-def stage(reference, base, candidate):
+def stage(reference, base, candidate, sublayers=False):
     from stage_cold64_greedy_replay import prepare
 
     assert not any(candidate.iterdir())
@@ -105,7 +149,12 @@ def stage(reference, base, candidate):
     assert normalized_launch(original, reference) == normalized_launch(args, candidate)
     pin, = (token.split(":")[0] for token in args if token.endswith(f":{DESTINATION}:ro"))
     model = Path(pin)
-    model.write_text(bind(model))
+    model.write_text(bind(model, sublayers=sublayers))
+    changed = []
+    if sublayers:
+        hc_row = candidate / HC_PATH
+        hc_row.write_text(bind_hc_row(hc_row))
+        changed.append(hc_row)
     seeds = seed(reference, candidate, args)
 
     probe = candidate / "runtime/greedy-replay"
@@ -133,14 +182,15 @@ def stage(reference, base, candidate):
     old = "/task/greedy-replay/probe_cold64_greedy_replay.py"
     assert text.count(old) == 1
     script.write_text(text.replace(old, "/task/greedy-replay/" + WORKLOAD))
-    for p in (candidate / "name", launcher, review, model, probe / OBSERVER, probe / WORKLOAD, script):
+    for p in (candidate / "name", launcher, review, model, probe / OBSERVER, probe / WORKLOAD, script, *changed):
         entries[p.relative_to(candidate).as_posix()] = digest(p)
     (candidate / "inputs.sha256").write_text("".join(f"{entries[k]}  {k}\n" for k in sorted(entries)))
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", "inputs.sha256"], cwd=candidate, check=True)
     subprocess.run(["bash", "-n", script], check=True)
     return {"original_model_sha256": MODEL, "model_overlay_sha256": digest(model),
             "candidate_launch_sha256": digest(launcher), "observer_sha256": digest(probe / OBSERVER),
-            "existing_compiler_seeds": seeds,
+            "existing_compiler_seeds": seeds, "sublayers": sublayers,
+            "hc_row_overlay_sha256": digest(changed[0]) if changed else None,
             "scope": "Cold single-request layer snapshots. Same target-only backend, fixture and serving config."}
 
 
@@ -149,5 +199,7 @@ if __name__ == "__main__":
     parser.add_argument("reference", type=Path)
     parser.add_argument("base", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--sublayers", action="store_true")
     a = parser.parse_args()
-    print(json.dumps(stage(*(value.resolve(strict=True) for value in vars(a).values())), indent=2))
+    args = (path.resolve(strict=True) for path in (a.reference, a.base, a.candidate))
+    print(json.dumps(stage(*args, sublayers=a.sublayers), indent=2))

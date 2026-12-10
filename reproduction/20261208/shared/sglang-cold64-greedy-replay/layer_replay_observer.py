@@ -1,6 +1,8 @@
 """Record small per-layer tensor samples during an explicitly armed cold request."""
 
 import base64
+from contextlib import contextmanager
+from contextvars import ContextVar
 import json
 from pathlib import Path
 
@@ -12,6 +14,22 @@ TRACE_DIR = Path("/task/greedy-replay")
 ARM = TRACE_DIR / "layer-probe-arm.json"
 PROFILE = 65536
 FIELDS = ("streams", "pre", "input", "stats")
+SUBLAYERS = range(20, 25)
+_active = ContextVar("active_sublayer_replay", default=None)
+
+
+def sublayer_tensor(tag, value):
+    active = _active.get()
+    if active is not None:
+        observer, layer = active
+        observer.tensor(tag, layer, "output", value)
+
+
+def sublayer_state(tag, state):
+    active = _active.get()
+    if active is not None:
+        observer, layer = active
+        observer.state(tag, layer, state)
 
 
 class Observer:
@@ -21,6 +39,7 @@ class Observer:
         self.prefix = prefix
         self.rows = rows
         self.items = []
+        self.native_moe_layers = []
 
     @classmethod
     def begin(cls, batch):
@@ -49,6 +68,17 @@ class Observer:
             else:
                 self.tensor(label, layer, name, value)
 
+    @contextmanager
+    def sublayer(self, layer):
+        if layer not in SUBLAYERS:
+            yield
+            return
+        token = _active.set((self, layer))
+        try:
+            yield
+        finally:
+            _active.reset(token)
+
     def finish(self):
         items = []
         for label, layer, field, shape, sample in self.items:
@@ -59,4 +89,5 @@ class Observer:
         name = f"layer-probe-rank-{self.rank:02}.jsonl"
         with (TRACE_DIR / name).open("a", encoding="utf-8") as out:
             out.write(json.dumps({"arm": self.arm, "rank": self.rank, "prefix": self.prefix,
-                                  "rows": self.rows, "samples": items}, separators=(",", ":")) + "\n")
+                                  "rows": self.rows, "samples": items, "native_moe_layers": self.native_moe_layers},
+                                 separators=(",", ":")) + "\n")

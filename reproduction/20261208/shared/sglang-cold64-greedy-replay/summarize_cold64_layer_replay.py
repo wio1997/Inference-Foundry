@@ -6,12 +6,15 @@ from collections import defaultdict
 from hashlib import sha256
 from itertools import combinations
 import json
+from math import isfinite
 from pathlib import Path
+import struct
 
 
 def read(directory):
     records = defaultdict(dict)
     pins = {}
+    native_layers = set()
     for path in sorted(directory.glob("layer-probe-rank-*.jsonl")):
         raw = path.read_bytes()
         pins[path.name] = sha256(raw).hexdigest()
@@ -24,9 +27,10 @@ def read(directory):
             subkey = obj["prefix"], obj["rows"]
             assert subkey not in records[key] and obj["samples"]
             records[key][subkey] = obj["samples"]
+            native_layers.update(obj.get("native_moe_layers", ()))
     if not records:
         raise ValueError("No armed target layer snapshots")
-    return records, pins
+    return records, pins, sorted(native_layers)
 
 
 def compare(a, b):
@@ -51,13 +55,35 @@ def compare(a, b):
                     first = {"prefix": prefix, "rows": rows, "event": x["event"], "layer": x["layer"],
                              "field": x["field"], "dtype": x["dtype"], "sample_bytes": len(p),
                              "different_bytes": sum(u != v for u, v in zip(p, q))}
+                    first.update(magnitude(p, q, x["dtype"]))
     return {"matched_chunks": len(common), "unmatched_chunks": sorted(a.keys() ^ b.keys()),
             "different_snapshot_shapes": shape_differences, "tensor_comparisons": compared,
             "different_tensors": count, "first_sampled_difference": first}
 
 
-def summarize(directory):
-    records, pins = read(directory)
+def magnitude(a, b, dtype):
+    formats = {"torch.float32": "f", "torch.float16": "e", "torch.int32": "i", "torch.int64": "q",
+               "torch.int8": "b", "torch.uint8": "B"}
+
+    def values(data):
+        if dtype == "torch.bfloat16":
+            return [struct.unpack("<f", b"\x00\x00" + data[i:i + 2])[0] for i in range(0, len(data), 2)]
+        if dtype in formats:
+            return [v for (v,) in struct.iter_unpack("<" + formats[dtype], data)]
+        return []
+
+    left, right = values(a), values(b)
+    if not left:
+        return {}
+    finite = [(p, q) for p, q in zip(left, right) if isfinite(p) and isfinite(q)]
+    return {"finite_sample_elements": len(finite),
+            "different_finite_elements": sum(p != q for p, q in finite),
+            "max_absolute_error": max((abs(p - q) for p, q in finite), default=None),
+            "max_absolute_before": max((abs(p) for p, _ in finite), default=None)}
+
+
+def summarize(directory, window_details=False):
+    records, pins, native_layers = read(directory)
     verified = [json.loads(line) for line in (directory / "samples.jsonl").read_bytes().splitlines()]
     assert len(verified) == 3 and all(row["dp"] == 0 and row["verify_rounds"] == 0 for row in verified)
     assert len({row["input_sha256"] for row in verified}) == 1
@@ -69,14 +95,23 @@ def summarize(directory):
             left, right = records.get((rank, first)), records.get((rank, second))
             if not left or not right:
                 continue
-            by_rank[str(rank)].append({"occurrences": [first, second], **compare(left, right)})
+            entry = {"occurrences": [first, second], **compare(left, right)}
+            if window_details:
+                entry["chunks"] = [
+                    {"prefix": key[0], "rows": key[1], **compare({key: left[key]}, {key: right[key]})}
+                    for key in sorted(left.keys() & right.keys())
+                ]
+            by_rank[str(rank)].append(entry)
     if not any(by_rank.values()):
         raise ValueError("No repeated tensor samples found")
     return {"rank_receipts_sha256": pins, "target_only_requests": verified, "comparisons": by_rank,
+            "native_moe_scope_layers": native_layers,
             "scope": "Only the first 256 elements of each captured last row. A first sampled difference does not exclude an earlier unsampled tensor or KV difference."}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    print(json.dumps(summarize(parser.parse_args().directory), indent=2, allow_nan=False))
+    parser.add_argument("--window-details", action="store_true")
+    args = parser.parse_args()
+    print(json.dumps(summarize(args.directory, args.window_details), indent=2, allow_nan=False))
