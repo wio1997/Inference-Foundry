@@ -11,7 +11,7 @@ CONTROL = "1f375085a35bdd3b5020cf7c454f600d110ecbf2eab2d5d8d63a7fa6e4dffeb5"
 QUALITY = "bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057"
 
 
-def compare(job, control, audit, formal, load_times, phases):
+def compare(job, control, audit, formal, load_times, phases, expected_control=CONTROL):
     assert (job / "trial.exit").read_text().strip() == "0"
     candidate = Path((job / "candidate.path").read_text().strip()).resolve(strict=True)
     for stage in (control, candidate):
@@ -19,7 +19,7 @@ def compare(job, control, audit, formal, load_times, phases):
     before, after = map(audit["accepted"], (control, candidate))
     old, old_digest = formal(before, load_times, 65536)
     new, new_digest = formal(after, load_times, 65536)
-    assert old_digest == CONTROL and old.keys() == new.keys() and len(old) == 32
+    assert old_digest == expected_control and old.keys() == new.keys() and len(old) == 32
     waves = [set(sorted(stream, key=lambda key: stream[key][0])[:16]) for stream in (old, new)]
     assert waves[0] == waves[1]
 
@@ -52,8 +52,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("job", "control", "audit", "formal_reader", "timeline_reader", "phase_reader"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument("--control-accepted-sha256", default=CONTROL)
     args = parser.parse_args()
     print(json.dumps(compare(args.job, args.control, run_path(str(args.audit)),
                              run_path(str(args.formal_reader))["formal"],
                              run_path(str(args.timeline_reader))["load_times"],
-                             run_path(str(args.phase_reader))["phases"]), indent=2))
+                             run_path(str(args.phase_reader))["phases"], args.control_accepted_sha256), indent=2))

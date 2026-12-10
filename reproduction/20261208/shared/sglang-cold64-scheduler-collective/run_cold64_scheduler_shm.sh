@@ -9,9 +9,11 @@ legacy=$(realpath -e "$4")
 recipe=$(realpath -e "$5")
 profile=${6:-65536}
 previous=${7:-}
-case "$profile" in
-    65536) stage_script=(stage_cold64_scheduler_shm.py) ;;
-    32768|131072|262144) stage_script=(stage_cold128_scheduler_shm.py) ;;
+variant=${8:-shared}
+case "$profile:$variant" in
+    65536:shared) stage_script=(stage_cold64_scheduler_shm.py) ;;
+    32768:shared|131072:shared|262144:shared) stage_script=(stage_cold128_scheduler_shm.py --profile "$profile") ;;
+    65536:min-one) stage_script=(stage_cold64_prefill_min_one.py) ;;
     *) exit 64 ;;
 esac
 cd "$job"
@@ -42,14 +44,19 @@ fi
 printf 'staging-cold%s-shared-scheduler-exchange\n' "$((profile / 1024))" >trial.phase
 stage=$(mktemp -d "$job/candidate.XXXXXX")
 printf '%s\n' "$stage" >candidate.path
-if [[ "$profile" != 65536 ]]; then
-    stage_script+=(--profile "$profile")
+stage_args=("$control" "$stage")
+if [[ "$variant" == shared ]]; then
+    stage_args+=(dp_attn.py libdp_sync_shm.so)
 fi
-python3 -B "${stage_script[@]}" "$control" "$stage" dp_attn.py libdp_sync_shm.so >launch-contrast.json
+python3 -B "${stage_script[@]}" "${stage_args[@]}" >launch-contrast.json
 printf 'running-cold%s-shared-scheduler-exchange\n' "$((profile / 1024))" >trial.phase
 bash "$stage/run_sglang_a3_tail_formal.sh" "$stage" "$control/smoke-reference" \
     "$pool" "$legacy" "$recipe" "" "$profile" >formal.log 2>&1
 [[ $(cat "$stage/formal.exit") == 0 ]]
+if [[ "$variant" == min-one ]]; then
+    grep -E 'server_args=.+prefill_decode_interval_min_bs[^0-9]*1([, }]|$)' \
+        "$stage/runtime/baseline/sglang/server.log" >min-one-config.log
+fi
 cmp -- "$control/fixed-answer-$profile.json" "$stage/fixed-answer-$profile.json"
 accepted=$(find "$stage/runtime/results/sglang" -type f -name accepted_phases.json -print -quit)
 python3 -B export_sglang_receipt.py "$(dirname "$accepted")" \
