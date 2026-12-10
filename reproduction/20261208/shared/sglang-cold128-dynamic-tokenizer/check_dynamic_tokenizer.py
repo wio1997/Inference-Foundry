@@ -5,7 +5,15 @@ import asyncio
 import json
 from pathlib import Path
 from statistics import median
+import sys
 from time import perf_counter
+
+# Run the production text tokenizer in a CPU process without the optional NPU backend.
+sys.modules["torch_npu"] = None
+import torch
+
+if hasattr(torch, "npu"):
+    raise RuntimeError("The tokenizer fixture must run without the optional NPU backend")
 
 from sglang.srt.hf_transformers import get_tokenizer
 from sglang.srt.managers.async_dynamic_batch_tokenizer import AsyncDynamicbatchTokenizer
@@ -48,6 +56,7 @@ async def check(model, dataset):
         raise ValueError("Concurrent client texts did not exercise the dynamic batch path")
     return {
         "scope": "实际 tokenizer 和首波 16 条冻结文本的 CPU 夹具，时间不包含 HTTP 或设备前向。",
+        "torch_npu_backend_loaded": False,
         "requests": len(prompts),
         "input_tokens_per_request": 131072,
         "exact_token_ids_for_all_texts": True,
