@@ -8,6 +8,11 @@ previous=$(realpath -e "$3")
 pool=$(realpath -e "$4")
 legacy=$(realpath -e "$5")
 recipe=$(realpath -e "$6")
+probe_args=("${@:7}")
+case "${probe_args[*]}" in
+    ""|--target-only) ;;
+    *) exit 64 ;;
+esac
 cd "$job"
 exec {guard}>trial.lock
 flock -n "$guard"
@@ -34,7 +39,7 @@ previous_stage=$(realpath -e -- "$(cat "$previous/candidate.path")")
 printf 'staging-cold64-greedy-replay\n' >trial.phase
 candidate=$(mktemp -d "$job/candidate.XXXXXX")
 printf '%s\n' "$candidate" >candidate.path
-python3 -B stage_cold64_greedy_replay.py "$control" "$candidate" >launch-contrast.json
+python3 -B stage_cold64_greedy_replay.py "$control" "$candidate" "${probe_args[@]}" >launch-contrast.json
 printf 'running-cold64-greedy-replay\n' >trial.phase
 bash "$candidate/run_sglang_a3_tail_formal.sh" "$candidate" "$control/smoke-reference" \
     "$pool" "$legacy" "$recipe" "" 65536 >diagnostic.log 2>&1

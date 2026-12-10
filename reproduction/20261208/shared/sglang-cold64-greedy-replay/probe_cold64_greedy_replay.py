@@ -33,7 +33,7 @@ def first_logprobs(meta):
     return [{"id": row[1], "logprob": row[0]} for row in top[0]]
 
 
-def observe(opener, origin, prompt, input_sha, dp, count, repeat):
+def observe(opener, origin, prompt, input_sha, dp, count, repeat, *, target_only=False):
     flushed = post(opener, f"{origin}/flush_cache?timeout=15", {}, 30)
     assert flushed.startswith(b"Cache flushed.")
     rid = f"cold64-greedy-{input_sha[:12]}-dp{dp}-n{count}-r{repeat}"
@@ -54,7 +54,7 @@ def observe(opener, origin, prompt, input_sha, dp, count, repeat):
     assert meta["cached_tokens"] == 0 and meta["dp_rank"] == dp and meta["id"] == rid
     assert all(type(token) is int for token in tokens)
     verify = meta.get("spec_verify_ct", 0)
-    assert (verify == 0 if count == 1 else verify > 0)
+    assert (verify == 0 if count == 1 or target_only else verify > 0)
     return {
         "input_sha256": input_sha,
         "dp": dp,
@@ -91,7 +91,7 @@ def compare(samples):
     return result
 
 
-def run(fixtures, origin, output):
+def run(fixtures, origin, output, *, target_only=False):
     source = json.loads(fixtures.read_bytes())
     assert len(source["prompts"]) == 2
     opener = build_opener(ProxyHandler({}))
@@ -103,7 +103,7 @@ def run(fixtures, origin, output):
             repeats = defaultdict(int)
             for dp in DP_SEQUENCE:
                 repeats[dp] += 1
-                observed = observe(opener, origin, text, expected, dp, count, repeats[dp])
+                observed = observe(opener, origin, text, expected, dp, count, repeats[dp], target_only=target_only)
                 with output.open("a", encoding="utf-8") as raw:
                     raw.write(json.dumps(observed) + "\n")
                 samples.append(observed)
@@ -111,6 +111,7 @@ def run(fixtures, origin, output):
         "scope": "Sequential cold requests with native API and direct DP routing. Logprobs are requested "
                  "only for one-token probes. This measures token agreement and is outside formal throughput scoring.",
         "control_accepted_sha256": source["control_accepted_sha256"],
+        "target_only": target_only,
         "samples": len(samples),
         "comparison": compare(samples),
     }
@@ -120,6 +121,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixtures", type=Path)
     parser.add_argument("raw_results", type=Path)
+    parser.add_argument("--target-only", action="store_true")
     args = parser.parse_args()
     assert not args.raw_results.exists()
-    print(json.dumps(run(args.fixtures, "http://127.0.0.1:18167", args.raw_results), indent=2))
+    print(json.dumps(run(args.fixtures, "http://127.0.0.1:18167", args.raw_results,
+                         target_only=args.target_only), indent=2))

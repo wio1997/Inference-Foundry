@@ -1,0 +1,10 @@
+{
+  "source": "xLLM PR #3011 W8A8 DispatchGmmCombineDecode and grouped matmul SwiGLU code from the project-pinned tree.",
+  "cold128_active_dispatch_shapes": [32, 2048],
+  "xllm_tiler_sha256": "1de5575d98ae7a1f3e518f6bc4d026f50c3eb2b6646e56c132de81d03d5805c5",
+  "xllm_clamp_reference_sha256": "7315b2cd4a6c69136fd93e74e72c59c4e9e3772403e8eb5debbd38d6403ba5da",
+  "tiler_constraints": "The donor limits each sender to 256 rows and each rank's routed experts to half the platform AIV count. With 48 AIV lanes that gives 24 experts. The current EP16 placement uses 25 slots per rank. Use the donor for the small-row path only, with the wider path still served by the incumbent.",
+  "placement": "The maximum resident matching and its Hall bound establish at least 66 moves over 40 layers. Alternating resident assignments balance the destination payload to at most seven moved experts on any rank, about 236.25 MiB of INT8 weights before scale and allocation overhead. The planned mapping retains all 384 logical experts and all top-6 slot ordering.",
+  "epilogue": "The isolated W8A8 candidate applies the same upper gate and symmetric linear clamp as the donor grouped-MatMul implementation. The exact emitted branch passed 576 finite FP32 element checks using CPU stand-ins for AscendC operations.",
+  "device_status": "The Ascend build, per-expert NZ tensor-list layout, target-Verify graph parity, EP16 output and route-count parity, and measured benefit remain pending. Treat these source and layout results as prerequisites for a bounded two-size device comparison."
+}
