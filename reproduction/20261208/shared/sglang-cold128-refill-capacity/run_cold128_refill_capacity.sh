@@ -9,6 +9,7 @@ legacy=$(realpath -e -- "$5")
 support=$(realpath -e -- "$6")
 replay_pin=5e9ba42cf0cf8f8be0050f077746a57550c143adb73f0fa4f2c67a7895b18541
 cd "$job"
+printf '%s  audit_cold128_dynamic_tokenizer.py\n' 723fe0180a780e42ddee9c9a04d2a4fad0bf762360eb01f76ad4ded777cc012a | sha256sum --check --strict --quiet
 exec {guard}>trial.lock
 flock -n "$guard"
 finish() {
@@ -42,26 +43,6 @@ accepted=$(find "$candidate/runtime/results/sglang" -type f -name accepted_phase
 python3 -B export_sglang_receipt.py "$(dirname "$accepted")" \
     --reference-tools "$candidate/runtime" --profiles 131072 >qualified-sqlite.json.next
 mv -f -- qualified-sqlite.json.next qualified-sqlite.json
-python3 -B - "$reference" "$candidate" "$accepted" >paired-refill-capacity.json.next <<'PY'
-from collections import Counter
-import json
-from pathlib import Path
-import sys
-
-from audit_cold128_dynamic_tokenizer import examine
-
-reference, candidate, receipt = map(Path, sys.argv[1:])
-window = next(row["SQLite_timestamp_contract"] for row in json.loads(receipt.read_bytes())["phase_checks"]
-              if row["phase"] == "formal" and row["input_tokens"] == 131072)
-first, last = window["SQLite_first_request_wall"], window["SQLite_last_request_wall"]
-audit = (candidate / "runtime/refill_route_audit.jsonl").read_bytes()
-routes = sorted((row for row in map(json.loads, audit.splitlines()) if first <= row["wall"] <= last),
-                key=lambda row: row["wall"])
-counts = Counter(row["reason"] for row in routes)
-first_wave = Counter(row["reason"] for row in routes[:16])
-print(json.dumps({"baseline": examine(reference, True, 131072),
-                  "refill_capacity": examine(candidate, True, 131072),
-                  "route_reason_counts": dict(counts), "first_wave_route_reason_counts": dict(first_wave)}, indent=2))
-PY
+python3 -B finalize_cold128_refill_capacity.py "$reference" "$candidate" "$accepted" >paired-refill-capacity.json.next
 mv -f -- paired-refill-capacity.json.next paired-refill-capacity.json
 printf 'cold128-refill-capacity-formal-verified\n' >trial.phase
