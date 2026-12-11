@@ -36,7 +36,7 @@ def audit(run, sqlite, counters):
     if (formal["accepted_request_receipt_sha256"] != formal_sha or progress["formal_validation_sha256"] != formal_sha
             or validation["detail_sha256"] not in formal["source_sha256"].values()):
         raise ValueError("Expected the independent SQLite and acceptance counts for this formal run")
-    request_ids = {row["request_id_sha256"] for row in progress["requests"]}
+    request_ids = {(row["rank"], row["request_id_sha256"]) for row in progress["requests"]}
     if len(request_ids) != 32:
         raise ValueError("Expected 32 complete formal request counters")
     refs = formal["timestamps_s"]
@@ -71,7 +71,7 @@ def audit(run, sqlite, counters):
                 raise ValueError("Unexpected device timer duration")
             if durations["verification"] + durations["draft_forward"] > durations["sample_total"] + 0.05:
                 raise ValueError("Nested same-stream intervals exceed the enclosing sample")
-            if any(x["request_id_sha256"] not in request_ids for x in row["requests"]):
+            if any((row["rank"], x["request_id_sha256"]) not in request_ids for x in row["requests"]):
                 exclusions["request_outside_formal_set"] += 1
                 continue
             phase = "first_wave" if offset < refill else "mixed_refill" if offset < last_first else "final_decode"

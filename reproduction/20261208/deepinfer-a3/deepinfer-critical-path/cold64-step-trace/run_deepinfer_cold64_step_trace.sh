@@ -83,5 +83,6 @@ run=$(realpath -e -- "$(cat arm/active-run.path)")
 [[ "$run" == "$root/deepinfer-pr285/single-run."* ]]
 printf '%s\n' "$run" >run.path
 cmp -- "$previous/fixed-answer-65536.json" "$run/fixed-answer-65536.json"
-python3 -B "$trace_tools/extract_formal_draft_trace_rank_identity.py" "$run" --profile 65536 >request-counters.json
+python3 -B extract_formal_trace.py "$run" --profile 65536 >request-counters.json.next
+mv -- request-counters.json.next request-counters.json
 printf '%s\n' diagnostic-and-fixed-answers-passed >trace.phase
