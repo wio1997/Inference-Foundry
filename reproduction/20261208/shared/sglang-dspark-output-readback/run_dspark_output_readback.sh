@@ -6,6 +6,8 @@ job=$(realpath -e -- "$1")
 pool=$(realpath -e -- "$2")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e -- "$3")
+probe=${4:-probe_dspark_output_readback.py}
+[[ $probe == probe_dspark_output_readback.py || $probe == probe_dspark_graph_readback_lease.py ]]
 cd "$job"
 exec {lease}>probe.lock
 flock -n "$lease"
@@ -31,5 +33,5 @@ timeout --kill-after=20 300 docker run --rm --name "$name" --label task=TASK-18 
         set -e
         source /usr/local/Ascend/cann-9.2.0/set_env.sh
         export PYTHONPATH=/sgl-workspace/sglang/python:${PYTHONPATH:-}
-        exec python3 -B /test/probe_dspark_output_readback.py
-    ' >probe.log 2>&1
+        exec python3 -B "/test/$1"
+    ' readback-probe "$probe" >probe.log 2>&1
