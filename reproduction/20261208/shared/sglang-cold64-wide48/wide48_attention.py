@@ -149,8 +149,8 @@ def qli_preparation(source):
                   "from qli_query_rows import call_local_qli\n\n_WIDE_REPORTED = set()\n")
     return once(source, "    assert plan.world==4 and plan.rows==2048 and plan.total_rows==8192\n",
                 """    assert plan.world == 4 and plan.total_rows in (8192, 12288) and plan.rows * 4 == plan.total_rows
-    key = (partition.tp_rank, plan.ratio, mode)
-    if plan.total_rows == 12288 and key not in _WIDE_REPORTED:
-        _WIDE_REPORTED.add(key)
-        logging.getLogger(__name__).info('TASK18_WIDE48_QLI rank=%d ratio=%d mode=%d rows=3072', *key)
+    marker = (partition.tp_rank, plan.ratio, mode)
+    if plan.total_rows == 12288 and marker not in _WIDE_REPORTED:
+        _WIDE_REPORTED.add(marker)
+        logging.getLogger(__name__).info('TASK18_WIDE48_QLI rank=%d ratio=%d mode=%d rows=3072', *marker)
 """)

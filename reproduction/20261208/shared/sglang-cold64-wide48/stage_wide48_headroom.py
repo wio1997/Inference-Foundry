@@ -20,6 +20,15 @@ OUTPUT_TOKENS = 1_024
 CAP_FLAG = "--max-total-tokens"
 OOM_TRACE_SHA = "5d36bfc013ec476a8cf195f9521ac6b2f04047b44ea013ae42ffac296f5d3fcd"
 RUNTIME_EXPERT = "/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/moe/fuseep_dsv41.py"
+QLI_SOURCE = "runtime/combined_qli/qli_local_preparation.py"
+QLI_RUNTIME = "/task/combined_qli/qli_local_preparation.py"
+QLI_BEFORE = "d212058f2b328fa3e8cd7cde629b2edef4c298fc870cb9ffe34dad8ca1944f44"
+QLI_AFTER = "0c9b47c04fe0aa26815b1437d2b2ffc59dbac23441139b0d1077f8e395395dc9"
+OLD_MARKER = """    key = (partition.tp_rank, plan.ratio, mode)
+    if plan.total_rows == 12288 and key not in _WIDE_REPORTED:
+        _WIDE_REPORTED.add(key)
+        logging.getLogger(__name__).info('TASK18_WIDE48_QLI rank=%d ratio=%d mode=%d rows=3072', *key)
+"""
 
 
 def digest(path):
@@ -50,6 +59,17 @@ def dump(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
+def preserve_qli_key(path):
+    if digest(path) == QLI_BEFORE:
+        source = path.read_text()
+        assert source.count(OLD_MARKER) == 1
+        updated = source.replace(OLD_MARKER, OLD_MARKER.replace("key", "marker"), 1)
+        assert sha256(updated.encode()).hexdigest() == QLI_AFTER
+        compile(updated, path.name, "exec")
+        path.write_text(updated)
+    assert digest(path) == QLI_AFTER
+
+
 def stage(previous, failed, output, archive, data, model, reference):
     failed_run = json.loads((failed / "fresh-wide48-pair.json").read_bytes())
     failed_arm = (failed / failed_run["wide_stage"]).resolve(strict=True)
@@ -73,17 +93,21 @@ def stage(previous, failed, output, archive, data, model, reference):
     if digest(owner) == BEFORE:
         owner.write_bytes(patched(owner.read_bytes()))
     assert digest(owner) == AFTER
+    qli = arm / QLI_SOURCE
+    preserve_qli_key(qli)
     runner = arm / "run_sglang_a3_tail_formal.sh"
     runner_text = runner.read_text()
     ready = 'python3 -B "$recipe/check_ready.py" --engine sglang --container "$name" >ready.json\n'
     assert runner_text.count(ready) == 1
     readback = (f'docker exec "$name" sha256sum {RUNTIME_EXPERT} >expert-actual.sha256\n'
-                f'[[ $(cut -d\' \' -f1 expert-actual.sha256) == {AFTER} ]]\n')
+                f'[[ $(cut -d\' \' -f1 expert-actual.sha256) == {AFTER} ]]\n'
+                f'docker exec "$name" sha256sum {QLI_RUNTIME} >qli-preparation-actual.sha256\n'
+                f'[[ $(cut -d\' \' -f1 qli-preparation-actual.sha256) == {QLI_AFTER} ]]\n')
     runner.write_text(runner_text.replace(ready, ready + readback, 1))
     manifest = arm / "inputs.sha256"
     pins = {path.strip(): checksum for checksum, path in
             (line.split(maxsplit=1) for line in manifest.read_text().splitlines())}
-    pins.update({p.relative_to(arm).as_posix(): digest(p) for p in (launch, review, owner, runner)})
+    pins.update({p.relative_to(arm).as_posix(): digest(p) for p in (launch, review, owner, qli, runner)})
     manifest.write_text("".join(f"{pins[path]}  {path}\n" for path in sorted(pins)))
     wide_proof = arm / "wide48-proof.json"
     arm_proof = json.loads(wide_proof.read_bytes())
@@ -94,9 +118,11 @@ def stage(previous, failed, output, archive, data, model, reference):
     arm_proof.update(formal_launch_sha256=digest(launch), input_manifest_sha256=digest(manifest),
                      kv_capacity_experiment=capacity)
     arm_proof["rendered_sources"][SOURCE] = AFTER
+    arm_proof["rendered_sources"][QLI_SOURCE] = QLI_AFTER
     dump(wide_proof, arm_proof)
     proof.update(wide_launch_sha256=digest(launch), kv_capacity_experiment=capacity)
     proof["wide_sources"][SOURCE] = AFTER
+    proof["wide_sources"][QLI_SOURCE] = QLI_AFTER
     dump(output / "fresh-wide48-pair.json", proof)
     subprocess.run(["bash", "-n", launch.name], check=True, cwd=arm)
     subprocess.run(["bash", "-n", runner.name], check=True, cwd=arm)
