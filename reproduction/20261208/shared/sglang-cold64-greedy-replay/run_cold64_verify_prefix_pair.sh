@@ -13,6 +13,9 @@ arms=(global scoped)
 case "${7:-}" in
     "") ;;
     --native-tail) tail_args=(--native-tail) ;;
+    --native-prefill-kv-trace)
+        tail_args=(--native-tail --prefill-kv-source "$(realpath -e "$8")")
+        ;;
     --resume-native-scoped)
         tail_args=(--native-tail)
         arms=(scoped)

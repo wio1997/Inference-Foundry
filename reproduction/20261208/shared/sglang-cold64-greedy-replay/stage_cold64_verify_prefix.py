@@ -18,11 +18,13 @@ WORST_SCOPED_REFILL = "5eb392644a94021cf31fca711becf37ecd27c681d26adceb498273e49
 
 
 def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu=False,
-            draft_wob_source=None):
+            draft_wob_source=None, prefill_kv_source=None):
     if (target_verify_aicpu or draft_wob_source) and not (scoped and native_tail):
         raise ValueError("Phase-specific group replay requires the scoped native-tail configuration")
     if target_verify_aicpu and draft_wob_source:
         raise ValueError("Choose a single reduction phase for the replay")
+    if prefill_kv_source and (not native_tail or target_verify_aicpu or draft_wob_source):
+        raise ValueError("The KV comparison needs the unmodified native-tail reduction arms")
     proof = stage(control, destination, CONTROL, LAUNCH, INPUTS, row_scatter=False,
                   scoped_all_reduce=scoped)
     directory = destination / "runtime/greedy-replay"
@@ -60,11 +62,11 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
         assert not any(arg.startswith("SGLANG_DSPARK_DEBUG_DUMP=") for arg in command)
         position = command.index(IMAGE)
         command[position:position] = ["-e", "SGLANG_DSPARK_DEBUG_DUMP=core,reqs"]
-        if draft_wob_source:
-            from prepare_cold64_draft_wob_aicpu import DRAFT_DESTINATION, DRAFT_MODEL_PIN, bind_draft_wob
-            from prepare_cold64_target_verify_aicpu import bind_scoped_graph_hc
+        if draft_wob_source or prefill_kv_source:
+            from prepare_cold64_draft_wob_aicpu import DRAFT_DESTINATION, DRAFT_MODEL_PIN
 
-            assert digest(draft_wob_source) == DRAFT_MODEL_PIN
+            original_draft = draft_wob_source or prefill_kv_source
+            assert digest(original_draft) == DRAFT_MODEL_PIN
             mounts = {Path(arg.split(":", 1)[0]) for i, arg in enumerate(command)
                       if i > 0 and command[i - 1] == "-v" and arg.endswith(f":{DRAFT_DESTINATION}:ro")}
             if mounts:
@@ -74,9 +76,21 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
             else:
                 patched_draft = directory / Path(DRAFT_DESTINATION).name
                 command[position:position] = ["-v", f"{patched_draft}:{DRAFT_DESTINATION}:ro"]
-            source = bind_draft_wob(draft_wob_source.read_text())
+            if draft_wob_source:
+                from prepare_cold64_draft_wob_aicpu import bind_draft_wob
+
+                source = bind_draft_wob(original_draft.read_text())
+            else:
+                from prepare_cold64_prefill_kv_trace import bind_prefill_kv_trace
+
+                source = bind_prefill_kv_trace(original_draft.read_text())
             compile(source, patched_draft.name, "exec")
             patched_draft.write_text(source)
+            proof["changed_files"][patched_draft.relative_to(destination).as_posix()] = digest(patched_draft)
+            changed.append(patched_draft)
+        if draft_wob_source:
+            from prepare_cold64_target_verify_aicpu import bind_scoped_graph_hc
+
             relative, = (name for name in proof["changed_files"] if Path(name).name == "hc_row_shard.py")
             hc = destination / relative
             assert digest(hc) == proof["changed_files"][relative]
@@ -84,8 +98,7 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
             compile(source, hc.name, "exec")
             hc.write_text(source)
             proof["changed_files"][relative] = digest(hc)
-            proof["changed_files"][patched_draft.relative_to(destination).as_posix()] = digest(patched_draft)
-            changed.extend((hc, patched_draft))
+            changed.append(hc)
         launcher.write_text(shlex.join(command) + "\n")
         review = destination / "launch-review.json"
         details = json.loads(review.read_bytes())
@@ -101,6 +114,7 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
     return {**proof, "scope": "Direct-DP cold DSpark replay outside formal scoring.",
             "native_tail_dump": native_tail, "target_verify_aicpu": target_verify_aicpu,
             "draft_wob_aicpu": draft_wob_source is not None,
+            "prefill_kv_trace": prefill_kv_source is not None,
             "workload_sha256": digest(directory / workload)}
 
 
@@ -112,7 +126,9 @@ if __name__ == "__main__":
     p.add_argument("--native-tail", action="store_true")
     p.add_argument("--target-verify-aicpu", action="store_true")
     p.add_argument("--draft-wob-source", type=Path)
+    p.add_argument("--prefill-kv-source", type=Path)
     a = p.parse_args()
     print(json.dumps(prepare(a.control.resolve(strict=True), a.destination.resolve(strict=True),
-                             a.scoped, a.native_tail, a.target_verify_aicpu, a.draft_wob_source),
+                             a.scoped, a.native_tail, a.target_verify_aicpu, a.draft_wob_source,
+                             a.prefill_kv_source),
                      indent=2))
