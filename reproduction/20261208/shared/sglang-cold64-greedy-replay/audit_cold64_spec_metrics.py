@@ -28,7 +28,7 @@ def audit(accepted, tools):
         rounds = counts["spec_verify_ct"]
         proposed = counts["spec_num_proposed_drafts"]
         accepted_tokens = counts["spec_num_correct_drafts"]
-        assert rounds > 0 and 0 < proposed <= 4 * rounds and accepted_tokens <= proposed
+        assert rounds > 0 and proposed == 4 * rounds and accepted_tokens <= proposed
         frames = times[key]
         records.append((frames[0], {
             "input_sha256":key, "verify_rounds":rounds, "proposed_drafts":proposed,
@@ -40,6 +40,7 @@ def audit(accepted, tools):
     records = [r for _,r in records]
     return {
         "scope":"Native SGLang speculative counters with opt-in final SSE extension, outside formal scoring",
+        "proposed_drafts_semantics":"Nominal proposal capacity reported by SGLang, four times Verify rounds",
         "accepted_phases_sha256":digest,
         "details_sha256":phase["details_sha256"],
         "requests":records,
