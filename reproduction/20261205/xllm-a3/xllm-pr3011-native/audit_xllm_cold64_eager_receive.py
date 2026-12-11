@@ -32,13 +32,14 @@ def read_phase(root, stage):
     request = doc["request"]
     assert request["successful"] == expected and request["max_concurrency"] == 16
     assert request["input_tokens"] == 65536 and request["output_tokens"] == 1024
-    assert request["exact_actual_inputs_match_shared_dataset"] and doc["steady_activity_passed"]
+    assert request["exact_actual_inputs_match_shared_dataset"]
     interval = [doc["timing"][key] for key in ("SQLite_first_request_wall", "SQLite_last_request_wall")]
     metrics = {name: doc["aisbench"][name] for name in (
         "ttft_mean_ms", "ttft_p99_ms", "tpot_mean_ms", "tpot_p99_ms",
     ) if "aisbench" in doc and name in doc["aisbench"]}
     return {"tps": request["output_tokens_per_s"], "requests": expected,
             "sqlite_wall_interval": interval, "sha256": sha256(data).hexdigest(),
+            "steady_activity_passed": doc["steady_activity_passed"],
             "compile_markers": doc["compile_markers"], "changed_compile_artifacts": doc["changed_compile_artifacts"],
             "latencies_ms": metrics}
 
@@ -89,7 +90,8 @@ def parse_rank(path, tz, phases):
 
 def audit(root, status, utc_offset):
     phases = {name: read_phase(root, name) for name in ("warmup", "formal")}
-    intervals = {name: receipt["sqlite_wall_interval"] for name, receipt in phases.items() if receipt}
+    intervals = {(name if receipt["steady_activity_passed"] else f"{name}_compile_affected"): receipt["sqlite_wall_interval"]
+                 for name, receipt in phases.items() if receipt}
     tz = timezone(timedelta(hours=utc_offset))
     quality = root / "fixed-answer-65536.json"
     quality_receipt = None
@@ -100,7 +102,8 @@ def audit(root, status, utc_offset):
         passed = {key: sum(item["exact_rendered_answer"] for item in q[key]) for key in expected}
         quality_receipt = {"all_match": passed == expected, "match_counts": passed, "sha256": sha256(data).hexdigest()}
     if status == 0:
-        assert phases["formal"] and quality_receipt and quality_receipt["all_match"]
+        assert phases["formal"] and phases["formal"]["steady_activity_passed"]
+        assert quality_receipt and quality_receipt["all_match"]
     ownership = root / "aisbench" / "ownership.jsonl"
     samples = [json.loads(line) for line in ownership.read_text().splitlines()] if ownership.is_file() else []
     return {"controller_exit": status, "phases": phases, "fixed_answer": quality_receipt,
