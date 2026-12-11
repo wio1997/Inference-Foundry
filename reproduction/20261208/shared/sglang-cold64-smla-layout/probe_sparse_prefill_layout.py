@@ -43,8 +43,9 @@ def prepare(ops, data, sink, rows, heads, end, ratio):
                   cmp_residual_kv=residual, cmp_ratio=ratio, ori_mask_mode=4, cmp_mask_mode=3,
                   ori_win_left=127, ori_win_right=0, layout_q="TND", layout_kv="PA_BBND")
 
-    def make_metadata():
-        return ops.sparse_metadata(heads, 1, HEAD_DIM, **common, batch_size=1, max_seqlen_q=rows,
+    def make_metadata(lengths=None):
+        descriptor = common if lengths is None else {**common, **lengths}
+        return ops.sparse_metadata(heads, 1, HEAD_DIM, **descriptor, batch_size=1, max_seqlen_q=rows,
                                    max_seqlen_ori_kv=end, max_seqlen_cmp_kv=end // ratio,
                                    ori_topk=0, ori_topk_length=None, cmp_topk=TOPK,
                                    has_ori_kv=True, has_cmp_kv=True)
@@ -74,12 +75,21 @@ def compare_plans(ops, query, call, make_metadata):
     before = retained.clone()
     output, _ = ops.sparse(query, **call)
     regenerated, _ = ops.sparse(query, **{**call, "metadata": fresh})
+    replaced = {}
+    for key in ("cu_seqlens_q", "seqused_ori_kv", "seqused_cmp_kv", "cmp_residual_kv"):
+        value = call[key]
+        replaced[key] = None if value is None else value.clone()
+    next_query = -query
+    next_call = {**call, **replaced}
+    cached_next, _ = ops.sparse(next_query, **next_call)
+    fresh_next, _ = ops.sparse(next_query, **{**next_call, "metadata": make_metadata(replaced)})
     return output, {
         "changed_metadata_words": len(changed),
         "first_changed_word": min(changed, default=None),
         "last_changed_word": max(changed, default=None),
         "retained_plan_unchanged_after_use": torch.equal(retained, before),
         "output_bitwise_equal_to_fresh_plan": torch.equal(output, regenerated),
+        "next_query_and_length_buffers_match_fresh_plan": torch.equal(cached_next, fresh_next),
     }
 
 

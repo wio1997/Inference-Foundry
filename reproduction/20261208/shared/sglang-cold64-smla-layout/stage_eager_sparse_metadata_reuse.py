@@ -87,13 +87,27 @@ def render_backend(source):
         "            sparse_end=full_sparse_plan_key(self,fb,fm,T,bs,max_q,max_seq,replay)\n"
         "            if sparse_end is not None and int(buf.seq[0].item())!=sparse_end:\n"
         "                sparse_end=None\n" + anchor)
-    start = "                smla=bindings.sparse_metadata("
-    source = replace_once(source, start,
-        "                sparse_key=None if sparse_end is None else ('full',sparse_end,ratio)\n"
-        "                smla=cached_eager_sparse_plan(self,buf.seq.device,sparse_key,\n"
-        "                    lambda: bindings.sparse_metadata(")
-    line = "                    layout_q='TND',layout_kv='PA_BBND',has_ori_kv=True,has_cmp_kv=True)\n"
-    return replace_once(source, line, line.removesuffix(")\n") + "))\n")
+    start = source.index("                smla=bindings.sparse_metadata(")
+    end = source.index("                old=buf.by_ratio.get(ratio)", start)
+    call = source[start:end].replace("smla=", "value=", 1).replace(
+        "cu_seqlens_q=buf.cu,seqused_ori_kv=swa_seq,seqused_cmp_kv=seq,\n"
+        "                    cmp_residual_kv=residual,",
+        "cu_seqlens_q=lengths[0],seqused_ori_kv=lengths[1],seqused_cmp_kv=lengths[2],\n"
+        "                    cmp_residual_kv=lengths[3],",
+        1,
+    )
+    assert "cu_seqlens_q=lengths[0]" in call
+    holder = '''                sparse_key=None if sparse_end is None else ('full',sparse_end,ratio)
+
+                def build_sparse_plan():
+                    lengths=(buf.cu,swa_seq,seq,residual)
+                    if sparse_key is not None:
+                        lengths=tuple(value.clone() if value is not None else None for value in lengths)
+'''+indent(call, "    ")+'''                    return value,lengths
+
+                smla,_=cached_eager_sparse_plan(self,buf.seq.device,sparse_key,build_sparse_plan)
+'''
+    return source[:start]+holder+source[end:]
 
 
 def render_pair(base):
