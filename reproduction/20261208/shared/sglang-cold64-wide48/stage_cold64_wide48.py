@@ -9,13 +9,13 @@ import subprocess
 import stage_compact_formal_arm as compact
 import wide48_attention as attn
 from wide48_experts import expert_code
+from wide48_guardrails import READY, render_checks
 
 
 BASE_ACCEPTED = "0182767076e86e97b713d7c46f5764ae7d46306349b291e633cefedc599fbe25"
 FEATURE = attn.FLAG_NAME + "=1"
 NARROW = "--chunked-prefill-size 32768"
 WIDE = "--chunked-prefill-size 49152"
-READY_BASE_SHA256 = "9f4a6bb95b3467013a7fb2cad382d37476d5d5860f242d43b85202c7d9085c70"
 FILE_PINS = {
     Path("swa-tail-overlay/deepseek_v4.py"):
         ("055ac8d66390ddf1d6de58678f84b1a0db5476605042d0ea518007eaf30ebc4a", attn.model_code),
@@ -53,13 +53,6 @@ def stage(root, reference):
     launch, review = stage / "launch.sh", stage / "launch-review.json"
     proof = json.loads((root / "compact-arm-proof.json").read_bytes())
     assert compact.digest(launch) == proof["candidate_launch_sha256"]
-    ready = root / "readiness-recipe" / "check_ready.py"
-    assert compact.digest(ready) == READY_BASE_SHA256
-    text = ready.read_text()
-    key = '"chunked_prefill_size": 8192,'
-    assert text.count(key) == 1
-    wide_ready = text.replace(key, '"chunked_prefill_size": 12288,', 1)
-    compile(wide_ready, ready.as_posix(), "exec")
     specs = shlex.split(launch.read_text())
     control = shlex.split((reference / "launch.sh").read_text())
     assert control[-1] == specs[-1] and specs[-1].count(NARROW) == 1
@@ -70,6 +63,11 @@ def stage(root, reference):
     image = specs.index(compact.IMAGE)
     specs[image:image] = ["-e", FEATURE]
     changes = render(stage)
+    effective_rows = int(WIDE.rsplit(" ", 1)[1]) // 4
+    guards = render_checks(root,effective_rows,compact.digest)
+    ready = root / READY
+    wide_ready = guards.pop(READY)
+    changes.update({path.relative_to("candidate"):code for path,code in guards.items()})
     transition = stage / "graph-query-transition.json"
     metadata = json.loads(transition.read_bytes())
     backend = Path("overlay/a3_backend_candidate.py")
