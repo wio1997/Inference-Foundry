@@ -1,12 +1,14 @@
 """Locate the first native DSpark decision that differs on the observed long tail."""
 
 import argparse
+from collections import Counter
 from hashlib import sha256
 import json
 from pathlib import Path
 
 
 FIELDS = ("prefix_len", "verify_len", "acc_len", "correct_drafts", "cap_trim", "bonus_token", "draft_tokens")
+PROFILE = 65536
 
 
 def arm(pair, name):
@@ -22,12 +24,32 @@ def arm(pair, name):
     return rows, digest
 
 
+def check_native_commits(request):
+    expected = request["generated_token_ids"][1:]
+    emitted = []
+    in_sequence = True
+    for row in request["native_verify"]:
+        in_sequence &= row["prefix_len"] == PROFILE + len(emitted)
+        committed = row["acc_len"]
+        if committed > 0:
+            emitted.extend(row["draft_tokens"][:committed - 1])
+            emitted.append(row["bonus_token"])
+    complete = len(emitted) >= len(expected)
+    return {
+        "prefix_lengths_follow_commit_counts": in_sequence,
+        "observed_post_first_tokens_match_native_commits": complete and expected == emitted[:len(expected)],
+        "native_committed_tokens": len(emitted),
+        "observed_post_first_tokens": len(expected),
+    }
+
+
 def compare(left, right):
     assert left["input_sha256"] == right["input_sha256"]
     tokens = [r["generated_token_ids"] for r in (left, right)]
     assert all(len(seq) == 1024 for seq in tokens)
     prefix = next((i for i, (a, b) in enumerate(zip(*tokens)) if a != b), 1024)
     native = [r["native_verify"] for r in (left, right)]
+    quality = [check_native_commits(r) for r in (left, right)]
     changes = None
     for pos, (a, b) in enumerate(zip(*native), start=1):
         fields = [key for key in FIELDS if a[key] != b[key]]
@@ -37,9 +59,31 @@ def compare(left, right):
                        "correct_drafts": [a["correct_drafts"], b["correct_drafts"]],
                        "both_same_graph_key": a.get("verify_tokens_graph_key") == b.get("verify_tokens_graph_key")}
             break
+    by_prefix = [{r["prefix_len"]: r for r in rows} for rows in native]
+    counts = [Counter(r["prefix_len"] for r in rows) for rows in native]
+    shared_conditions = [position for position in sorted(by_prefix[0].keys() & by_prefix[1].keys())
+                         if PROFILE <= position and position - PROFILE + 1 <= prefix
+                         and counts[0][position] == counts[1][position] == 1]
+    contextual = None
+    for position in shared_conditions:
+        a, b = (mapping[position] for mapping in by_prefix)
+        fields = [key for key in FIELDS if a[key] != b[key]]
+        if fields:
+            contextual = {
+                "prefix_len": position, "fields": fields,
+                "verify_lengths": [a["verify_len"], b["verify_len"]],
+                "accept_lengths": [a["acc_len"], b["acc_len"]],
+                "correct_drafts": [a["correct_drafts"], b["correct_drafts"]],
+                "same_proposals": a["draft_tokens"] == b["draft_tokens"],
+                "same_bonus": a["bonus_token"] == b["bonus_token"],
+            }
+            break
     return {
         "common_output_prefix_tokens": prefix, "first_native_record_difference": changes,
         "native_records_by_arm": [len(rows) for rows in native],
+        "native_commit_bindings": quality,
+        "native_prefixes_with_shared_observed_conditioning": len(shared_conditions),
+        "first_difference_with_shared_observed_conditioning": contextual,
         "request_metadata": [
             {k: row[k] for k in ("verify_rounds", "proposed_drafts", "accepted_drafts",
                                  "native_verify_count_matches_terminal", "elapsed_s")}
