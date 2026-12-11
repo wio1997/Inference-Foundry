@@ -7,6 +7,9 @@ stage=$(realpath -e "$2")
 pool=$(realpath -e "$3")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$4")
+shift 4
+cases=("$@")
+if (( ${#cases[@]} == 0 )); then cases=(1 2); fi
 cd "$job"
 exec {guard}>dispatch-probe.lock
 flock -n "$guard"
@@ -34,7 +37,10 @@ for id in {0..15}; do devices+=(--device "/dev/davinci$id"); done
 visible=$(seq -s, 0 15)
 mkdir -p "$job/results/ascend" "$job/results/tmp" "$job/results/triton"
 
-for case_id in 1 2; do
+for case_id in "${cases[@]}"; do
+    [[ "$case_id" =~ ^[12]$ ]]
+    port=$((61800 + case_id * 100))
+    [[ -z $(ss -Hl "sport >= :$port and sport <= :$((port + 31))") ]] || exit 73
     npu-smi info >"npu-before-case-$case_id.txt"
     task18_910c_node_idle "npu-before-case-$case_id.txt" 4096 || exit 73
     name="task18-wide48-owner-${job##*.}-case$case_id"
@@ -46,7 +52,7 @@ for case_id in 1 2; do
         --device /dev/davinci_manager --device /dev/devmm_svm --device /dev/hisi_hdc \
         --label task=TASK-18 --label "task18.run=$name" \
         -e "ASCEND_RT_VISIBLE_DEVICES=$visible" -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
-        -e HCCL_OP_EXPANSION_MODE=AIV -e HCCL_BUFFSIZE=1024 -e HCCL_IF_BASE_PORT=61900 \
+        -e HCCL_OP_EXPANSION_MODE=AIV -e HCCL_BUFFSIZE=1024 -e "HCCL_IF_BASE_PORT=$port" \
         -e HCCL_CONNECT_TIMEOUT=120 -e HCCL_EXEC_TIMEOUT=90 -e ASCEND_PROCESS_LOG_PATH=/output/ascend \
         -e TMPDIR=/output/tmp -e TRITON_CACHE_DIR=/output/triton \
         -e PYTHONDONTWRITEBYTECODE=1 -e SGLANG_DSV41_FUSED_MOE_ENABLE=1 \
