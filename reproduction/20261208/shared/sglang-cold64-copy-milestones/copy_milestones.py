@@ -1,5 +1,6 @@
 """Observe when the preceding Decode result becomes readable within an Extend."""
 
+from contextlib import ExitStack
 from functools import partial
 import json
 from pathlib import Path
@@ -27,6 +28,12 @@ class CopyMilestones:
         end = time.monotonic_ns()
         self.samples.append([name, start, end, value if type(value) is bool else None])
 
+    def observe_layer(self, method, index, *args, **kwargs):
+        self.checkpoint(f"target_layer_{index}_before")
+        value = method(*args, **kwargs)
+        self.checkpoint(f"target_layer_{index}_after")
+        return value
+
     def invoke(self, scheduler, batch, prior, result):
         if self.capture_count >= self.step_limit or prior.forward_mode.name != "DECODE":
             return scheduler.run_batch(batch)
@@ -41,20 +48,23 @@ class CopyMilestones:
         self.capture_count += 1
         self.event = event
         self.samples = []
-        hooks = []
         try:
-            for index in self.layers_to_sample:
-                if index < len(self.layers):
-                    hook = self.layers[index].register_forward_pre_hook(
-                        partial(self.checkpoint, f"target_layer_{index}")
-                    )
-                    hooks.append(hook)
-            self.checkpoint("before_run_batch")
-            current_result = scheduler.run_batch(batch)
-            self.checkpoint("after_run_batch")
+            with ExitStack() as restore:
+                for index in self.layers_to_sample:
+                    if index >= len(self.layers):
+                        continue
+                    layer = self.layers[index]
+                    name = "forward_hc_pre_from_prev"
+                    original = getattr(layer, name)
+                    if name in vars(layer):
+                        restore.callback(setattr, layer, name, original)
+                    else:
+                        restore.callback(delattr, layer, name)
+                    setattr(layer, name, partial(self.observe_layer, original, index))
+                self.checkpoint("before_run_batch")
+                current_result = scheduler.run_batch(batch)
+                self.checkpoint("after_run_batch")
         finally:
-            for hook in hooks:
-                hook.remove()
             self.event = None
 
         row = {

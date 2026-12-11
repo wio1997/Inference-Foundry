@@ -71,7 +71,7 @@ def group_report(rows):
     }
 
 
-def audit(job, tools):
+def audit(job, tools, require_layer=False):
     assert (job / "diagnostic.exit").read_text().strip() == "0"
     candidate = Path((job / "candidate.path").read_text().strip())
     proof = json.loads((job / "source-binding.json").read_bytes())
@@ -116,6 +116,10 @@ def audit(job, tools):
         if all(stage == "after_refill" for stage in step_stages):
             all_ready += all(state and state["known_ready_before_worker"] for state in states)
     assert groups["after_refill/EXTEND"]
+    summary = {key: group_report(rows) for key, rows in sorted(groups.items()) if rows}
+    if require_layer:
+        active = summary["after_refill/EXTEND"]
+        assert active["with_target_layer_samples"] == active["records"], "Native Ascend model method was not sampled"
     return {
         "scope": "One diagnostic C16 replay. Nonblocking queries bracket the host-observed copy event on one rank per DP. Earlier readiness is not measured wall-time recovery or proof that result processing is safe inside the worker.",
         "formal_scoring_eligible": False,
@@ -127,7 +131,7 @@ def audit(job, tools):
         "accepted_phases_sha256": accepted_sha,
         "fixed_answer_sha256": FIXED_ANSWER,
         "after_refill_s": (refill - first) / 1e9,
-        "by_stage_and_mode": {key: group_report(rows) for key, rows in sorted(groups.items()) if rows},
+        "by_stage_and_mode": summary,
     }
 
 
@@ -135,4 +139,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("job", type=Path)
     parser.add_argument("tools", type=Path)
+    parser.add_argument("--require-layer", action="store_true")
     print(json.dumps(audit(**vars(parser.parse_args())), indent=2, allow_nan=False))

@@ -12,6 +12,7 @@ import subprocess
 from stage_cold64_extend_handoff import SCHEDULER_SHA
 
 
+MODEL_SHA = "446a7bde07f90ae27690c023ff83d3d1cfe897b73fb7a2d463dcbb6b9eb38c63"
 SETUP = '''        copy_parallel = get_parallel()
         if (
             copy_parallel.pp_rank == 0
@@ -90,6 +91,11 @@ def stage(control, candidate):
     proof = clone_formal(control, candidate, ACCEPTED, LAUNCH, INPUTS,
                          build_backend=None, run_label="copy-milestones")
     args = shlex.split((candidate / "launch.sh").read_text())
+    model_mount = ":/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4.py:ro"
+    model, = {Path(value[:-len(model_mount)]) for option, value in zip(args, args[1:])
+              if option == "-v" and value.endswith(model_mount)}
+    if sha256(model.read_bytes()).hexdigest() != MODEL_SHA:
+        raise ValueError("Unexpected DeepSeek target-model source")
     suffix = ":/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py:ro"
     scheduler, = (Path(value[:-len(suffix)]) for option, value in zip(args, args[1:])
                   if option == "-v" and value.endswith(suffix))
@@ -108,6 +114,7 @@ def stage(control, candidate):
     manifest.write_text("".join(f"{digest}  {name}\n" for name, digest in sorted(entries.items())))
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=candidate, check=True)
     return {**proof, "scheduler_relative_path": key, "scheduler_sha256": entries[key],
+            "model_sha256": MODEL_SHA,
             "probe_sha256": sha256(probe.read_bytes()).hexdigest(), "formal_scoring_eligible": False}
 
 
