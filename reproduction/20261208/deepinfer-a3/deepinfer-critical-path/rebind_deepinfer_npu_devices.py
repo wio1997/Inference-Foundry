@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 
 
-PARENT = '51d470228c66f538aecd0b352b66d97cbf5b9d95de2c22943e6ccdf6fb69e07e'
+PARENTS = {'51d470228c66f538aecd0b352b66d97cbf5b9d95de2c22943e6ccdf6fb69e07e': 12,
+           'efa10b9fbb35c767783b6d2cc6748cda4f879dbaa5dce98de2c606ecca3dee79': 8}
 IDS = ','.join(str(i) for i in range(16))
 
 
@@ -16,7 +17,7 @@ def replace_once(source, old, new):
 
 
 def render(raw):
-    assert sha256(raw).hexdigest() == PARENT
+    assert sha256(raw).hexdigest() in PARENTS
     code = raw.decode()
     devices = [f'/dev/davinci{i}' for i in range(16)]
     devices.extend(['/dev/davinci_manager','/dev/devmm_svm','/dev/hisi_hdc'])
@@ -35,8 +36,11 @@ if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('launch',type=Path)
     path=parser.parse_args().launch
-    content=render(path.read_bytes())
+    raw=path.read_bytes()
+    source=sha256(raw).hexdigest()
+    content=render(raw)
     path.write_bytes(content)
-    print(json.dumps({'parent_any12_launch_sha256':PARENT,'rebound_any12_launch_sha256':sha256(content).hexdigest(),
+    print(json.dumps({'parent_launch_sha256':source,'rebound_launch_sha256':sha256(content).hexdigest(),
+                      'scheduler_any_interval':PARENTS[source],
                       'logical_devices':list(range(16)), 'container_runtime':'runc with explicit devices and host driver mount',
                       'scope':'Device injection. Scheduler, model, images and benchmark flags are unchanged.'},indent=2))

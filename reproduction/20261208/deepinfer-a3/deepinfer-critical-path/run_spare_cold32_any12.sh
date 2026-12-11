@@ -19,7 +19,7 @@ case "$interval" in
         manifest_root="$reference"
         [[ $(cat "$reference/pair.exit") == 0 ]]
         ;;
-    12|16|compact-mc2)
+    12|16|compact-mc2|runc8)
         previous_interval=8
         base="$reference/arm"
         qualified="$reference/cold32-any8-sqlite.json"
@@ -77,7 +77,11 @@ cp -a --reflink=auto -- "$base/packed-source" arm/
 cp -p -- "$base/seed_deepinfer_triton_cache.py" arm/
 (cd -- arm && sha256sum --check --strict --quiet "$manifest_root/overlay-files.sha256")
 (cd -- arm/packed-source && sha256sum --check --strict --quiet "$manifest_root/packed-source.sha256")
-if [[ "$interval" == compact-mc2 ]]; then
+if [[ "$interval" == runc8 ]]; then
+    [[ ${TASK18_DEEPINFER_TRIAL_RUNC_BINDS:-0} == 1 ]]
+    cp -p -- "$base/launch.sh" arm/
+    label=cold32-any8-runc
+elif [[ "$interval" == compact-mc2 ]]; then
     cp -p -- "$base/launch.sh" arm/
     mv -- arm/moe_candidate.py arm/moe_alltoall_control.py
     python3 -B prepare_deepinfer_compact_mc2.py arm/moe_alltoall_control.py arm/moe_candidate.py
@@ -106,7 +110,7 @@ PY
     label="cold32-any$interval"
 fi
 if [[ ${TASK18_DEEPINFER_TRIAL_RUNC_BINDS:-0} == 1 ]]; then
-    [[ "$interval" == 12 ]]
+    [[ "$interval" == 12 || "$interval" == runc8 ]]
     python3 -B rebind_deepinfer_npu_devices.py arm/launch.sh >device-binding-contrast.json
 fi
 bash -n arm/launch.sh
