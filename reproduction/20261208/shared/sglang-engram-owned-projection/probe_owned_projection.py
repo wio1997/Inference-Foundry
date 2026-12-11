@@ -80,6 +80,15 @@ def fallbacks(control, candidate):
     return {"unowned": True, "noncontiguous": True}
 
 
+def grad_enabled_fallback(control, candidate):
+    assert torch.is_grad_enabled() and not torch.is_inference_mode_enabled()
+    x, kv, parameters = fixture(1025, True)
+    scratch = kv.clone()
+    out = candidate(x, scratch, *parameters, owned_projection=True)
+    assert out.data_ptr() != scratch.data_ptr() and torch.equal(scratch, kv)
+    assert torch.equal(out.view(torch.int16), control(x, kv, *parameters).view(torch.int16))
+
+
 if __name__ == "__main__":
     visible_devices = torch.npu.device_count()
     assert visible_devices == 4
@@ -92,10 +101,13 @@ if __name__ == "__main__":
     cpu = torch.Generator().manual_seed(5116)
     rotation, _ = torch.linalg.qr(torch.randn((32, 32), generator=cpu))
     base._ROTATION = reuse._ROTATION = rotation.contiguous().npu()
-    with torch.inference_mode():
+    grad_enabled_fallback(base.rotated_gate, reuse.rotated_gate)
+    with torch.no_grad():
+        assert not torch.is_inference_mode_enabled() and not torch.is_grad_enabled()
         safeguards = fallbacks(base.rotated_gate, reuse.rotated_gate)
+        safeguards["grad_enabled"] = True
         records = []
-        for shape in ((1025, True), (12288, False), (16384, True)):
+        for shape in ((1025, True), (8192, False), (12288, False), (16384, True)):
             result = run_case(base.rotated_gate, reuse.rotated_gate, *shape)
             records.append(result)
             print(json.dumps({"case": result["rows"], "status": "pass"}), file=sys.stderr, flush=True)
@@ -103,6 +115,7 @@ if __name__ == "__main__":
             "reference_sha256": sha256(original.read_bytes()).hexdigest(),
             "candidate_sha256": sha256(rendered.read_bytes()).hexdigest(),
             "torch_npu": torch_npu.__version__, "visible_devices": visible_devices, "used_local_device": 0,
+            "measured_context": "torch.no_grad",
             "capture_query_available": hasattr(torch.npu, "is_current_stream_capturing"),
             "fallbacks": safeguards, "cases": records}
     print(json.dumps(data, indent=2, allow_nan=False))

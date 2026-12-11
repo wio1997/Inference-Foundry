@@ -19,7 +19,7 @@ def gate(source):
                  '                 input_ids=None, image_token_id=None, *, owned_projection=False):')
     source = one(source, '        out = torch.empty(x.shape, dtype=x.dtype, device=x.device)', '''        hc, dim = x.shape[-2:]
         can_reuse = (
-            owned_projection and torch.is_inference_mode_enabled()
+            owned_projection and not torch.is_grad_enabled() and not kv.requires_grad
             and x.ndim == 3 and x.dtype == kv.dtype == torch.bfloat16 and x.device == kv.device
             and kv.ndim == 2 and tuple(kv.shape) == (x.shape[0], (hc + 1) * dim)
             and kv.is_contiguous() and kv.storage_offset() == 0
@@ -42,10 +42,18 @@ def native(source):
         gate_options = {}
         if (os.environ.get("SGLANG_NPU_ENGRAM_REUSE_PROJECTION") == "1"
                 and getattr(engram_gate, "supports_owned_projection", False)
-                and forward_batch is not None and forward_batch.forward_mode.is_extend()
-                and x.device.type == "npu" and torch.is_inference_mode_enabled()
-                and not getattr(torch.npu, "is_current_stream_capturing", lambda: True)()):
-            gate_options["owned_projection"] = True
+                and x.device.type == "npu" and x.shape[0] > 1024):
+            extending = forward_batch is not None and forward_batch.forward_mode.is_extend()
+            grad = torch.is_grad_enabled()
+            capturing = getattr(torch.npu, "is_current_stream_capturing", lambda: True)()
+            if extending and not grad and not capturing:
+                gate_options["owned_projection"] = True
+            if not getattr(engram_gate, "owned_projection_context_logged", False):
+                engram_gate.owned_projection_context_logged = True
+                logger.info("TASK18_ENGRAM_PROJECTION_CONTEXT rows=%d extend=%s grad=%s inference=%s "
+                            "capture=%s projection_dtype=%s projection_contiguous=%s projection_requires_grad=%s",
+                            x.shape[0], extending, grad, torch.is_inference_mode_enabled(), capturing,
+                            kv.dtype, kv.is_contiguous(), kv.requires_grad)
         output = engram_gate(''')
     return one(patched, '            image_ids,\n            self.image_token_id,\n        )',
                '''            image_ids,

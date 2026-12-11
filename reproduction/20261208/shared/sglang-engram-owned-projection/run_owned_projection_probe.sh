@@ -55,7 +55,7 @@ from pathlib import Path
 raw = Path("probe.stdout").read_bytes()
 start = raw.index(b'{\n  "scope"')
 result = json.loads(raw[start:])
-assert [trial["rows"] for trial in result["cases"]] == [1025, 12288, 16384]
+assert [trial["rows"] for trial in result["cases"]] == [1025, 8192, 12288, 16384]
 result["native_stdout_sha256"] = sha256(raw).hexdigest()
 Path("probe.json.next").write_text(json.dumps(result, indent=2) + "\n")
 PY
