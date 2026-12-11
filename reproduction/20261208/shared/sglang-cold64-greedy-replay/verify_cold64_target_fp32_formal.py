@@ -20,18 +20,21 @@ def launch_arguments(stage):
     return normalized_launch(shlex.split((stage / "launch.sh").read_text()), stage)
 
 
-def evidence(job, scoped_job, original, tools, scoped_pin, replay):
+def evidence(job, scoped_job, original, tools, scoped_pin, replay, selected_preflight=None):
     assert (job / "trial.exit").read_text().strip() == "0"
     assert (scoped_job / "queue.exit").read_text().strip() == "0"
     candidate = Path((job / "candidate.path").read_text().strip())
     control = Path((scoped_job / "candidate.path").read_text().strip())
     arguments = launch_arguments(candidate)
-    assert arguments == launch_arguments(control)
+    selected_prefill = selected_preflight is not None
+    assert arguments == launch_arguments(original if selected_prefill else control)
     assert not any(arg.startswith("SGLANG_DSPARK_DEBUG_DUMP=") for arg in arguments)
     launch = json.loads((job / "launch-contrast.json").read_bytes())
-    assert launch["target_verify_fp32"] and launch["scoped_all_reduce"]
+    assert launch["target_verify_fp32"] and launch["scoped_all_reduce"] != selected_prefill
+    assert launch.get("selected_prefill_fp32", False) == selected_prefill
     assert not launch["row_reduce_scatter"] and launch["hccl_deterministic"] is None
-    assert launch["changed_files"] == replay["candidate_changed_files"]
+    source = selected_preflight["changed_files"] if selected_prefill else replay["candidate_changed_files"]
+    assert launch["changed_files"] == source
     assert all(sha256((candidate / name).read_bytes()).hexdigest() == digest
                for name, digest in launch["changed_files"].items())
 
@@ -54,6 +57,7 @@ def evidence(job, scoped_job, original, tools, scoped_pin, replay):
         "against_current_selected": score(job, original, audit, read_formal, load_times, phases, SELECTED),
         "target_verify_callback_rows_by_rank": {rank: sorted(widths) for rank, widths in sorted(hits.items())},
         "formal_decode_graph_log_counts_by_dp": exchange["npu_decode_graph_log_counts_by_dp_group"],
+        "selected_prefill": selected_prefill,
         "scoring_recipe_has_native_replay_dump": False,
         "server_log_sha256": sha256(log).hexdigest(),
     }
@@ -64,7 +68,9 @@ if __name__ == "__main__":
     for name in ("job", "scoped_job", "original", "tools", "replay"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--scoped-sha256", required=True)
+    parser.add_argument("--selected-preflight", type=Path)
     args = parser.parse_args()
+    preflight = json.loads(args.selected_preflight.read_bytes()) if args.selected_preflight else None
     proof = evidence(args.job, args.scoped_job, args.original, args.tools,
-                     args.scoped_sha256, json.loads(args.replay.read_bytes()))
+                     args.scoped_sha256, json.loads(args.replay.read_bytes()), preflight)
     print(json.dumps(proof, indent=2, allow_nan=False))

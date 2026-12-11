@@ -7,9 +7,10 @@ import json
 from pathlib import Path
 
 
-def bind_verify_model(text, *, wire_fp32=False):
+def bind_verify_model(text, *, wire_fp32=False, original_layout=False):
     cls, = (n for n in ast.parse(text).body if isinstance(n, ast.ClassDef) and n.name == "MQALayer")
     lines = text.splitlines(keepends=True)
+    assert wire_fp32 or not original_layout
     reduction = (
         "            if target_verify_reduce:\n"
         "                from hc_row_shard import aicpu_target_verify_all_reduce\n"
@@ -26,15 +27,20 @@ def bind_verify_model(text, *, wire_fp32=False):
             "            else:\n"
             "                o = attn_tp_all_reduce(o)\n"
         )
+    prior_call = "self._project_wo_b(o, defer_all_reduce"
+    prior_call += ")" if original_layout else ", return_wo_b_partial=return_wo_b_partial)"
+    prior_signature = "defer_all_reduce: bool = False):" if original_layout else "*, return_wo_b_partial: bool = False):"
+    new_signature = prior_signature[:-2]
+    if original_layout:
+        new_signature += ", *"
+    new_signature += ", target_verify_reduce: bool = False):"
     edits = {
         "forward": (
-            ("self._project_wo_b(o, defer_all_reduce, return_wo_b_partial=return_wo_b_partial)",
-             "self._project_wo_b(o, defer_all_reduce, return_wo_b_partial=return_wo_b_partial, "
+            (prior_call, prior_call[:-1] + ", "
              "target_verify_reduce=forward_batch.forward_mode.is_target_verify())", 2),
         ),
         "_project_wo_b": (
-            ("*, return_wo_b_partial: bool = False):",
-             "*, return_wo_b_partial: bool = False, target_verify_reduce: bool = False):", 1),
+            (prior_signature, new_signature, 1),
             ("            o = attn_tp_all_reduce(o)\n", reduction, 1),
         ),
     }
@@ -89,7 +95,7 @@ def bind_verify_hc(text):
     return bind_scoped_graph_hc(text)
 
 
-def bind_verify_fp32_hc(text):
+def bind_verify_fp32_hc(text, *, original_layout=False):
     anchor = "@dataclass(frozen=True)\nclass RowLayout:"
     assert text.count(anchor) == 1
     marker = """_LOGGED_FP32_VERIFY = set()
@@ -104,6 +110,8 @@ def mark_fp32_target_verify(rows):
 
 
 """
+    if original_layout:
+        marker = marker.replace("dist.get_rank()", "torch.distributed.get_rank()", 1)
     return text.replace(anchor, marker + anchor, 1)
 
 
