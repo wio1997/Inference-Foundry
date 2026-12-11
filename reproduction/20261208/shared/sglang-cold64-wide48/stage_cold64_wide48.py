@@ -15,6 +15,7 @@ BASE_ACCEPTED = "0182767076e86e97b713d7c46f5764ae7d46306349b291e633cefedc599fbe2
 FEATURE = attn.FLAG_NAME + "=1"
 NARROW = "--chunked-prefill-size 32768"
 WIDE = "--chunked-prefill-size 49152"
+READY_BASE_SHA256 = "9f4a6bb95b3467013a7fb2cad382d37476d5d5860f242d43b85202c7d9085c70"
 FILE_PINS = {
     Path("swa-tail-overlay/deepseek_v4.py"):
         ("055ac8d66390ddf1d6de58678f84b1a0db5476605042d0ea518007eaf30ebc4a", attn.model_code),
@@ -52,6 +53,13 @@ def stage(root, reference):
     launch, review = stage / "launch.sh", stage / "launch-review.json"
     proof = json.loads((root / "compact-arm-proof.json").read_bytes())
     assert compact.digest(launch) == proof["candidate_launch_sha256"]
+    ready = root / "readiness-recipe" / "check_ready.py"
+    assert compact.digest(ready) == READY_BASE_SHA256
+    text = ready.read_text()
+    key = '"chunked_prefill_size": 8192,'
+    assert text.count(key) == 1
+    wide_ready = text.replace(key, '"chunked_prefill_size": 12288,', 1)
+    compile(wide_ready, ready.as_posix(), "exec")
     specs = shlex.split(launch.read_text())
     control = shlex.split((reference / "launch.sh").read_text())
     assert control[-1] == specs[-1] and specs[-1].count(NARROW) == 1
@@ -80,6 +88,7 @@ def stage(root, reference):
     for file in (*changes, Path(launch.name), Path(review.name), Path(transition.name)):
         pins[file.as_posix()] = compact.digest(stage / file)
     manifest.write_text("".join(f"{pins[key]}  {key}\n" for key in sorted(pins)))
+    ready.write_text(wide_ready)
     for script in ("launch.sh","run_sglang_a3_tail_formal.sh"):
         subprocess.run(["bash", "-n", script], cwd=stage, check=True)
     subprocess.run(["sha256sum", "-c", "--strict", "--quiet", manifest.name], cwd=stage, check=True)
@@ -89,6 +98,8 @@ def stage(root, reference):
         "prior_launch_sha256":compact.digest(reference / "launch.sh"),
         "formal_launch_sha256":recorded["formal_launch_sha256"],
         "input_manifest_sha256":compact.digest(manifest),
+        "readiness_check_sha256":compact.digest(ready),
+        "expected_effective_chunk_tokens":12288,
         "rendered_sources":{name.as_posix():pins[name.as_posix()] for name in changes},
         "pinned_source_control_sha256":proof["candidate_launch_sha256"],
     }
