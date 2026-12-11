@@ -13,6 +13,21 @@ QUALITY = 'bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057'
 HITS = re.compile(rb'TASK18_ROW_SMLA_PLAN_HIT rank=(\d+) hits=(\d+) local_end=(\d+) wall_ns=(\d+)')
 
 
+def completion(records):
+    anchor = min(row[0] for row in records.values())
+    last_first = max(row[1] for row in records.values())
+    last = max(records, key=lambda key: records[key][-1])
+    tail = sorted((row[-1] - last_first for row in records.values() if row[-1] > last_first), reverse=True)
+    return {'last_first_token_s':last_first-anchor, 'last_completed_input_sha256':last,
+            'active_at_last_first_token':len(tail), 'top_remaining_s':tail[:3]}
+
+
+def request_clock(records, key):
+    row=records[key]
+    anchor=min(samples[0] for samples in records.values())
+    return {'submit_s':row[0]-anchor, 'ttft_s':row[1]-row[0], 'post_first_s':row[-1]-row[1], 'done_s':row[-1]-anchor}
+
+
 def audit(root, control, tools):
     spec = json.loads((root/'row-smla-plan-pair.json').read_bytes())
     candidate = (root/spec['candidate']).resolve(strict=True)
@@ -22,13 +37,14 @@ def audit(root, control, tools):
     formal = run_path(str(tools/'audit_cann93_cold32_stream_tail.py'))['formal']
     phases = run_path(str(tools/'compare_vllm_image_stream_phases.py'))['phases']
     score = run_path(str(tools/'audit_cold64_prefill_overlap_pair.py'))
-    values, prompts = {}, {}
+    values, clocks, outputs = {}, {}, {}
     for label, arm in (('control',control),('candidate',candidate)):
         assert (arm/'formal.exit').read_text().strip() == '0'
         assert sha256((arm/'fixed-answer-65536.json').read_bytes()).hexdigest() == QUALITY
         accepted = score['accepted'](arm)
         load = run_path(str(arm/'runtime/analyze_stream_timeline.py'))['load_times']
-        records, pin = formal(accepted,load,65536)
+        outputs[label] = {}
+        records, pin = formal(accepted,load,65536,predictions=outputs[label])
         if label == 'control':
             assert pin == spec['reference_accepted_sha256']
         phased = phases(records)
@@ -46,11 +62,17 @@ def audit(root, control, tools):
             assert not hits
         values[label] = {'accepted_sha256':pin, 'metrics':score['latency'](accepted,sum(phased.values())),
                          'client_phase_seconds':phased, 'row_plan_hits_seen_by_rank':in_window}
-        prompts[label] = set(records)
-    assert prompts['control'] == prompts['candidate'] and len(prompts['candidate']) == 32
+        clocks[label] = records
+    a,b = (clocks[label] for label in ('control','candidate'))
+    assert a.keys() == b.keys() and len(b) == 32
     left,right = (values[r]['metrics'] for r in ('control','candidate'))
+    completions = {label:completion(clocks[label]) for label in clocks}
+    last_keys = {row['last_completed_input_sha256'] for row in completions.values()}
+    matched_last = {k:{arm:request_clock(clocks[arm],k) for arm in clocks} for k in sorted(last_keys)}
     return {'scope':'Matched cold 64K, C16, 8192 rows and 800000 KV tokens per DP.',
             'arms':values, 'candidate_minus_control':{k:right[k]-left[k] for k in METRICS},
+            'matched_inputs':len(a),'matched_free_outputs':sum(outputs['control'][k]==outputs['candidate'][k] for k in a),
+            'completions':completions,'matched_last_requests':matched_last,
             'candidate_module_sha256':actual_source, 'fixed_answers_sha256':QUALITY}
 
 
