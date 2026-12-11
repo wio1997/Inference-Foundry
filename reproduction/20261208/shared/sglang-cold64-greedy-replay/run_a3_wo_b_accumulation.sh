@@ -12,6 +12,7 @@ probe=()
 case "${5:-}" in
     "") ;;
     verify-widths) probe=(--rows 5 10 15) ;;
+    draft-widths) probe=(--rows 4 8 12 16 --weight mtp.0.attn.wo_b.weight) ;;
     true) settings=(-e HCCL_DETERMINISTIC=true) ;;
     aicpu-group) probe=(--aicpu-group) ;;
     aicpu-group-64) probe=(--aicpu-group --aicpu-buffer-mib 64) ;;

@@ -8,6 +8,7 @@ from statistics import median
 
 
 METHODS = ("aiv_bf16", "aiv_fp32", "aicpu_bf16")
+TARGET_WEIGHT = "layers.20.attn.wo_b.weight"
 
 
 def summarize(output, profiles_to_read):
@@ -23,6 +24,7 @@ def summarize(output, profiles_to_read):
         records.append(data)
     weight = [record["weight_sha256"] for record in records]
     assert len(set(weight[:4])) == 4 and weight == weight[:4] * 4
+    weight_name, = {record.get("weight", TARGET_WEIGHT) for record in records}
     profiles = {}
     for rows in profiles_to_read:
         assert all(set(record["rows"][rows]) == set(METHODS) for record in records)
@@ -61,7 +63,8 @@ def summarize(output, profiles_to_read):
             ),
         }
     return {
-        "scope": "TP4 WoB; real layer 20 BF16 weights, fixed synthetic activations, no end-to-end scoring",
+        "scope": "TP4 WoB with real BF16 weights and fixed synthetic activations, outside formal scoring",
+        "weight": weight_name,
         "profiles": profiles,
         "weight_sha256_by_tp_rank": weight[:4],
         "per_rank_receipt_sha256": sources,
@@ -71,7 +74,7 @@ def summarize(output, profiles_to_read):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--rows", type=int, choices=(5, 10, 15, 20, 128), nargs="+", default=(20, 128))
+    parser.add_argument("--rows", type=int, nargs="+", default=(20, 128))
     args = parser.parse_args()
     if len(set(args.rows)) != len(args.rows):
         parser.error("--rows must be unique")

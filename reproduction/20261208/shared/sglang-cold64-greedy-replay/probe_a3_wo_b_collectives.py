@@ -22,10 +22,10 @@ TP = 4
 ROWS, WIDTH, LOCAL_K = 128, 5120, 2048
 
 
-def load_weight(root, rank, device):
+def load_weight(root, rank, device, weight_name=WEIGHT):
     index = json.loads((root / "quant_model_weights.safetensors.index.json").read_bytes())
-    with safe_open(root / index["weight_map"][WEIGHT], framework="pt", device="cpu") as source:
-        full = source.get_slice(WEIGHT)
+    with safe_open(root / index["weight_map"][weight_name], framework="pt", device="cpu") as source:
+        full = source.get_slice(weight_name)
         assert full.get_shape() == [WIDTH, LOCAL_K * TP]
         local = full[:, rank * LOCAL_K:(rank + 1) * LOCAL_K].contiguous()
     assert local.dtype == torch.bfloat16

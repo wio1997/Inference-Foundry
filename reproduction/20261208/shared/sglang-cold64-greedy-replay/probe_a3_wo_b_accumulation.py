@@ -14,7 +14,11 @@ import torch.distributed as dist
 import torch.nn.functional as F
 import torch_npu
 
-from probe_a3_wo_b_collectives import LOCAL_K, TP, WORLD, load_weight
+from probe_a3_wo_b_collectives import LOCAL_K, TP, WEIGHT, WORLD, load_weight
+
+
+ROW_COUNTS = (4, 5, 8, 10, 12, 15, 16, 20, 128)
+DRAFT_WEIGHTS = tuple(f"mtp.{layer}.attn.wo_b.weight" for layer in range(3))
 
 
 def result_digest(value):
@@ -105,15 +109,15 @@ def sample(weight, device, rank, rows, aiv, aicpu):
 
 
 @torch.inference_mode()
-def run(model, output, row_counts):
+def run(model, output, row_counts, weight_name):
     rank = int(os.environ["RANK"])
     device = torch.device("npu", int(os.environ["LOCAL_RANK"]))
     torch.npu.set_device(device)
     dist.init_process_group("hccl", timeout=timedelta(seconds=100))
     assert dist.get_world_size() == WORLD and not os.environ.get("HCCL_DETERMINISTIC")
     aiv, aicpu = groups(rank)
-    weight, digest = load_weight(model, rank % TP, device)
-    receipt = {"rank": rank, "weight_sha256": digest, "rows": {}}
+    weight, digest = load_weight(model, rank % TP, device, weight_name)
+    receipt = {"rank": rank, "weight": weight_name, "weight_sha256": digest, "rows": {}}
     for rows in row_counts:
         receipt["rows"][rows] = sample(weight, device, rank, rows, aiv, aicpu)
     (output / f"rank-{rank:02}.json").write_text(json.dumps(receipt, indent=2, allow_nan=False) + "\n")
@@ -124,8 +128,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--rows", type=int, choices=(5, 10, 15, 20, 128), nargs="+", default=(20, 128))
+    parser.add_argument("--rows", type=int, choices=ROW_COUNTS, nargs="+", default=(20, 128))
+    parser.add_argument("--weight", choices=(WEIGHT, *DRAFT_WEIGHTS), default=WEIGHT)
     arguments = parser.parse_args()
     if len(set(arguments.rows)) != len(arguments.rows):
         parser.error("--rows must be unique")
-    run(arguments.model, arguments.output, arguments.rows)
+    run(arguments.model, arguments.output, arguments.rows, arguments.weight)
