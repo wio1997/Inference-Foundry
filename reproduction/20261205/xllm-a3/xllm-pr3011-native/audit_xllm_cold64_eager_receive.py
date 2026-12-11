@@ -19,6 +19,7 @@ NATIVE_FIELDS = ("bytes", "rows", "hidden", "topk", "ep", "experts", "cap", "max
 OOM = re.compile(r"^E(\d{4} \d\d:\d\d:\d\d\.\d+) .*NPU out of memory\. Tried to allocate "
                  r"(\d+\.\d+ (?:GiB|MiB)).*? (\d+\.\d+ (?:GiB|MiB)) free;")
 STACK_CALL = re.compile(r"deepseek_v41\.py\(\d+\): ([A-Za-z_]+)")
+TILES = re.compile(r"TASK18_(REPLAY_HC_TILING|FFN_HC_REUSE) rows=(\d+) tile_rows=(\d+)")
 
 
 def read_phase(root, stage):
@@ -48,14 +49,18 @@ def parse_rank(path, tz, phases):
     errors = []
     watermarks = []
     allocator_errors = []
+    tiling_markers = Counter()
     latest = None
     lines = data.decode(errors="replace").splitlines()
     for index, line in enumerate(lines):
+        if tile := TILES.search(line):
+            kind, rows, width = tile.groups()
+            tiling_markers[(kind, int(rows), int(width))] += 1
         if choice := CHOICE.match(line):
             stamp, limits, rows = choice.groups()
             when = datetime.strptime(stamp, "%Y%m%d %H:%M:%S.%f").replace(tzinfo=tz).timestamp()
             limits, rows = literal_eval(limits), literal_eval(rows)
-            assert len(rows) == 4 and limits and all(value in (0, 24576) for value in limits)
+            assert len(rows) == 4 and limits and all(value in (0, 24576, 49152, 73728) for value in limits)
             phase = next((name for name, interval in phases.items() if interval[0] <= when <= interval[1]),
                          "outside_validated_windows")
             latest = {"limits": limits, "raw_dp_rows": rows, "phase": phase, "observed_epoch": when}
@@ -75,6 +80,8 @@ def parse_rank(path, tz, phases):
                                      "model_calls": stack, "preceding_logged_choice_on_rank": latest})
     return {"log_sha256": sha256(data).hexdigest(), "allocation_errors": errors,
             "allocator_errors": allocator_errors,
+            "tiling_marker_counts": [{"kind": key[0], "rows": key[1], "tile_rows": key[2], "hits": value}
+                                     for key, value in sorted(tiling_markers.items())],
             "workspace_watermarks": watermarks,
             "counts": [{"phase": key[0], "nonempty_dp_groups": key[1], "limits": key[2], "forwards": value}
                        for key, value in sorted(counts.items())]}
