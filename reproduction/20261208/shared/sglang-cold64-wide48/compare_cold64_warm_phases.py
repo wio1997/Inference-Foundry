@@ -16,6 +16,8 @@ INPUT, OUTPUT, CONCURRENCY = 65536, 1024, 16
 PREFILL = re.compile(r"^\[([^ ]+ [^ ]+) DP(\d+) TP(\d+) .*?\] Prefill batch, "
                      r"#new-seq: \d+, #new-token: (\d+).*?#running-req: (\d+)")
 DECODE = re.compile(r"^\[([^ ]+ [^ ]+) DP(\d+) TP(\d+) .*?\] Decode batch")
+SCHEDULER_CONFIG = re.compile(r"max_total_num_tokens=(\d+), chunked_prefill_size=(\d+), "
+                              r"max_prefill_tokens=(\d+), max_running_requests=(\d+)")
 
 
 def as_wall(stamp):
@@ -45,9 +47,13 @@ def report(stage, reader, phases, phase_name, expected_receipt=None):
     before_sse = [Counter() for _ in range(4)]
     first_prefill = [None for _ in range(4)]
     decode_logs_before_sse = 0
+    geometry = set()
     path = stage / "runtime/baseline/sglang/server.log"
     with path.open(encoding="utf-8", errors="replace") as log:
         for line in log:
+            config = SCHEDULER_CONFIG.search(line)
+            if config is not None:
+                geometry.add(tuple(map(int, config.groups())))
             m = PREFILL.search(line)
             if m is None:
                 decode_event = DECODE.search(line)
@@ -74,6 +80,7 @@ def report(stage, reader, phases, phase_name, expected_receipt=None):
     decode = [row[-1] - row[1] for row in streams.values()]
     tpot = [delta * 1000 / (OUTPUT - 1) for delta in decode]
     earliest_prefill = min(first_prefill)
+    (pool, chunk, max_prefill, request_limit), = geometry
     return set(streams), {"prefill_rows_histogram_by_dp": sizes,
                           "prefill_batches_by_dp": [sum(group.values()) for group in sizes],
                           "prefill_input_rows_by_dp": totals,
@@ -82,6 +89,8 @@ def report(stage, reader, phases, phase_name, expected_receipt=None):
                           "mean_ttft_s": mean(ttft), "p99_ttft_s": quantiles(ttft, n=100, method="inclusive")[98],
                           "mean_post_first_s": mean(decode), "mean_tpot_ms": mean(tpot),
                           "p99_tpot_ms": quantiles(tpot, n=100, method="inclusive")[98],
+                          "actual_runtime_geometry": {"kv_token_pool":pool, "chunk_rows":chunk,
+                                                      "max_prefill_tokens":max_prefill, "max_requests_per_dp":request_limit},
                           "prefill_before_first_sse": {
                               "server_log_resolution_s": 1, "first_sse_s": first_sse_s,
                               "first_logged_prefill_floor_by_dp_s": first_prefill,
@@ -92,15 +101,22 @@ def report(stage, reader, phases, phase_name, expected_receipt=None):
                           "details_sha256": phase["details_sha256"]}
 
 
-def compare(narrow, wide, tools, phase="warmup"):
+def compare(narrow, wide, tools, phase="warmup", matched_cap=None):
     reader = run_path(str(tools / "audit_cann93_cold32_stream_tail.py"))["read_streams"]
     phases = run_path(str(tools / "compare_vllm_image_stream_phases.py"))["phases"]
-    a, left = report(narrow, reader, phases, phase, NARROW)
+    a, left = report(narrow, reader, phases, phase, NARROW if matched_cap is None else None)
     b, right = report(wide, reader, phases, phase)
     assert a == b
-    return {"scope": "Diagnostic comparison of matched steady requests. Effective chunk and KV cap differ.",
+    narrow_config, wide_config = (record["actual_runtime_geometry"] for record in (left, right))
+    assert (narrow_config["chunk_rows"],wide_config["chunk_rows"]) == (8192,12288)
+    for key in ("max_prefill_tokens", "max_requests_per_dp"):
+        assert narrow_config[key] == wide_config[key]
+    if matched_cap is not None:
+        assert narrow_config["kv_token_pool"] == wide_config["kv_token_pool"] == matched_cap
+    return {"scope": "Same-host comparison of matched steady cold 64K requests.",
             "phase": phase,
-            "narrow_kv_token_cap": 1100000, "wide_kv_token_cap": 800000, "matched_frozen_inputs": len(a),
+            "matched_runtime_kv_pool": narrow_config["kv_token_pool"] == wide_config["kv_token_pool"],
+            "matched_frozen_inputs": len(a),
             "narrow": left, "wide": right,
             "wide_minus_narrow_client_phase_s": {k: right["client_phases_s"][k] - left["client_phases_s"][k]
                                                   for k in left["client_phases_s"]}}
@@ -111,4 +127,5 @@ if __name__ == "__main__":
     for name in ("narrow", "wide", "tools"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--phase", choices=("warmup", "formal"), default="warmup")
+    parser.add_argument("--matched-cap", type=int)
     print(json.dumps(compare(**vars(parser.parse_args())), indent=2, allow_nan=False))
