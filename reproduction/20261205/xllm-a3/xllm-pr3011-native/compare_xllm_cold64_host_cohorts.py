@@ -34,8 +34,11 @@ def export(run, receipt):
     return {"receipt_sha256": sha256(source).hexdigest(), "records": records}
 
 
-def compare(spare, primary):
-    source = {"spare": json.loads(spare.read_bytes()), "primary": json.loads(primary.read_bytes())}
+def compare(spare, primary, same_host=False):
+    before, after = ("control", "candidate") if same_host else ("spare", "primary")
+    scope = ("Matched freeze and hardware for an xLLM batch-cap change."
+             if same_host else "Same recipe and frozen prompts on two hosts.")
+    source = {before: json.loads(spare.read_bytes()), after: json.loads(primary.read_bytes())}
     maps = {name: {row["input_sha256"]: row for row in receipt["records"]} for name, receipt in source.items()}
     a, b = maps.values()
     assert a.keys() == b.keys() and len(a) == 32
@@ -59,15 +62,15 @@ def compare(spare, primary):
                             "initial_16": summarize(order[:16]), "refill_16": summarize(order[16:])}
     largest = sorted(a, key=lambda key: (b[key]["first_token"] - b[key]["start"])
                      - (a[key]["first_token"] - a[key]["start"]), reverse=True)[:3]
-    return {"scope": "Same recipe and frozen prompts on two hosts. Time before the first token includes queueing and Prefill.",
-            "matched_frozen_prompts": len(a), "matched_initial_wave": len(cohorts["spare"] & cohorts["primary"]),
+    return {"scope": scope + " Time before the first token includes queueing and Prefill.",
+            "matched_frozen_prompts": len(a), "matched_initial_wave": len(cohorts[before] & cohorts[after]),
             "identical_rendered_outputs": sum(a[key]["output_sha256"] == b[key]["output_sha256"] for key in a),
             "arms": statistics,
-            "largest_primary_ttft_increases": [{"input_sha256": key,
-                                                  "spare_ttft_s": a[key]["first_token"] - a[key]["start"],
-                                                  "primary_ttft_s": b[key]["first_token"] - b[key]["start"],
-                                                  "spare_initial": key in cohorts["spare"],
-                                                  "primary_initial": key in cohorts["primary"]} for key in largest]}
+            f"largest_{after}_ttft_increases": [{"input_sha256": key,
+                                                   f"{before}_ttft_s": a[key]["first_token"] - a[key]["start"],
+                                                   f"{after}_ttft_s": b[key]["first_token"] - b[key]["start"],
+                                                   f"{before}_initial": key in cohorts[before],
+                                                   f"{after}_initial": key in cohorts[after]} for key in largest]}
 
 
 if __name__ == "__main__":
@@ -79,6 +82,7 @@ if __name__ == "__main__":
     pair = sub.add_parser("compare")
     pair.add_argument("spare", type=Path)
     pair.add_argument("primary", type=Path)
+    pair.add_argument("--same-host", action="store_true")
     args = parser.parse_args()
-    result = export(args.run, args.receipt) if args.action == "export" else compare(args.spare, args.primary)
+    result = export(args.run, args.receipt) if args.action == "export" else compare(args.spare, args.primary, args.same_host)
     print(json.dumps(result, indent=2, allow_nan=False))
