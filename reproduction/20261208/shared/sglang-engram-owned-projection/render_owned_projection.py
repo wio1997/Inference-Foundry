@@ -46,9 +46,17 @@ def native(source):
                 and x.device.type == "npu" and torch.is_inference_mode_enabled()
                 and not getattr(torch.npu, "is_current_stream_capturing", lambda: True)()):
             gate_options["owned_projection"] = True
-        return engram_gate(''')
+        output = engram_gate(''')
     return one(patched, '            image_ids,\n            self.image_token_id,\n        )',
-               '            image_ids,\n            self.image_token_id,\n            **gate_options,\n        )')
+               '''            image_ids,
+            self.image_token_id,
+            **gate_options,
+        )
+        if (gate_options and not getattr(engram_gate, "owned_projection_logged", False)
+                and output.data_ptr() == kv.data_ptr()):
+            engram_gate.owned_projection_logged = True
+            logger.info("TASK18_ENGRAM_OWNED_PROJECTION rows=%d dtype=%s", x.shape[0], x.dtype)
+        return output''')
 
 
 def render(path, dest, digest, transform):
