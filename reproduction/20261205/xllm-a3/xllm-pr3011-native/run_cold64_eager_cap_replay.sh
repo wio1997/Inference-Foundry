@@ -11,6 +11,8 @@ export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$6")
 engram=$(realpath -e "$7")
 source_run=${8:-}
+kv_bytes=${9:-6442450944}
+[[ "$kv_bytes" == 6442450944 || "$kv_bytes" == 5905580032 ]]
 [[ "$stage" == "$root/pr3011-cold-tier."* && $(dirname "$runner") == "$root" ]]
 [[ "$engram" == "$root/"* && -d "$root/datasets-verified" ]]
 cd "$stage"
@@ -49,9 +51,12 @@ if [[ -n "$source_run" ]]; then
     mv -- seed-receipt.json.next seed-receipt.json
     export TASK18_XLLM_PR3011_TRITON_SEED="$stage"
 fi
+if [[ "$kv_bytes" == 5905580032 ]]; then
+    export TASK18_XLLM_PR3011_KV_HEADROOM=1
+fi
 export XLLM_RUNTIME_PROFILE=pr3011 TASK18_XLLM_DEVICE_WAIT_SECONDS=900
 export TASK18_XLLM_PR3011_RUN_STAGE="$stage" TASK18_XLLM_PR3011_ENGRAM_GATE_OVERLAY="$engram"
 export TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY="$stage/deepseek_v41.py"
-printf 'cold64-cap2048\n' >tier.phase
+printf 'cold64-cap2048-kv-%s\n' "$kv_bytes" >tier.phase
 bash "$runner" "$model" "$pool" "$root/log/cold32-benchmark.lock" 65536
 printf 'complete\n' >tier.phase
