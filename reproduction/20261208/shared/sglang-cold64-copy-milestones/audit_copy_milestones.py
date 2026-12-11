@@ -62,6 +62,7 @@ def group_report(rows):
         "disjoint": sum(row["disjoint"] for row in rows),
         "with_target_layer_samples": sum(any(sample[0].startswith("target_layer_") for sample in row["samples"])
                                          for row in rows),
+        "sampled_stages": dict(Counter(stage for row in rows for stage, *_ in row["samples"])),
         "first_ready_by_stage": dict(Counter(state["stage"] if state else "not_observed" for state in states)),
         "ready_before_worker": sum(state["known_ready_before_worker"] for state in known),
         "ready_before_return_query": len(pre_return),
@@ -71,7 +72,7 @@ def group_report(rows):
     }
 
 
-def audit(job, tools, require_layer=False):
+def audit(job, tools, require_layer=False, require_worker=False):
     assert (job / "diagnostic.exit").read_text().strip() == "0"
     candidate = Path((job / "candidate.path").read_text().strip())
     proof = json.loads((job / "source-binding.json").read_bytes())
@@ -120,6 +121,13 @@ def audit(job, tools, require_layer=False):
     if require_layer:
         active = summary["after_refill/EXTEND"]
         assert active["with_target_layer_samples"] == active["records"], "Native Ascend model method was not sampled"
+    if require_worker:
+        active = summary["after_refill/EXTEND"]
+        checkpoints = ("prefill_entry", "prefill_after_kv_placement", "prefill_after_target",
+                       "prefill_after_target_tp_sync", "prefill_after_draft_kv_inject")
+        assert all(active["sampled_stages"].get(key) == active["records"] for key in checkpoints), (
+            "DSpark prefill source milestones were not sampled on every active record"
+        )
     return {
         "scope": "One diagnostic C16 replay. Nonblocking queries bracket the host-observed copy event on one rank per DP. Earlier readiness is not measured wall-time recovery or proof that result processing is safe inside the worker.",
         "formal_scoring_eligible": False,
@@ -140,4 +148,5 @@ if __name__ == "__main__":
     parser.add_argument("job", type=Path)
     parser.add_argument("tools", type=Path)
     parser.add_argument("--require-layer", action="store_true")
+    parser.add_argument("--require-worker", action="store_true")
     print(json.dumps(audit(**vars(parser.parse_args())), indent=2, allow_nan=False))

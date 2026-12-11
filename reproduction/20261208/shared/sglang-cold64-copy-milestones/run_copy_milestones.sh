@@ -23,7 +23,7 @@ sha256sum --check --strict --quiet SHA256SUMS
 candidate=$(mktemp -d "$job/candidate.XXXXXX")
 printf '%s\n' "$candidate" >candidate.path
 printf '%s\n' staging >diagnostic.phase
-python3 -B stage_copy_milestones.py "$reference/control" "$candidate" >source-binding.json
+python3 -B "${TASK18_COPY_STAGE_SCRIPT:-stage_copy_milestones.py}" "$reference/control" "$candidate" >source-binding.json
 
 python3 -B - "$candidate/runtime" "$job/diagnostic.exit" >arm.log 2>&1 <<'PY' &
 import json
