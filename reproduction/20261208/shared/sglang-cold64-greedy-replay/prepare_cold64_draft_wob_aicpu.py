@@ -23,3 +23,48 @@ def bind_draft_wob(text):
         out = aicpu_draft_wob_all_reduce(out)
 """, 1)
     return "".join(lines[:start]) + block + "".join(lines[stop:])
+
+
+def bind_first_stage_fp32(text):
+    cls, = (n for n in ast.parse(text).body
+            if isinstance(n, ast.ClassDef) and n.name == "DSparkAttention")
+    method, = (n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "forward")
+    lines = text.splitlines(keepends=True)
+    start, stop = method.lineno - 1, method.end_lineno
+    body = "".join(lines[start:stop])
+    anchor = "        out, _ = self.wo_b(value, skip_all_reduce=defer_all_reduce)\n"
+    assert body.count(anchor) == 1
+    replacement = """        use_fp32_wire = (
+            _is_npu
+            and self.layer_id == 0
+            and value.shape[0] in (4, 8, 12, 16)
+            and forward_batch.forward_mode.is_target_verify()
+            and not defer_all_reduce
+            and self.wo_b.reduce_results
+            and self.wo_b.use_dp_attention_reduce
+            and self.attn_tp_size == 4
+        )
+        if use_fp32_wire:
+            from sglang.srt.layers.moe.utils import should_skip_mlp_all_reduce
+            from sglang.srt.runtime_context import get_forward
+
+            use_fp32_wire = not get_forward().sp_active and not should_skip_mlp_all_reduce()
+        if use_fp32_wire:
+            from sglang.srt.layers.dp_attention import attn_tp_all_reduce
+
+            out, _ = self.wo_b(value, skip_all_reduce=True)
+            out = attn_tp_all_reduce(out.float()).to(out.dtype)
+            if not getattr(self, "_task18_mtp0_fp32_logged", False):
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "TASK18_MTP0_FP32_REDUCTION rank=%s rows=%s",
+                    torch.distributed.get_rank(), value.shape[0],
+                )
+                self._task18_mtp0_fp32_logged = True
+        else:
+            out, _ = self.wo_b(value, skip_all_reduce=defer_all_reduce)
+"""
+    result = "".join(lines[:start]) + body.replace(anchor, replacement, 1) + "".join(lines[stop:])
+    compile(result, DRAFT_DESTINATION, "exec")
+    return result

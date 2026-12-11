@@ -15,6 +15,10 @@ if [[ "${7:-}" == --target-verify-fp32 ]]; then
     phase_args=(--target-verify-fp32)
     marker=TASK18_FP32_TARGET_VERIFY_REDUCTION
     phase=target-verify-fp32
+elif [[ "${7:-}" == --mtp0-fp32 ]]; then
+    phase_args=(--mtp0-fp32-source "$(realpath -e "$8")")
+    marker=TASK18_MTP0_FP32_REDUCTION
+    phase=mtp0-fp32
 elif [[ -n "${7:-}" ]]; then
     phase_args=(--draft-wob-source "$(realpath -e "$7")")
     marker=TASK18_SCOPED_DRAFT_WOB_REDUCTION
@@ -59,5 +63,7 @@ assert {rank for rank, _ in records} == set(range(16)), records
 assert all(rows > 0 for _, rows in records)
 if sys.argv[2] == "TASK18_FP32_TARGET_VERIFY_REDUCTION":
     assert all(rows in (5, 10, 15, 20) for _, rows in records), records
+elif sys.argv[2] == "TASK18_MTP0_FP32_REDUCTION":
+    assert all(rows in (4, 8, 12, 16) for _, rows in records), records
 PY
 printf '%s-replay-verified\n' "$phase" >run.phase

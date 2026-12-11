@@ -207,13 +207,65 @@ def summarize_target_fp32(pair, job):
     }
 
 
+def summarize_mtp0_fp32(pair, job):
+    from prepare_cold64_draft_wob_aicpu import DRAFT_DESTINATION, DRAFT_MODEL_PIN
+    from stage_cold64_layer_replay import normalized_launch
+
+    assert (pair / "pair.exit").read_text().strip() == "0"
+    assert (job / "run.exit").read_text().strip() == "0"
+    control = Path((pair / "scoped.path").read_text().strip())
+    candidate = Path((job / "candidate.path").read_text().strip())
+    launch, prior_launch = (json.loads(path.read_bytes()) for path in
+                            (job / "launch-contrast.json", pair / "scoped-launch.json"))
+    assert launch["mtp0_fp32_reduction"] and launch["scoped_all_reduce"]
+    assert not (launch["target_verify_fp32"] or launch["target_verify_aicpu"] or launch["draft_wob_aicpu"])
+    assert (control / "fixed-answer-65536.json").read_bytes() == (candidate / "fixed-answer-65536.json").read_bytes()
+    old, new = [shlex.split((d / "launch.sh").read_text()) for d in (control, candidate)]
+    assert normalized_launch(old, control) == normalized_launch(new, candidate)
+    actual_draft, = {Path(token.split(":", 1)[0]) for token in new if token.endswith(f":{DRAFT_DESTINATION}:ro")}
+    original_draft, = {Path(token.split(":", 1)[0]) for token in old if token.endswith(f":{DRAFT_DESTINATION}:ro")}
+    assert sha256(original_draft.read_bytes()).hexdigest() == DRAFT_MODEL_PIN
+    name = actual_draft.relative_to(candidate).as_posix()
+    assert set(launch["changed_files"]) == {*prior_launch["changed_files"], name}
+    for path, digest in launch["changed_files"].items():
+        assert sha256((candidate / path).read_bytes()).hexdigest() == digest
+        if path != name:
+            assert digest == prior_launch["changed_files"][path]
+    log = (candidate / "runtime/baseline/sglang/server.log").read_bytes()
+    hits = defaultdict(set)
+    for rank, rows in re.findall(rb"TASK18_MTP0_FP32_REDUCTION rank=(\d+) rows=(\d+)", log):
+        hits[int(rank)].add(int(rows))
+    assert set(hits) == set(range(16)) and all(w <= {4, 8, 12, 16} for w in hits.values())
+    current, raw_sha = read_arm(candidate)
+    baseline = {label: arm(pair, label)[0] for label in ("global", "scoped")}
+    paired = {label: [compare(a, b) for a, b in zip(samples, current)]
+              for label, samples in baseline.items()}
+    assert all(row["observed_post_first_tokens_match_native_commits"] and row["prefix_lengths_follow_commit_counts"]
+               for comparisons in paired.values() for replay in comparisons for row in replay["native_commit_bindings"])
+    return {
+        "scope": "Only MTP0 draft WoB uses FP32 wire with scoped target prefill; diagnostic replays outside scoring.",
+        "input_sha256": current[0]["input_sha256"],
+        "raw_sha256": raw_sha,
+        "server_log_sha256": sha256(log).hexdigest(),
+        "draft_model_sha256": launch["changed_files"][name],
+        "mtp0_fp32_callback_rows_by_rank": {rank: sorted(rows) for rank, rows in sorted(hits.items())},
+        "repeat_mtp0_fp32": compare(*current),
+        "matched_vs_mtp0_fp32": paired,
+    }
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("pair", type=Path)
     candidate = p.add_mutually_exclusive_group()
     candidate.add_argument("--draft-job", type=Path)
     candidate.add_argument("--target-verify-fp32-job", type=Path)
+    candidate.add_argument("--mtp0-fp32-job", type=Path)
     a = p.parse_args()
-    result = (summarize_target_fp32(a.pair, a.target_verify_fp32_job)
-              if a.target_verify_fp32_job else summarize(a.pair, a.draft_job))
+    if a.mtp0_fp32_job:
+        result = summarize_mtp0_fp32(a.pair, a.mtp0_fp32_job)
+    elif a.target_verify_fp32_job:
+        result = summarize_target_fp32(a.pair, a.target_verify_fp32_job)
+    else:
+        result = summarize(a.pair, a.draft_job)
     print(json.dumps(result, indent=2, allow_nan=False))
