@@ -19,7 +19,7 @@ WORST_SCOPED_REFILL = "5eb392644a94021cf31fca711becf37ecd27c681d26adceb498273e49
 
 def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu=False,
             draft_wob_source=None, prefill_kv_source=None, target_verify_fp32=False,
-            first_draft_source=None):
+            first_draft_source=None, draft_stage_source=None):
     reduction_variants = sum(map(bool, (target_verify_aicpu, target_verify_fp32, draft_wob_source)))
     if reduction_variants and not (scoped and native_tail):
         raise ValueError("Phase-specific reduction replay requires the scoped native-tail configuration")
@@ -28,6 +28,8 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
     taps = sum(map(bool, (prefill_kv_source, first_draft_source)))
     if taps and (not native_tail or reduction_variants or taps > 1):
         raise ValueError("Choose one observation on the unmodified native-tail reduction arms")
+    if draft_stage_source and not first_draft_source:
+        raise ValueError("Draft stage snapshots require the first-proposal reader")
     proof = stage(control, destination, CONTROL, LAUNCH, INPUTS, row_scatter=False,
                   scoped_all_reduce=scoped, target_verify_fp32=target_verify_fp32)
     directory = destination / "runtime/greedy-replay"
@@ -70,14 +72,16 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
 
             assert not any(arg.endswith(f":{DESTINATION}:ro") for arg in command)
             staged_proposal = directory / Path(DESTINATION).name
-            staged_proposal.write_text(bind_first_draft_boundary(first_draft_source.read_bytes()))
+            staged_proposal.write_text(
+                bind_first_draft_boundary(first_draft_source.read_bytes(), stage_snapshots=bool(draft_stage_source))
+            )
             command[position:position] = ["-v", f"{staged_proposal}:{DESTINATION}:ro"]
             proof["changed_files"][staged_proposal.relative_to(destination).as_posix()] = digest(staged_proposal)
             changed.append(staged_proposal)
-        if draft_wob_source or prefill_kv_source:
+        if draft_wob_source or prefill_kv_source or draft_stage_source:
             from prepare_cold64_draft_wob_aicpu import DRAFT_DESTINATION, DRAFT_MODEL_PIN
 
-            original_draft = draft_wob_source or prefill_kv_source
+            original_draft = draft_wob_source or prefill_kv_source or draft_stage_source
             assert digest(original_draft) == DRAFT_MODEL_PIN
             mounts = {Path(arg.split(":", 1)[0]) for i, arg in enumerate(command)
                       if i > 0 and command[i - 1] == "-v" and arg.endswith(f":{DRAFT_DESTINATION}:ro")}
@@ -92,10 +96,14 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
                 from prepare_cold64_draft_wob_aicpu import bind_draft_wob
 
                 source = bind_draft_wob(original_draft.read_text())
-            else:
+            elif prefill_kv_source:
                 from prepare_cold64_prefill_kv_trace import bind_prefill_kv_trace
 
                 source = bind_prefill_kv_trace(original_draft.read_text())
+            else:
+                from prepare_cold64_first_draft_boundary import bind_draft_stage_model
+
+                source = bind_draft_stage_model(original_draft.read_bytes())
             compile(source, patched_draft.name, "exec")
             patched_draft.write_text(source)
             proof["changed_files"][patched_draft.relative_to(destination).as_posix()] = digest(patched_draft)
@@ -129,6 +137,7 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
             "draft_wob_aicpu": draft_wob_source is not None,
             "prefill_kv_trace": prefill_kv_source is not None,
             "first_draft_trace": first_draft_source is not None,
+            "draft_stage_snapshots": draft_stage_source is not None,
             "workload_sha256": digest(directory / workload)}
 
 
@@ -143,8 +152,10 @@ if __name__ == "__main__":
     p.add_argument("--draft-wob-source", type=Path)
     p.add_argument("--prefill-kv-source", type=Path)
     p.add_argument("--first-draft-source", type=Path)
+    p.add_argument("--draft-stage-source", type=Path)
     a = p.parse_args()
     print(json.dumps(prepare(a.control.resolve(strict=True), a.destination.resolve(strict=True),
                              a.scoped, a.native_tail, a.target_verify_aicpu, a.draft_wob_source,
-                             a.prefill_kv_source, a.target_verify_fp32, a.first_draft_source),
+                             a.prefill_kv_source, a.target_verify_fp32, a.first_draft_source,
+                             a.draft_stage_source),
                      indent=2))

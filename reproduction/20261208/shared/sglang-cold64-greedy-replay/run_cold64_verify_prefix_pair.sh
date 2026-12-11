@@ -11,6 +11,8 @@ recipe=$(realpath -e "$6")
 tail_args=()
 arms=(global scoped)
 prior_formal=
+prior_formal_exit=trial.exit
+prior_formal_pid=trial.pid
 case "${7:-}" in
     "") ;;
     --native-tail) tail_args=(--native-tail) ;;
@@ -20,6 +22,13 @@ case "${7:-}" in
     --native-first-draft-trace)
         tail_args=(--native-tail --first-draft-source "$(realpath -e "$8")")
         if [[ -n "${9:-}" ]]; then prior_formal=$(realpath -e "$9"); fi
+        ;;
+    --native-draft-stage-trace)
+        tail_args=(--native-tail --first-draft-source "$(realpath -e "$8")"
+                   --draft-stage-source "$(realpath -e "$9")")
+        prior_formal=$(realpath -e "${10}")
+        prior_formal_exit=queue.exit
+        prior_formal_pid=queue.pid
         ;;
     --resume-native-scoped)
         tail_args=(--native-tail)
@@ -41,14 +50,14 @@ trap 'exit 143' TERM
 sha256sum --check --strict --quiet SHA256SUMS
 if [[ -n "$prior_formal" ]]; then
     printf 'waiting-for-prior-formal-release\n' >pair.phase
-    pid=$(cat "$prior_formal/trial.pid")
+    pid=$(cat "$prior_formal/$prior_formal_pid")
     deadline=$((SECONDS + 3600))
-    until [[ -s "$prior_formal/trial.exit" ]]; do
-        ps -p "$pid" -o args= | grep -Fq "$prior_formal/" || [[ -s "$prior_formal/trial.exit" ]] || exit 76
+    until [[ -s "$prior_formal/$prior_formal_exit" ]]; do
+        ps -p "$pid" -o args= | grep -Fq "$prior_formal/" || [[ -s "$prior_formal/$prior_formal_exit" ]] || exit 76
         (( SECONDS < deadline )) || exit 75
         sleep 20
     done
-    [[ $(cat "$prior_formal/trial.exit") == 0 ]]
+    [[ $(cat "$prior_formal/$prior_formal_exit") == 0 ]]
 fi
 if [[ "${7:-}" == --resume-native-scoped ]]; then
     [[ $(cat "$previous/pair.exit") == 1 ]]
