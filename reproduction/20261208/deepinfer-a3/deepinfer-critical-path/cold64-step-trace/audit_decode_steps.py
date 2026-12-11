@@ -28,6 +28,38 @@ def summarize(rows):
             "acceptance_rate": accepted / proposed if proposed else None}
 
 
+def matched_acceptance(groups):
+    counts = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))
+    for (active, target, draft, phase), rows in groups.items():
+        if phase not in ("mixed_refill", "final_decode"):
+            continue
+        for row in rows:
+            for request in row["requests"]:
+                key = (active, target, draft, row["rank"], request["request_id_sha256"])
+                eligible = counts[key][phase]
+                eligible[0] += 1
+                eligible[1] += request["accepted"]
+                eligible[2] += request["proposed"]
+    result = []
+    for minimum in (1, 2, 3):
+        buckets = defaultdict(list)
+        for key, phases in counts.items():
+            a, b = phases["mixed_refill"], phases["final_decode"]
+            if min(a[0], b[0]) >= minimum:
+                buckets[key[:3]].append((a, b))
+        for (active, target, draft), pairs in sorted(buckets.items()):
+            difference = [100 * (b[1] / b[2] - a[1] / a[2]) for a, b in pairs]
+            result.append({"minimum_sampled_rounds_per_request_per_phase": minimum, "local_requests": active,
+                           "target_graph_rows": target, "draft_graph_seqs": draft, "matched_requests": len(pairs),
+                           "mixed_refill_accepted_proposed": [sum(a[i] for a, _ in pairs) for i in (1, 2)],
+                           "final_decode_accepted_proposed": [sum(b[i] for _, b in pairs) for i in (1, 2)],
+                           "median_paired_acceptance_change_percentage_points": median(difference),
+                           "requests_with_higher_or_lower_or_equal_tail_acceptance": [sum(x > 0 for x in difference),
+                                                                                      sum(x < 0 for x in difference),
+                                                                                      sum(x == 0 for x in difference)]})
+    return result
+
+
 def audit(run, sqlite, counters):
     validation, formal_sha = load(run / "aisbench/formal_65536_validated.json")
     independent, sqlite_sha = load(sqlite)
@@ -86,7 +118,7 @@ def audit(run, sqlite, counters):
             "source_sha256": {"formal": formal_sha, "independent_sqlite": sqlite_sha, "complete_requests": counters_sha,
                               "device_steps": sources}, "phase_seconds": {"refill": refill, "last_first": last_first,
                                                                           "end": end},
-            "excluded_formal_samples": dict(exclusions),
+            "excluded_formal_samples": dict(exclusions), "matched_acceptance": matched_acceptance(groups),
             "buckets": [{"local_requests": n, "target_graph_rows": target, "draft_graph_seqs": draft, "phase": phase,
                          **summarize(rows)} for (n, target, draft, phase), rows in sorted(groups.items())]}
 
@@ -95,4 +127,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("run", "sqlite", "counters"):
         parser.add_argument(key, type=Path)
-    print(json.dumps(audit(**vars(parser.parse_args())), indent=2, allow_nan=False))
+    parser.add_argument("--cohorts-only", action="store_true")
+    args = parser.parse_args()
+    result = audit(args.run, args.sqlite, args.counters)
+    if args.cohorts_only:
+        result = {"scope": "Same DP and request, real target and draft graph buckets, earlier mixed-refill and "
+                           "later final-Decode samples. The generated positions can differ.",
+                  **{key: result[key] for key in ("source_sha256", "matched_acceptance")}}
+    print(json.dumps(result, indent=2, allow_nan=False))
