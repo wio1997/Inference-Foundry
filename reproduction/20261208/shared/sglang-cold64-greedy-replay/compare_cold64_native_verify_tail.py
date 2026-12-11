@@ -28,7 +28,13 @@ def check_native_commits(request):
     expected = request["generated_token_ids"][1:]
     emitted = []
     in_sequence = True
+    visible_records = 0
+    trailing_records = 0
     for row in request["native_verify"]:
+        if len(emitted) >= len(expected):
+            trailing_records += 1
+            continue
+        visible_records += 1
         in_sequence &= row["prefix_len"] == PROFILE + len(emitted)
         committed = row["acc_len"]
         if committed > 0:
@@ -40,6 +46,8 @@ def check_native_commits(request):
         "observed_post_first_tokens_match_native_commits": complete and expected == emitted[:len(expected)],
         "native_committed_tokens": len(emitted),
         "observed_post_first_tokens": len(expected),
+        "records_reaching_observed_end": visible_records,
+        "native_records_after_observed_end": trailing_records,
     }
 
 
@@ -48,8 +56,9 @@ def compare(left, right):
     tokens = [r["generated_token_ids"] for r in (left, right)]
     assert all(len(seq) == 1024 for seq in tokens)
     prefix = next((i for i, (a, b) in enumerate(zip(*tokens)) if a != b), 1024)
-    native = [r["native_verify"] for r in (left, right)]
     quality = [check_native_commits(r) for r in (left, right)]
+    recorded = [r["native_verify"] for r in (left, right)]
+    native = [rows[:check["records_reaching_observed_end"]] for rows, check in zip(recorded, quality)]
     changes = None
     for pos, (a, b) in enumerate(zip(*native), start=1):
         fields = [key for key in FIELDS if a[key] != b[key]]
@@ -80,7 +89,7 @@ def compare(left, right):
             break
     return {
         "common_output_prefix_tokens": prefix, "first_native_record_difference": changes,
-        "native_records_by_arm": [len(rows) for rows in native],
+        "native_records_by_arm": [len(rows) for rows in recorded],
         "native_commit_bindings": quality,
         "native_prefixes_with_shared_observed_conditioning": len(shared_conditions),
         "first_difference_with_shared_observed_conditioning": contextual,

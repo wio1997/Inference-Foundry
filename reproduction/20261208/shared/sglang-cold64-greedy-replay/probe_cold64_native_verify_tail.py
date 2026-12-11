@@ -47,9 +47,9 @@ def run(fixtures, output):
     for repeat in (1, 2):
         measured = progress(opener, text, key, 0, repeat, output_tokens=OUTPUT)
         native = native_records(opener, measured["request_id"])
-        assert len(native) <= measured["verify_rounds"]
         measured["native_verify"] = native
         measured["native_verify_count_matches_terminal"] = len(native) == measured["verify_rounds"]
+        measured["native_verify_minus_terminal_count"] = len(native) - measured["verify_rounds"]
         with output.open("a", encoding="utf-8") as file:
             file.write(json.dumps(measured) + "\n")
     return {"input_sha256": key, "output_tokens": OUTPUT, "requests": 2,

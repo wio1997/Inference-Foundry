@@ -17,7 +17,9 @@ FILES = ("probe_cold64_greedy_replay.py", "probe_cold64_verify_prefix.py")
 WORST_SCOPED_REFILL = "5eb392644a94021cf31fca711becf37ecd27c681d26adceb498273e4969d21f3"
 
 
-def prepare(control, destination, scoped, native_tail=False):
+def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu=False):
+    if target_verify_aicpu and not (scoped and native_tail):
+        raise ValueError("Target Verify group replay requires the scoped native-tail configuration")
     proof = stage(control, destination, CONTROL, LAUNCH, INPUTS, row_scatter=False,
                   scoped_all_reduce=scoped)
     directory = destination / "runtime/greedy-replay"
@@ -37,6 +39,18 @@ def prepare(control, destination, scoped, native_tail=False):
     manifest = destination / "inputs.sha256"
     entries = read_manifest(manifest)
     changed = [*(directory / name for name in files), fixture, shell]
+    if target_verify_aicpu:
+        from prepare_cold64_target_verify_aicpu import bind_verify_hc, bind_verify_model
+
+        for name, bind in (("deepseek_v4.py", bind_verify_model), ("hc_row_shard.py", bind_verify_hc)):
+            relative, = (key for key in proof["changed_files"] if Path(key).name == name)
+            path = destination / relative
+            assert digest(path) == proof["changed_files"][relative]
+            patched = bind(path.read_text())
+            compile(patched, name, "exec")
+            path.write_text(patched)
+            proof["changed_files"][relative] = digest(path)
+            changed.append(path)
     if native_tail:
         launcher = destination / "launch.sh"
         command = shlex.split(launcher.read_text())
@@ -56,7 +70,8 @@ def prepare(control, destination, scoped, native_tail=False):
     subprocess.run(["bash", "-n", str(shell)], check=True)
     subprocess.run(["sha256sum", "-c", "--strict", "--quiet", manifest.name], cwd=destination, check=True)
     return {**proof, "scope": "Direct-DP cold DSpark replay outside formal scoring.",
-            "native_tail_dump": native_tail, "workload_sha256": digest(directory / workload)}
+            "native_tail_dump": native_tail, "target_verify_aicpu": target_verify_aicpu,
+            "workload_sha256": digest(directory / workload)}
 
 
 if __name__ == "__main__":
@@ -65,7 +80,8 @@ if __name__ == "__main__":
     p.add_argument("destination", type=Path)
     p.add_argument("--scoped", action="store_true")
     p.add_argument("--native-tail", action="store_true")
+    p.add_argument("--target-verify-aicpu", action="store_true")
     a = p.parse_args()
     print(json.dumps(prepare(a.control.resolve(strict=True), a.destination.resolve(strict=True),
-                             a.scoped, a.native_tail),
+                             a.scoped, a.native_tail, a.target_verify_aicpu),
                      indent=2))

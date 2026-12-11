@@ -9,9 +9,14 @@ pool=$(realpath -e "$4")
 legacy=$(realpath -e "$5")
 recipe=$(realpath -e "$6")
 tail_args=()
+arms=(global scoped)
 case "${7:-}" in
     "") ;;
     --native-tail) tail_args=(--native-tail) ;;
+    --resume-native-scoped)
+        tail_args=(--native-tail)
+        arms=(scoped)
+        ;;
     *) exit 64 ;;
 esac
 cd "$job"
@@ -26,7 +31,15 @@ finish() {
 trap finish EXIT
 trap 'exit 143' TERM
 sha256sum --check --strict --quiet SHA256SUMS
-if (( ${#tail_args[@]} )); then
+if [[ "${7:-}" == --resume-native-scoped ]]; then
+    [[ $(cat "$previous/pair.exit") == 1 ]]
+    global_stage=$(realpath -e "$(cat "$previous/global.path")")
+    [[ "$global_stage" == "$previous/"* && $(cat "$global_stage/formal.exit") == 0 ]]
+    cmp -- "$control/fixed-answer-65536.json" "$global_stage/fixed-answer-65536.json"
+    grep -Fq 'assert len(native) <= measured["verify_rounds"]' "$previous/scoped.log"
+    printf '%s\n' "$global_stage" >global.path
+    cp -- "$previous/global-launch.json" global-launch.json
+elif (( ${#tail_args[@]} )); then
     printf 'waiting-for-prior-prefix-pair\n' >pair.phase
     pid=$(cat "$previous/pair.pid")
     deadline=$((SECONDS + 5400))
@@ -40,7 +53,7 @@ else
     [[ $(cat "$previous/queue.exit") == 0 ]]
 fi
 
-for label in global scoped; do
+for label in "${arms[@]}"; do
     destination=$(mktemp -d "$job/$label.XXXXXX")
     printf '%s\n' "$destination" >"$label.path"
     opts=()
