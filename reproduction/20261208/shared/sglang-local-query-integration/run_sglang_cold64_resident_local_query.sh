@@ -12,6 +12,8 @@ pool=$(realpath -e "$7")
 legacy=$(realpath -e "$8")
 kv_cap=${9:-1100000}
 [[ $kv_cap == 1100000 || $kv_cap == 800000 ]]
+projection=${10:-resident}
+[[ $projection == resident || $projection == streamed ]]
 cd "$root"
 exec {lease}>trial.lock
 flock -n "$lease"
@@ -107,6 +109,9 @@ if kv_cap != 1100000:
 proof_data['kv_tokens_per_dp'] = kv_cap
 print(json.dumps(proof_data, indent=2))
 PY
+if [[ $projection == streamed ]]; then
+    python3 -B "$root/stage_sglang_streamed_prefill_wqb.py" "$root/candidate" >streamed-wqb-binding.json
+fi
 roles=(candidate)
 reference="$prior/control"
 if (( kv_cap != 1100000 )); then
