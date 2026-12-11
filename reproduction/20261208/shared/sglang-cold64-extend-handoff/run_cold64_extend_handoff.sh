@@ -24,6 +24,18 @@ trap finish EXIT
 trap 'exit 143' TERM
 
 sha256sum --check --strict --quiet SHA256SUMS
+python3 -B - "$recipe" "$control" <<'PY'
+import json
+from pathlib import Path
+import shlex
+import sys
+
+recipe, control = map(Path, sys.argv[1:])
+assert (recipe / "check_ready.py").is_file()
+expected = json.loads((recipe / "deployment/sglang-docker.json").read_bytes())
+image = expected[expected.index("--entrypoint") + 2]
+assert image in shlex.split((control / "launch.sh").read_text())
+PY
 printf 'staging-extend-handoff\n' >diagnostic.phase
 candidate=$(mktemp -d "$job/candidate.XXXXXX")
 printf '%s\n' "$candidate" >candidate.path

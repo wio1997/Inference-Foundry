@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 from runpy import run_path
-from statistics import median
+from statistics import median, quantiles
 
 
 MARKER = re.compile(rb"TASK18_EXTEND_HANDOFF (tp=\d+ dp=\d+ [^\r\n]+)")
@@ -55,24 +55,59 @@ def coverage(gaps, intervals):
                for left, right in gaps for start, end in union)
 
 
+def spans_ms(values):
+    if not values:
+        return None
+    return {
+        "median": median(values),
+        "p95": quantiles(values, n=100, method="inclusive")[94] if len(values) > 1 else values[0],
+        "max": max(values),
+    }
+
+
 def summarize(rows, gaps):
     roles, copy_states = Counter(), Counter()
-    worker, retirement = [], []
+    worker, retire, plans = [], [], []
+    by_mode = defaultdict(lambda: defaultdict(list))
+    choose_spread, return_spread = [], []
     for group in rows:
         active = [row for row in group.values() if row["mode"] == "EXTEND" and row["tokens"] > 0]
         roles[len(active)] += 1
         for row in group.values():
             copy_states[f'{row["prior_mode"]}/{row["mode"]}:{row["before"]}->{row["after"]}'] += 1
-        worker.extend((row["chosen_ns"] / 1e9, row["worker_return_ns"] / 1e9) for row in group.values())
-        retirement.extend((row["retire_start_ns"] / 1e9, row["retire_end_ns"] / 1e9) for row in group.values())
+            intervals = (
+                ("plan", plans, "plan_ns", "chosen_ns"),
+                ("worker", worker, "chosen_ns", "worker_return_ns"),
+                ("retirement", retire, "retire_start_ns", "retire_end_ns"),
+            )
+            for label, windows, start_key, end_key in intervals:
+                start, end = row[start_key], row[end_key]
+                windows.append((start / 1e9, end / 1e9))
+                by_mode[row["mode"]][label].append((end - start) / 1e6)
+        chosen = [row["chosen_ns"] for row in group.values()]
+        returned = [row["worker_return_ns"] for row in group.values()]
+        choose_spread.append((max(chosen) - min(chosen)) / 1e6)
+        return_spread.append((max(returned) - min(returned)) / 1e6)
+    handoffs = merged(worker + retire)
     return {
         "complete_steps": len(rows),
         "steps_by_active_prefill_dp_count": dict(sorted(roles.items())),
         "copy_state_counts_by_previous_and_current_mode": dict(sorted(copy_states.items())),
+        "host_window_ms_by_current_mode": {
+            mode: {phase: spans_ms(vals) for phase, vals in timings.items()}
+            for mode, timings in sorted(by_mode.items())
+        },
+        "within_step_chosen_spread_ms": spans_ms(choose_spread),
+        "within_step_return_spread_ms": spans_ms(return_spread),
+        "mixed_gap_count": len(gaps),
+        "mixed_gaps_with_handoff_overlap": sum(
+            any(max(left, start) < min(right, end) for start, end in handoffs) for left, right in gaps
+        ),
         "mixed_gap_seconds": sum(end - start for start, end in gaps),
+        "mixed_gap_plan_overlap_seconds": coverage(gaps, plans),
         "mixed_gap_worker_overlap_seconds": coverage(gaps, worker),
-        "mixed_gap_retirement_overlap_seconds": coverage(gaps, retirement),
-        "mixed_gap_worker_or_retirement_overlap_seconds": coverage(gaps, worker + retirement),
+        "mixed_gap_retirement_overlap_seconds": coverage(gaps, retire),
+        "mixed_gap_worker_or_retirement_overlap_seconds": coverage(gaps, handoffs),
     }
 
 
@@ -105,10 +140,6 @@ def audit(job, tools, replay):
         "server_log_sha256": sha256(log).hexdigest(),
         "incomplete_steps": incomplete,
         "clock_anchor_sha256": sha256((accepted.parent / "clock_anchor.json").read_bytes()).hexdigest(),
-        "median_active_dp_host_worker_ms": median(
-            (row["worker_return_ns"] - row["chosen_ns"]) / 1e6
-            for group in rows for row in group.values() if row["tokens"] > 0
-        ),
         "all": summarize(rows, gaps),
         "before_first_refill": summarize(
             [group for group in rows if min(row["chosen_ns"] for row in group.values()) / 1e9 < cut],
