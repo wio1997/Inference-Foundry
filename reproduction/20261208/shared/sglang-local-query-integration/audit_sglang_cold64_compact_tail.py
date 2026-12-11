@@ -2,11 +2,17 @@
 
 import argparse
 from collections import defaultdict
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 from runpy import run_path
 from statistics import median
+
+
+STREAMED_WQB = re.compile(rb"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)[^\n]*?\] TASK18_STREAM_PREFILL_WQ_B_HIT "
+                          rb"rank=(\d+) layer=(\d+) hits=(\d+)")
 
 
 def client_intervals(streams, refill):
@@ -76,6 +82,21 @@ def audit(root, tools, control=None):
         log = (candidate / "runtime/baseline/sglang/server.log").read_bytes()
         report["resident_local_query_activation"] = local_query(log, clock["SQLite_first_request_wall"],
                                                                   clock["SQLite_last_request_wall"])
+        binding = root / "streamed-wqb-binding.json"
+        if binding.is_file():
+            proof = json.loads(binding.read_bytes())
+            assert sha256((candidate / "swa-tail-overlay/deepseek_v4.py").read_bytes()).hexdigest() == proof["candidate_model_sha256"]
+            assert sha256((candidate / "launch.sh").read_bytes()).hexdigest() == proof["candidate_launch_sha256"]
+            by_layer = defaultdict(set)
+            for stamp, rank, layer, _ in STREAMED_WQB.findall(log):
+                wall = datetime.fromisoformat(stamp.decode()).replace(tzinfo=timezone.utc).timestamp()
+                if clock["SQLite_first_request_wall"] <= wall and wall + 1 <= clock["SQLite_last_request_wall"]:
+                    by_layer[int(layer)].add(int(rank))
+            report["streamed_wqb_activation"] = {
+                "formal_ranks_by_layer": {layer: sorted(ranks) for layer, ranks in sorted(by_layer.items())},
+                "formal_layers_seen_on_all_16_ranks": sorted(layer for layer, ranks in by_layer.items()
+                                                           if ranks == set(range(16))),
+            }
     report["tail_requests"] = [{
         "input_sha256": key, "control_last": key == control_tail,
         "candidate_last": key == candidate_tail, "control_post_first_s": post_first(a[key]),
