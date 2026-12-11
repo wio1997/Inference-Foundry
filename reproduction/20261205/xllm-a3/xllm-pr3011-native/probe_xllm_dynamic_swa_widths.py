@@ -55,7 +55,7 @@ def run_device(original_dir, candidate_dir, cache):
     device = "npu:0"
     ring = torch.rand((16, 128, 1, 512), generator=rng).to(device=device, dtype=torch.bfloat16)
     kv = torch.rand((512, 1, 512), generator=rng).to(device=device, dtype=torch.bfloat16)
-    shapes = ((519, 519), (520, 520), (521, 521), (519, 528))
+    shapes = ((518, 518), (519, 519), (520, 520), (521, 521), (519, 528))
 
     def cases(pack, private):
         outputs = []
