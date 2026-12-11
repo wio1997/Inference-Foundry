@@ -22,16 +22,25 @@ def occurrences(stage, acceptance):
     window = entry["SQLite_timestamp_contract"]
     first, last = window["SQLite_first_request_wall"], window["SQLite_last_request_wall"]
     raw = (stage / "runtime/baseline/sglang/server.log").read_bytes()
-    seen = defaultdict(Counter)
+    all_batches = defaultdict(Counter)
+    active_batches = defaultdict(Counter)
     for match in BATCH.finditer(raw):
         wall = datetime.strptime(match[1].decode(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
         if first <= wall and wall + 1 <= last:
             n = re.search(rb"#new-token: (\d+)", match[3])
             running = re.search(rb"#running-req: (\d+)", match[3])
-            if n and running and int(running[1]):
-                seen[int(match[2])][int(n[1])] += 1
-    return {"server_log_sha256":sha256(raw).hexdigest(),
-            "prefill_rows_with_local_running_requests":{i:dict(sorted(v.items())) for i,v in sorted(seen.items())}}
+            if n and running:
+                dp, tokens = int(match[2]), int(n[1])
+                all_batches[dp][tokens] += 1
+                if int(running[1]):
+                    active_batches[dp][tokens] += 1
+    return {
+        "server_log_sha256": sha256(raw).hexdigest(),
+        "prefill_rows_all": {dp: dict(sorted(batches.items())) for dp, batches in sorted(all_batches.items())},
+        "prefill_rows_with_local_running_requests": {
+            dp: dict(sorted(batches.items())) for dp, batches in sorted(active_batches.items())
+        },
+    }
 
 
 def audit(job, selected, tools):
