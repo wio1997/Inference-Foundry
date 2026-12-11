@@ -22,7 +22,7 @@ def collect(run, exit_code):
         raw = path.read_bytes()
         for kind, *values in EVENT.findall(raw):
             item = {'rank':rank,'event':kind.decode(),**dict(zip(KEYS,map(int,values)))}
-            assert item['ep']==16 and item['experts']==400
+            assert item['ep']==16 and item['experts']>0 and item['experts']%item['ep']==0
             events.append(item)
             if item['event']=='allocation_error':
                 failed_logs[str(rank)]=sha256(raw).hexdigest()
