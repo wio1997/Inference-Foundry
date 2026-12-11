@@ -26,6 +26,11 @@ def bind_draft_wob(text):
 
 
 def bind_first_stage_fp32(text):
+    return bind_draft_wob_wire_fp32(text, layers=(0,))
+
+
+def bind_draft_wob_wire_fp32(text, *, layers):
+    assert layers in {(0,), (0, 1, 2)}
     cls, = (n for n in ast.parse(text).body
             if isinstance(n, ast.ClassDef) and n.name == "DSparkAttention")
     method, = (n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "forward")
@@ -65,6 +70,14 @@ def bind_first_stage_fp32(text):
         else:
             out, _ = self.wo_b(value, skip_all_reduce=defer_all_reduce)
 """
+    if layers == (0, 1, 2):
+        replacement = replacement.replace("self.layer_id == 0", "self.layer_id in (0, 1, 2)")
+        replacement = replacement.replace(
+            '"TASK18_MTP0_FP32_REDUCTION rank=%s rows=%s",\n'
+            '                    torch.distributed.get_rank(), value.shape[0],',
+            '"TASK18_DRAFT_WOB_FP32_REDUCTION rank=%s layer=%s rows=%s",\n'
+            '                    torch.distributed.get_rank(), self.layer_id, value.shape[0],',
+        )
     result = "".join(lines[:start]) + body.replace(anchor, replacement, 1) + "".join(lines[stop:])
     compile(result, DRAFT_DESTINATION, "exec")
     return result
