@@ -1,7 +1,7 @@
 """Locate the first native DSpark decision that differs on the observed long tail."""
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -149,9 +149,71 @@ def summarize(pair, draft_job=None):
     return proof
 
 
+def summarize_target_fp32(pair, job):
+    from stage_cold64_layer_replay import normalized_launch
+
+    assert (pair / "pair.exit").read_text().strip() == "0"
+    assert (job / "run.exit").read_text().strip() == "0"
+    control = Path((pair / "scoped.path").read_text().strip())
+    candidate = Path((job / "candidate.path").read_text().strip())
+    startup = json.loads((job / "launch-contrast.json").read_bytes())
+    assert startup["target_verify_fp32"] and startup["scoped_all_reduce"]
+    assert not (startup["target_verify_aicpu"] or startup["draft_wob_aicpu"])
+    assert (control / "fixed-answer-65536.json").read_bytes() == (candidate / "fixed-answer-65536.json").read_bytes()
+    left, right = [shlex.split((d / "launch.sh").read_text()) for d in (control, candidate)]
+    assert normalized_launch(left, control) == normalized_launch(right, candidate)
+
+    def mounted_draft(launch):
+        destination = "/sgl-workspace/sglang/python/sglang/srt/models/deepseek_v4_dspark.py"
+        digests = {sha256(Path(arg.split(":", 1)[0]).read_bytes()).hexdigest()
+                   for arg in launch if arg.endswith(f":{destination}:ro")}
+        digest, = digests
+        return digest
+
+    draft_sha = mounted_draft(left)
+    assert draft_sha == mounted_draft(right)
+    for relative, digest in startup["changed_files"].items():
+        assert sha256((candidate / relative).read_bytes()).hexdigest() == digest
+    log = (candidate / "runtime/baseline/sglang/server.log").read_bytes()
+    pattern = rb"TASK18_FP32_TARGET_VERIFY_REDUCTION rank=(\d+) rows=(\d+)"
+    hits = defaultdict(set)
+    for rank, rows in re.findall(pattern, log):
+        hits[int(rank)].add(int(rows))
+    assert set(hits) == set(range(16))
+    assert all(rows <= {5, 10, 15, 20} for rows in hits.values())
+
+    current, raw_sha = read_arm(candidate)
+    prior = {name: arm(pair, name)[0] for name in ("global", "scoped")}
+    comparisons = {name: [compare(a, b) for a, b in zip(samples, current)]
+                   for name, samples in prior.items()}
+    for pair_rows in comparisons.values():
+        for replay in pair_rows:
+            assert all(row["prefix_lengths_follow_commit_counts"] and
+                       row["observed_post_first_tokens_match_native_commits"]
+                       for row in replay["native_commit_bindings"])
+    return {
+        "scope": "Target Verify FP32 WoB with scoped prefill, two direct DP0 replays outside scoring.",
+        "input_sha256": current[0]["input_sha256"],
+        "raw_sha256": raw_sha,
+        "server_log_sha256": sha256(log).hexdigest(),
+        "unchanged_draft_sha256": draft_sha,
+        "candidate_launch_sha256": startup["candidate_launch_sha256"],
+        "candidate_changed_files": startup["changed_files"],
+        "target_verify_callback_rows_by_rank": {rank: sorted(rows) for rank, rows in sorted(hits.items())},
+        "native_verify_graph_keys": [dict(Counter(r["verify_tokens_graph_key"] for r in s["native_verify"]))
+                                    for s in current],
+        "repeat_fp32": compare(*current),
+        "matched_vs_fp32": comparisons,
+    }
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("pair", type=Path)
-    p.add_argument("--draft-job", type=Path)
+    candidate = p.add_mutually_exclusive_group()
+    candidate.add_argument("--draft-job", type=Path)
+    candidate.add_argument("--target-verify-fp32-job", type=Path)
     a = p.parse_args()
-    print(json.dumps(summarize(a.pair, a.draft_job), indent=2, allow_nan=False))
+    result = (summarize_target_fp32(a.pair, a.target_verify_fp32_job)
+              if a.target_verify_fp32_job else summarize(a.pair, a.draft_job))
+    print(json.dumps(result, indent=2, allow_nan=False))

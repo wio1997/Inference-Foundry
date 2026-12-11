@@ -15,8 +15,10 @@ from stage_cold64_layer_replay import (
 from stage_graph_query_readback import stage as clone_formal
 
 
-def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, row_scatter, scoped_all_reduce=False):
+def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, row_scatter, scoped_all_reduce=False,
+          target_verify_fp32=False):
     assert not (row_scatter and scoped_all_reduce)
+    assert not target_verify_fp32 or scoped_all_reduce
     labels = {
         (False, False): "deterministic-all-reduce",
         (True, False): "deterministic-row-scatter",
@@ -59,6 +61,11 @@ def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, row_scatt
         if scoped_all_reduce:
             model_source = bind_row_group_initialization(model_source)
             hc_source = bind_aicpu_row_group(hc_source, all_reduce=True, diagnostics=False)
+        if target_verify_fp32:
+            from prepare_cold64_target_verify_aicpu import bind_verify_fp32_hc, bind_verify_model
+
+            model_source = bind_verify_model(model_source, wire_fp32=True)
+            hc_source = bind_verify_fp32_hc(hc_source)
         for path, source in ((model, model_source), (hc, hc_source)):
             compile(source, str(path), "exec")
             path.write_text(source)
@@ -73,6 +80,7 @@ def stage(control, candidate, accepted_hash, launch_hash, inputs_hash, row_scatt
         **proof, "candidate_launch_sha256": digest(launcher),
         "hccl_deterministic": None if scoped_all_reduce else "true",
         "row_reduce_scatter": row_scatter, "scoped_all_reduce": scoped_all_reduce,
+        "target_verify_fp32": target_verify_fp32,
         "changed_files": {path.relative_to(candidate).as_posix(): digest(path) for path in changed},
     }
 
@@ -86,9 +94,10 @@ if __name__ == "__main__":
     p.add_argument("inputs_hash")
     a = p.parse_args()
     variant = os.environ["TASK18_FORMAL_ATTENTION_REDUCTION"]
-    if variant not in {"all-reduce", "reduce-scatter", "scoped-all-reduce"}:
-        p.error("Expected all-reduce, reduce-scatter, or scoped-all-reduce")
+    if variant not in {"all-reduce", "reduce-scatter", "scoped-all-reduce", "scoped-target-verify-fp32"}:
+        p.error("Expected all-reduce, reduce-scatter, scoped-all-reduce, or scoped-target-verify-fp32")
     print(json.dumps(stage(a.control.resolve(strict=True), a.candidate.resolve(strict=True),
                            a.accepted_hash, a.launch_hash, a.inputs_hash, variant == "reduce-scatter",
-                           scoped_all_reduce=variant == "scoped-all-reduce"),
+                           scoped_all_reduce=variant.startswith("scoped-"),
+                           target_verify_fp32=variant == "scoped-target-verify-fp32"),
                      indent=2))

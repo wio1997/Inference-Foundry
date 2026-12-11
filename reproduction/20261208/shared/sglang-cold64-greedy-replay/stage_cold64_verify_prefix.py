@@ -29,7 +29,7 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
     if taps and (not native_tail or reduction_variants or taps > 1):
         raise ValueError("Choose one observation on the unmodified native-tail reduction arms")
     proof = stage(control, destination, CONTROL, LAUNCH, INPUTS, row_scatter=False,
-                  scoped_all_reduce=scoped)
+                  scoped_all_reduce=scoped, target_verify_fp32=target_verify_fp32)
     directory = destination / "runtime/greedy-replay"
     directory.mkdir()
     files = FILES + (("probe_cold64_native_verify_tail.py",) if native_tail else ())
@@ -47,18 +47,14 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
     manifest = destination / "inputs.sha256"
     entries = read_manifest(manifest)
     changed = [*(directory / name for name in files), fixture, shell]
-    if target_verify_aicpu or target_verify_fp32:
-        from prepare_cold64_target_verify_aicpu import bind_verify_fp32_hc, bind_verify_hc, bind_verify_model
+    if target_verify_aicpu:
+        from prepare_cold64_target_verify_aicpu import bind_verify_hc, bind_verify_model
 
-        for name in ("deepseek_v4.py", "hc_row_shard.py"):
+        for name, bind in (("deepseek_v4.py", bind_verify_model), ("hc_row_shard.py", bind_verify_hc)):
             relative, = (key for key in proof["changed_files"] if Path(key).name == name)
             path = destination / relative
             assert digest(path) == proof["changed_files"][relative]
-            source = path.read_text()
-            if name == "deepseek_v4.py":
-                patched = bind_verify_model(source, wire_fp32=target_verify_fp32)
-            else:
-                patched = bind_verify_fp32_hc(source) if target_verify_fp32 else bind_verify_hc(source)
+            patched = bind(path.read_text())
             compile(patched, name, "exec")
             path.write_text(patched)
             proof["changed_files"][relative] = digest(path)
