@@ -48,9 +48,9 @@ def _run_wide_prefill(layer, x, ids, probs, active, group, name, configured_limi
     # One small reduction fixes both wave capacities and the same EP-wide
     # path decision for all ranks before either large dispatch starts.
     dist.all_reduce(counts, op=dist.ReduceOp.SUM, group=histogram_group(group))
-    full = (counts[0, :-1] + counts[1, :-1]).max()
-    waves = counts[:, :-1].max(dim=1).values
-    received = torch.stack((full, waves[0], waves[1], counts[:, -1].sum())).tolist()
+    first, second = counts.cpu().tolist()
+    total = max(a + b for a, b in zip(first[:-1], second[:-1]))
+    received = (total, max(first[:-1]), max(second[:-1]), first[-1] + second[-1])
     capacities = _wide_dispatch_shape(received, configured_limit, _WIDE_UNSPLIT_OWNER_LIMIT)
     mode = 'whole' if len(capacities) == 1 else 'split'
     out = torch.zeros_like(x)
