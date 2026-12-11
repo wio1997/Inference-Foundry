@@ -33,7 +33,9 @@ prefix=TASK18_SHADOW_DECODE_READBACK
 if [[ $mode == early ]]; then
     prefix=TASK18_EARLY_DECODE_READBACK
 fi
-for rank in $(seq 0 15); do
-    grep -qF "$prefix tp=$rank " "$candidate/runtime/baseline/sglang/server.log"
-done
+if [[ $mode != native ]]; then
+    for rank in $(seq 0 15); do
+        grep -qF "$prefix tp=$rank " "$candidate/runtime/baseline/sglang/server.log"
+    done
+fi
 printf '%s\n' validated >readback.phase

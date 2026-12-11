@@ -20,8 +20,8 @@ def stage(control, candidate, worker_source, mode):
     from stage_fuseep_batch_validation_formal import read_manifest
     from stage_graph_query_readback import stage as clone_control
 
-    if mode not in ("shadow", "early"):
-        raise ValueError("Readback mode must be shadow or early")
+    if mode not in ("native", "shadow", "early"):
+        raise ValueError("Readback mode must be native, shadow or early")
     worker = render_worker(worker_source.read_bytes())
     compile(worker, WORKER_MOUNT, "exec")
     proof = clone_control(control, candidate, ACCEPTED, LAUNCH, INPUTS,
@@ -67,5 +67,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("control", "candidate", "worker_source"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("mode", choices=("shadow", "early"))
+    parser.add_argument("mode", choices=("native", "shadow", "early"))
     print(json.dumps(stage(**vars(parser.parse_args())), indent=2))

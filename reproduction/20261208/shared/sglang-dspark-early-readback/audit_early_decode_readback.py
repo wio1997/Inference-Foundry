@@ -20,7 +20,7 @@ def audit(job):
     stage = Path((job / "candidate.path").read_text().strip())
     proof = json.loads((job / "source-binding.json").read_bytes())
     mode = proof["mode"]
-    assert mode in ("shadow", "early") and proof["serving_arguments_unchanged"]
+    assert mode in ("native", "shadow", "early") and proof["serving_arguments_unchanged"]
     assert digest(stage / "launch.sh") == proof["candidate_launch_sha256"]
     assert digest(stage / "fixed-answer-65536.json") == QUALITY
     accepted, = (stage / "runtime/results/sglang").glob("*/accepted_phases.json")
@@ -43,7 +43,10 @@ def audit(job):
             assert (tp, step) not in steps
             coverage[tp] += 1
             steps.add((tp, step))
-    assert set(coverage) == set(range(16)), "The readback path did not cover all 16 ranks within the scoring window"
+    if mode == "native":
+        assert b"TASK18_EARLY_DECODE_READBACK " not in log and b"TASK18_SHADOW_DECODE_READBACK " not in log
+    else:
+        assert set(coverage) == set(range(16)), "The readback path did not cover all 16 ranks within the scoring window"
     report = {"mode": mode, "load_source_sha256": digest(job / "source-binding.json"),
               "accepted_phases_sha256": digest(accepted), "fixed_answer_sha256": QUALITY,
               "server_log_sha256": sha256(log).hexdigest(), "formal_sampled_markers_by_rank": dict(coverage),
