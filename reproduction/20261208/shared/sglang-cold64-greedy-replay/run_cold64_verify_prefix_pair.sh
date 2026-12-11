@@ -10,6 +10,7 @@ legacy=$(realpath -e "$5")
 recipe=$(realpath -e "$6")
 tail_args=()
 arms=(global scoped)
+prior_formal=
 case "${7:-}" in
     "") ;;
     --native-tail) tail_args=(--native-tail) ;;
@@ -18,6 +19,7 @@ case "${7:-}" in
         ;;
     --native-first-draft-trace)
         tail_args=(--native-tail --first-draft-source "$(realpath -e "$8")")
+        if [[ -n "${9:-}" ]]; then prior_formal=$(realpath -e "$9"); fi
         ;;
     --resume-native-scoped)
         tail_args=(--native-tail)
@@ -37,6 +39,17 @@ finish() {
 trap finish EXIT
 trap 'exit 143' TERM
 sha256sum --check --strict --quiet SHA256SUMS
+if [[ -n "$prior_formal" ]]; then
+    printf 'waiting-for-prior-formal-release\n' >pair.phase
+    pid=$(cat "$prior_formal/trial.pid")
+    deadline=$((SECONDS + 3600))
+    until [[ -s "$prior_formal/trial.exit" ]]; do
+        ps -p "$pid" -o args= | grep -Fq "$prior_formal/" || [[ -s "$prior_formal/trial.exit" ]] || exit 76
+        (( SECONDS < deadline )) || exit 75
+        sleep 20
+    done
+    [[ $(cat "$prior_formal/trial.exit") == 0 ]]
+fi
 if [[ "${7:-}" == --resume-native-scoped ]]; then
     [[ $(cat "$previous/pair.exit") == 1 ]]
     global_stage=$(realpath -e "$(cat "$previous/global.path")")
