@@ -10,6 +10,7 @@ pool=$(realpath -e "$5")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$6")
 engram=$(realpath -e "$7")
+source_run=${8:-}
 [[ "$stage" == "$root/pr3011-cold-tier."* && $(dirname "$runner") == "$root" ]]
 [[ "$engram" == "$root/"* && -d "$root/datasets-verified" ]]
 cd "$stage"
@@ -32,8 +33,22 @@ package="$root/reference-images/xllm-a3-pr3011/package"
 python3 -B prepare_pr3011_eager_mega_moe.py "$package/xllm/python/models/deepseek_v41.py" deepseek_v41.py
 [[ $(sha256sum deepseek_v41.py | cut -d' ' -f1) == 621532fa99dbc5cf139023361f55cc11d27b42319a2cd34b10dfb106872d282b ]]
 
-# Use an empty compile cache on this host, with scoring guarded by the existing runner.
 unset TASK18_XLLM_PR3011_TRITON_SEED TASK18_XLLM_PR3011_KV_HEADROOM
+if [[ -n "$source_run" ]]; then
+    source_run=$(realpath -e "$source_run")
+    [[ "$source_run" == "$root/xllm-a3-pr3011-run."* && -s "$source_run/container.id" ]]
+    [[ $(docker inspect --format '{{.State.Running}}' "$(cat "$source_run/container.id")" 2>/dev/null || true) != true ]]
+    initial="$source_run/aisbench/compile_flagged_attempts/warmup_65536_try1/warmup_65536_validated.json"
+    mkdir runtime
+    {
+        printf '%s  xllm\n' 19105e29463a5cf698fc2b0e781b1fc27fa92e4cd9bc7ff36cbcd759f7e48cda
+        sha256sum "$root/reference-images/xllm-a3-pr3011/package-files.sha256" "$engram" \
+                  "$root/launch_xllm_pr2844_ranks.sh" deepseek_v41.py
+    } >runtime/runtime.sha256
+    python3 -B stage_triton_warmup_seed.py seal "$source_run" "$initial" runtime triton-seed >seed-receipt.json.next
+    mv -- seed-receipt.json.next seed-receipt.json
+    export TASK18_XLLM_PR3011_TRITON_SEED="$stage"
+fi
 export XLLM_RUNTIME_PROFILE=pr3011 TASK18_XLLM_DEVICE_WAIT_SECONDS=900
 export TASK18_XLLM_PR3011_RUN_STAGE="$stage" TASK18_XLLM_PR3011_ENGRAM_GATE_OVERLAY="$engram"
 export TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY="$stage/deepseek_v41.py"
