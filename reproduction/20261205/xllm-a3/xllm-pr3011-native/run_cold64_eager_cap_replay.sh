@@ -13,6 +13,8 @@ engram=$(realpath -e "$7")
 source_run=${8:-}
 kv_bytes=${9:-6442450944}
 [[ "$kv_bytes" == 6442450944 || "$kv_bytes" == 5905580032 ]]
+eager_rows=${10:-2048}
+[[ "$eager_rows" == 2048 || "$eager_rows" == 1024 ]]
 [[ "$stage" == "$root/pr3011-cold-tier."* && $(dirname "$runner") == "$root" ]]
 [[ "$engram" == "$root/"* && -d "$root/datasets-verified" ]]
 cd "$stage"
@@ -34,6 +36,9 @@ package="$root/reference-images/xllm-a3-pr3011/package"
 [[ $(sha256sum "$engram" | cut -d' ' -f1) == 8b6a7d18e52cacff9e79c01a86e99e0ff992b04e5deb8fd2458171f00807d603 ]]
 python3 -B prepare_pr3011_eager_mega_moe.py "$package/xllm/python/models/deepseek_v41.py" deepseek_v41.py
 [[ $(sha256sum deepseek_v41.py | cut -d' ' -f1) == 621532fa99dbc5cf139023361f55cc11d27b42319a2cd34b10dfb106872d282b ]]
+if [[ "$eager_rows" == 1024 ]]; then
+    python3 -B reduce_eager_megamoe_cap.py deepseek_v41.py
+fi
 
 unset TASK18_XLLM_PR3011_TRITON_SEED TASK18_XLLM_PR3011_KV_HEADROOM
 if [[ -n "$source_run" ]]; then
@@ -57,6 +62,6 @@ fi
 export XLLM_RUNTIME_PROFILE=pr3011 TASK18_XLLM_DEVICE_WAIT_SECONDS=900
 export TASK18_XLLM_PR3011_RUN_STAGE="$stage" TASK18_XLLM_PR3011_ENGRAM_GATE_OVERLAY="$engram"
 export TASK18_XLLM_PR3011_MEGA_MOE_OVERLAY="$stage/deepseek_v41.py"
-printf 'cold64-cap2048-kv-%s\n' "$kv_bytes" >tier.phase
+printf 'cold64-cap%s-kv-%s\n' "$eager_rows" "$kv_bytes" >tier.phase
 bash "$runner" "$model" "$pool" "$root/log/cold32-benchmark.lock" 65536
 printf 'complete\n' >tier.phase

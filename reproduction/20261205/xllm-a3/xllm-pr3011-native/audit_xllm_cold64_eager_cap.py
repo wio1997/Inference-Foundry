@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import re
 from runpy import run_path
 import shlex
 import statistics
@@ -24,7 +25,7 @@ def summarize_latency(timestamps):
     }
 
 
-def audit(run, reference_tools, receipt_tool, reference, kv_bytes):
+def audit(run, reference_tools, receipt_tool, reference, kv_bytes, eager_rows):
     load_times = run_path(str(reference_tools / "analyze_stream_timeline.py"))["load_times"]
     inspect_phase = run_path(str(receipt_tool))["inspect_phase"]
     root = run.resolve(strict=True) / "aisbench"
@@ -72,6 +73,14 @@ def audit(run, reference_tools, receipt_tool, reference, kv_bytes):
     for rank in range(16):
         args = shlex.split((run / f"rank-{rank}.argv").read_text())
         assert f"--max_cache_size={kv_bytes}" in args and "--num_speculative_tokens=4" in args
+    witnessed = []
+    for rank in range(16):
+        log = (run / f"rank-{rank}.log").read_bytes()
+        entries = re.findall(rb"TASK18_EAGER_MEGA_MOE dispatch_rows=(\d+) call_rows=(\d+) capacity=(\d+)", log)
+        for dispatch, call, cap in entries:
+            assert int(cap) == eager_rows and int(call) == min(int(dispatch), eager_rows)
+            witnessed.append(rank)
+    assert witnessed
     formal["latency_ms"] = {key: round(value, 1) for key, value in latency.items()}
     prior = json.loads(reference.read_bytes())
     assert prior["input_tokens"] == 65536 and prior["engine"] == "vllm-ascend-0.34.0rc1-a3"
@@ -79,8 +88,10 @@ def audit(run, reference_tools, receipt_tool, reference, kv_bytes):
     difference = {k: (ours[k] / prior["metrics"][k] - 1) * 100 for k in ours}
     return {
         "engine": "xllm",
-        "scope": "910C ARM64 cold 64K with eager MegaMoE capped at 2048 rows.",
+        "scope": "910C ARM64 cold 64K with a bounded eager MegaMoE dispatch.",
         "kv_bytes_per_rank": kv_bytes,
+        "eager_megamoe_rows": eager_rows,
+        "eager_megamoe_witness_ranks": sorted(set(witnessed)),
         "phases": phases,
         "draft_smoke_sha256": sha256(raw_draft).hexdigest(),
         "same_host_reference": prior,
@@ -99,5 +110,6 @@ if __name__ == "__main__":
     parser.add_argument("receipt_tool", type=Path)
     parser.add_argument("reference", type=Path)
     parser.add_argument("--kv-bytes", type=int, choices=(6442450944, 5905580032), default=6442450944)
+    parser.add_argument("--eager-rows", type=int, choices=(1024, 2048), default=2048)
     args = parser.parse_args()
-    print(json.dumps(audit(args.run, args.reference_tools, args.receipt_tool, args.reference, args.kv_bytes), indent=2))
+    print(json.dumps(audit(args.run, args.reference_tools, args.receipt_tool, args.reference, args.kv_bytes, args.eager_rows), indent=2))
