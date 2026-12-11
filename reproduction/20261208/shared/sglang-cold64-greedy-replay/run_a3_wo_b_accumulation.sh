@@ -15,8 +15,8 @@ case "${5:-}" in
     verify-widths) probe=(--rows 5 10 15) ;;
     draft-widths) probe=(--rows 4 8 12 16 --weight mtp.0.attn.wo_b.weight) ;;
     draft-widths-explicit)
-        probe=(--rows 4 8 12 16 --weight mtp.0.attn.wo_b.weight)
-        runtime=(-v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro)
+        probe=(--rows 4 8 12 16 --weight "${6:-mtp.0.attn.wo_b.weight}")
+        runtime=(--privileged --cap-add IPC_LOCK --ipc host -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro)
         for device in /dev/davinci{0..15} /dev/davinci_manager /dev/devmm_svm /dev/hisi_hdc; do
             [[ -c "$device" ]]
             runtime+=(--device "$device")
@@ -48,7 +48,8 @@ image=sha256:08367522c4f9803fb876808c2cd4afe459e7e2b0adaab5a0daf36061edf8e517
 [[ $(docker image inspect --format '{{.Id}} {{.Architecture}}' "$image") == "$image arm64" ]]
 output="$job/results"
 mkdir -p "$output/ascend"
-name="task18-a3-wo-b-collectives-${job##*.}"
+leaf=${job##*/}
+name="task18-a3-wo-b-collectives-${leaf##*.}"
 printf '%s\n' "$name" >container.name
 printf 'running-wo-b-collectives\n' >run.phase
 status=0
