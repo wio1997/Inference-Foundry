@@ -17,9 +17,12 @@ FILES = ("probe_cold64_greedy_replay.py", "probe_cold64_verify_prefix.py")
 WORST_SCOPED_REFILL = "5eb392644a94021cf31fca711becf37ecd27c681d26adceb498273e4969d21f3"
 
 
-def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu=False):
-    if target_verify_aicpu and not (scoped and native_tail):
-        raise ValueError("Target Verify group replay requires the scoped native-tail configuration")
+def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu=False,
+            draft_wob_source=None):
+    if (target_verify_aicpu or draft_wob_source) and not (scoped and native_tail):
+        raise ValueError("Phase-specific group replay requires the scoped native-tail configuration")
+    if target_verify_aicpu and draft_wob_source:
+        raise ValueError("Choose a single reduction phase for the replay")
     proof = stage(control, destination, CONTROL, LAUNCH, INPUTS, row_scatter=False,
                   scoped_all_reduce=scoped)
     directory = destination / "runtime/greedy-replay"
@@ -57,6 +60,32 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
         assert not any(arg.startswith("SGLANG_DSPARK_DEBUG_DUMP=") for arg in command)
         position = command.index(IMAGE)
         command[position:position] = ["-e", "SGLANG_DSPARK_DEBUG_DUMP=core,reqs"]
+        if draft_wob_source:
+            from prepare_cold64_draft_wob_aicpu import DRAFT_DESTINATION, DRAFT_MODEL_PIN, bind_draft_wob
+            from prepare_cold64_target_verify_aicpu import bind_scoped_graph_hc
+
+            assert digest(draft_wob_source) == DRAFT_MODEL_PIN
+            mounts = {Path(arg.split(":", 1)[0]) for i, arg in enumerate(command)
+                      if i > 0 and command[i - 1] == "-v" and arg.endswith(f":{DRAFT_DESTINATION}:ro")}
+            if mounts:
+                patched_draft, = mounts
+                patched_draft.resolve(strict=True).relative_to(destination)
+                assert not patched_draft.is_symlink() and digest(patched_draft) == DRAFT_MODEL_PIN
+            else:
+                patched_draft = directory / Path(DRAFT_DESTINATION).name
+                command[position:position] = ["-v", f"{patched_draft}:{DRAFT_DESTINATION}:ro"]
+            source = bind_draft_wob(draft_wob_source.read_text())
+            compile(source, patched_draft.name, "exec")
+            patched_draft.write_text(source)
+            relative, = (name for name in proof["changed_files"] if Path(name).name == "hc_row_shard.py")
+            hc = destination / relative
+            assert digest(hc) == proof["changed_files"][relative]
+            source = bind_scoped_graph_hc(hc.read_text(), draft_wob=True)
+            compile(source, hc.name, "exec")
+            hc.write_text(source)
+            proof["changed_files"][relative] = digest(hc)
+            proof["changed_files"][patched_draft.relative_to(destination).as_posix()] = digest(patched_draft)
+            changed.extend((hc, patched_draft))
         launcher.write_text(shlex.join(command) + "\n")
         review = destination / "launch-review.json"
         details = json.loads(review.read_bytes())
@@ -71,6 +100,7 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
     subprocess.run(["sha256sum", "-c", "--strict", "--quiet", manifest.name], cwd=destination, check=True)
     return {**proof, "scope": "Direct-DP cold DSpark replay outside formal scoring.",
             "native_tail_dump": native_tail, "target_verify_aicpu": target_verify_aicpu,
+            "draft_wob_aicpu": draft_wob_source is not None,
             "workload_sha256": digest(directory / workload)}
 
 
@@ -81,7 +111,8 @@ if __name__ == "__main__":
     p.add_argument("--scoped", action="store_true")
     p.add_argument("--native-tail", action="store_true")
     p.add_argument("--target-verify-aicpu", action="store_true")
+    p.add_argument("--draft-wob-source", type=Path)
     a = p.parse_args()
     print(json.dumps(prepare(a.control.resolve(strict=True), a.destination.resolve(strict=True),
-                             a.scoped, a.native_tail, a.target_verify_aicpu),
+                             a.scoped, a.native_tail, a.target_verify_aicpu, a.draft_wob_source),
                      indent=2))

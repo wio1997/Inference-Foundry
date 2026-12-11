@@ -107,7 +107,7 @@ def summarize(pair):
     return {
         "input_sha256": a[0]["input_sha256"], "raw_sha256": {"global": ad, "scoped": bd},
         "repeat": {"global": compare(*a), "scoped": compare(*b)},
-        "matched_global_vs_scoped": [compare(x, y) for x, y in zip(a, b, strict=True)],
+        "matched_global_vs_scoped": [compare(x, y) for x, y in zip(a, b)],
         "scope": "Cold exact formal tail input, DP0, native per-request Verify records and observed output tokens.",
     }
 

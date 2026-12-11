@@ -8,6 +8,14 @@ comparison=$(realpath -e "$3")
 pool=$(realpath -e "$4")
 legacy=$(realpath -e "$5")
 recipe=$(realpath -e "$6")
+phase_args=(--target-verify-aicpu)
+marker=TASK18_SCOPED_TARGET_VERIFY_REDUCTION
+phase=target-verify-aicpu
+if [[ -n "${7:-}" ]]; then
+    phase_args=(--draft-wob-source "$(realpath -e "$7")")
+    marker=TASK18_SCOPED_DRAFT_WOB_REDUCTION
+    phase=draft-wob-aicpu
+fi
 cd "$job"
 exec {guard}>run.lock
 flock -n "$guard"
@@ -24,10 +32,10 @@ sha256sum --check --strict --quiet SHA256SUMS
 
 candidate=$(mktemp -d "$job/candidate.XXXXXX")
 printf '%s\n' "$candidate" >candidate.path
-printf 'staging-target-verify-aicpu\n' >run.phase
+printf 'staging-%s\n' "$phase" >run.phase
 python3 -B "$job/stage_cold64_verify_prefix.py" "$control" "$candidate" \
-    --scoped --native-tail --target-verify-aicpu >launch-contrast.json
-printf 'running-target-verify-aicpu\n' >run.phase
+    --scoped --native-tail "${phase_args[@]}" >launch-contrast.json
+printf 'running-%s\n' "$phase" >run.phase
 bash "$candidate/run_sglang_a3_tail_formal.sh" "$candidate" "$control/smoke-reference" \
     "$pool" "$legacy" "$recipe" "" 65536 >diagnostic.log 2>&1 &
 child=$!
@@ -36,14 +44,14 @@ wait "$child"
 trap 'exit 143' TERM
 [[ $(cat "$candidate/formal.exit") == 0 ]]
 cmp -- "$control/fixed-answer-65536.json" "$candidate/fixed-answer-65536.json"
-python3 -B - "$candidate/runtime/baseline/sglang/server.log" <<'PY'
+python3 -B - "$candidate/runtime/baseline/sglang/server.log" "$marker" <<'PY'
 from pathlib import Path
 import re
 import sys
 log = Path(sys.argv[1]).read_bytes()
-pattern = rb"TASK18_SCOPED_TARGET_VERIFY_REDUCTION rank=(\d+) rows=(\d+)"
+pattern = sys.argv[2].encode() + rb" rank=(\d+) rows=(\d+)"
 records = [(int(rank), int(rows)) for rank, rows in re.findall(pattern, log)]
 assert {rank for rank, _ in records} == set(range(16)), records
 assert all(rows > 0 for _, rows in records)
 PY
-printf 'target-verify-aicpu-replay-verified\n' >run.phase
+printf '%s-replay-verified\n' "$phase" >run.phase

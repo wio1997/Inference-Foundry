@@ -40,7 +40,7 @@ def bind_verify_model(text):
     return "".join(lines)
 
 
-def bind_verify_hc(text):
+def bind_scoped_graph_hc(text, *, draft_wob=False):
     anchor = "    assert _AICPU_ROW_GROUP is not None\n    logging.getLogger(__name__).warning(\n"
     assert text.count(anchor) == 1
     text = text.replace(anchor, """    assert _AICPU_ROW_GROUP is not None
@@ -51,23 +51,31 @@ def bind_verify_hc(text):
 """, 1)
     anchor = "@dataclass(frozen=True)\nclass RowLayout:"
     assert text.count(anchor) == 1
-    return text.replace(anchor, """_TARGET_VERIFY_REDUCE_LOGGED = False
+    function = "aicpu_draft_wob_all_reduce" if draft_wob else "aicpu_target_verify_all_reduce"
+    marker = "TASK18_SCOPED_DRAFT_WOB_REDUCTION" if draft_wob else "TASK18_SCOPED_TARGET_VERIFY_REDUCTION"
+    return text.replace(anchor, f"""_GRAPH_AICPU_REDUCE_LOGGED = False
 
 
-def aicpu_target_verify_all_reduce(partial):
-    global _TARGET_VERIFY_REDUCE_LOGGED
+def {function}(partial):
+    global _GRAPH_AICPU_REDUCE_LOGGED
     assert _AICPU_ROW_GROUP is not None
     assert partial.dtype == torch.bfloat16
-    if not _TARGET_VERIFY_REDUCE_LOGGED:
+    if not _GRAPH_AICPU_REDUCE_LOGGED:
+        from sglang.srt.runtime_context import get_parallel
+        assert list(get_parallel().attn_tp_group.ranks) == dist.get_process_group_ranks(_AICPU_ROW_GROUP)
         logging.getLogger(__name__).warning(
-            'TASK18_SCOPED_TARGET_VERIFY_REDUCTION rank=%s rows=%s', dist.get_rank(), partial.shape[0],
+            '{marker} rank=%s rows=%s', dist.get_rank(), partial.shape[0],
         )
-        _TARGET_VERIFY_REDUCE_LOGGED = True
+        _GRAPH_AICPU_REDUCE_LOGGED = True
     dist.all_reduce(partial, group=_AICPU_ROW_GROUP)
     return partial
 
 
 """ + anchor, 1)
+
+
+def bind_verify_hc(text):
+    return bind_scoped_graph_hc(text)
 
 
 def prepare(model, hc):
