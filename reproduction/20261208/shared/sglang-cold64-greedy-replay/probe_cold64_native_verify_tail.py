@@ -43,9 +43,13 @@ def run(fixtures, output):
     prompt = json.loads(fixtures.read_bytes())["prompts"][0]
     text, key = prompt["text"], prompt["input_sha256"]
     assert sha256(serialized_prompt(text)).hexdigest() == key and not output.exists()
+    visible_output = output.with_name("visible-samples.jsonl")
+    assert not visible_output.exists()
     opener = build_opener(ProxyHandler({}))
     for repeat in (1, 2):
         measured = progress(opener, text, key, 0, repeat, output_tokens=OUTPUT)
+        with visible_output.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(measured) + "\n")
         native = native_records(opener, measured["request_id"])
         measured["native_verify"] = native
         measured["native_verify_count_matches_terminal"] = len(native) == measured["verify_rounds"]
@@ -53,7 +57,8 @@ def run(fixtures, output):
         with output.open("a", encoding="utf-8") as file:
             file.write(json.dumps(measured) + "\n")
     return {"input_sha256": key, "output_tokens": OUTPUT, "requests": 2,
-            "samples_sha256": sha256(output.read_bytes()).hexdigest()}
+            "samples_sha256": sha256(output.read_bytes()).hexdigest(),
+            "visible_samples_sha256": sha256(visible_output.read_bytes()).hexdigest()}
 
 
 if __name__ == "__main__":

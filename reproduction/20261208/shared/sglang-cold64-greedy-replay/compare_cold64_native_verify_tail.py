@@ -5,14 +5,15 @@ from collections import Counter
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
+import shlex
 
 
 FIELDS = ("prefix_len", "verify_len", "acc_len", "correct_drafts", "cap_trim", "bonus_token", "draft_tokens")
 PROFILE = 65536
 
 
-def arm(pair, name):
-    directory = Path((pair / f"{name}.path").read_text().strip())
+def read_arm(directory):
     assert (directory / "formal.exit").read_text().strip() == "0"
     raw = (directory / "runtime/greedy-replay/samples.jsonl").read_bytes()
     metadata = json.loads((directory / "greedy-replay.json").read_bytes())
@@ -21,7 +22,18 @@ def arm(pair, name):
     rows = [json.loads(line) for line in raw.splitlines()]
     assert len(rows) == 2 and [r["occurrence"] for r in rows] == [1, 2]
     assert all(r["dp"] == 0 and r["input_sha256"] == metadata["input_sha256"] for r in rows)
+    if "visible_samples_sha256" in metadata:
+        visible = (directory / "runtime/greedy-replay/visible-samples.jsonl").read_bytes()
+        assert sha256(visible).hexdigest() == metadata["visible_samples_sha256"]
+        completed = [json.loads(line) for line in visible.splitlines()]
+        assert len(completed) == len(rows)
+        assert all(all(final[key] == value for key, value in early.items())
+                   for early, final in zip(completed, rows))
     return rows, digest
+
+
+def arm(pair, name):
+    return read_arm(Path((pair / f"{name}.path").read_text().strip()))
 
 
 def check_native_commits(request):
@@ -101,18 +113,45 @@ def compare(left, right):
     }
 
 
-def summarize(pair):
+def summarize(pair, draft_job=None):
     assert (pair / "pair.exit").read_text().strip() == "0"
     (a, ad), (b, bd) = (arm(pair, name) for name in ("global", "scoped"))
-    return {
+    proof = {
         "input_sha256": a[0]["input_sha256"], "raw_sha256": {"global": ad, "scoped": bd},
         "repeat": {"global": compare(*a), "scoped": compare(*b)},
         "matched_global_vs_scoped": [compare(x, y) for x, y in zip(a, b)],
         "scope": "Cold exact formal tail input, DP0, native per-request Verify records and observed output tokens.",
     }
+    if draft_job is not None:
+        from stage_cold64_layer_replay import normalized_launch
+
+        assert (draft_job / "run.exit").read_text().strip() == "0"
+        control = Path((pair / "scoped.path").read_text().strip())
+        candidate = Path((draft_job / "candidate.path").read_text().strip())
+        startup = json.loads((draft_job / "launch-contrast.json").read_bytes())
+        assert startup["draft_wob_aicpu"] and not startup["target_verify_aicpu"]
+        old, new = (normalized_launch(shlex.split((d / "launch.sh").read_text()), d)
+                    for d in (control, candidate))
+        assert old == new
+        assert (control / "fixed-answer-65536.json").read_bytes() == (candidate / "fixed-answer-65536.json").read_bytes()
+        log = (candidate / "runtime/baseline/sglang/server.log").read_bytes()
+        pattern = rb"TASK18_SCOPED_DRAFT_WOB_REDUCTION rank=(\d+) rows=(\d+)"
+        hits = {int(rank): int(rows) for rank, rows in re.findall(pattern, log)}
+        assert set(hits) == set(range(16)) and all(rows > 0 for rows in hits.values())
+        current, digest = read_arm(candidate)
+        proof["draft_wob"] = {
+            "raw_sha256": digest, "verify_candidate_launch_sha256": startup["candidate_launch_sha256"],
+            "captured_or_eager_callback_rows_by_rank": hits,
+            "repeat": compare(*current),
+            "matched_scoped_vs_draft": [compare(x, y) for x, y in zip(b, current)],
+            "matched_global_vs_draft": [compare(x, y) for x, y in zip(a, current)],
+        }
+    return proof
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("pair", type=Path)
-    print(json.dumps(summarize(p.parse_args().pair), indent=2, allow_nan=False))
+    p.add_argument("--draft-job", type=Path)
+    a = p.parse_args()
+    print(json.dumps(summarize(a.pair, a.draft_job), indent=2, allow_nan=False))
