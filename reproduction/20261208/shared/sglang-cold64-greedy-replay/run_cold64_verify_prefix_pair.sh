@@ -16,6 +16,9 @@ case "${7:-}" in
     --native-prefill-kv-trace)
         tail_args=(--native-tail --prefill-kv-source "$(realpath -e "$8")")
         ;;
+    --native-first-draft-trace)
+        tail_args=(--native-tail --first-draft-source "$(realpath -e "$8")")
+        ;;
     --resume-native-scoped)
         tail_args=(--native-tail)
         arms=(scoped)

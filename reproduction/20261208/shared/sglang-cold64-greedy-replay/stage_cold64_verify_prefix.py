@@ -18,14 +18,16 @@ WORST_SCOPED_REFILL = "5eb392644a94021cf31fca711becf37ecd27c681d26adceb498273e49
 
 
 def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu=False,
-            draft_wob_source=None, prefill_kv_source=None, target_verify_fp32=False):
+            draft_wob_source=None, prefill_kv_source=None, target_verify_fp32=False,
+            first_draft_source=None):
     reduction_variants = sum(map(bool, (target_verify_aicpu, target_verify_fp32, draft_wob_source)))
     if reduction_variants and not (scoped and native_tail):
         raise ValueError("Phase-specific reduction replay requires the scoped native-tail configuration")
     if reduction_variants > 1:
         raise ValueError("Choose a single reduction change for the replay")
-    if prefill_kv_source and (not native_tail or reduction_variants):
-        raise ValueError("The KV comparison needs the unmodified native-tail reduction arms")
+    taps = sum(map(bool, (prefill_kv_source, first_draft_source)))
+    if taps and (not native_tail or reduction_variants or taps > 1):
+        raise ValueError("Choose one observation on the unmodified native-tail reduction arms")
     proof = stage(control, destination, CONTROL, LAUNCH, INPUTS, row_scatter=False,
                   scoped_all_reduce=scoped)
     directory = destination / "runtime/greedy-replay"
@@ -67,6 +69,15 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
         assert not any(arg.startswith("SGLANG_DSPARK_DEBUG_DUMP=") for arg in command)
         position = command.index(IMAGE)
         command[position:position] = ["-e", "SGLANG_DSPARK_DEBUG_DUMP=core,reqs"]
+        if first_draft_source:
+            from prepare_cold64_first_draft_boundary import DESTINATION, bind_first_draft_boundary
+
+            assert not any(arg.endswith(f":{DESTINATION}:ro") for arg in command)
+            staged_proposal = directory / Path(DESTINATION).name
+            staged_proposal.write_text(bind_first_draft_boundary(first_draft_source.read_bytes()))
+            command[position:position] = ["-v", f"{staged_proposal}:{DESTINATION}:ro"]
+            proof["changed_files"][staged_proposal.relative_to(destination).as_posix()] = digest(staged_proposal)
+            changed.append(staged_proposal)
         if draft_wob_source or prefill_kv_source:
             from prepare_cold64_draft_wob_aicpu import DRAFT_DESTINATION, DRAFT_MODEL_PIN
 
@@ -121,6 +132,7 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
             "target_verify_fp32": target_verify_fp32,
             "draft_wob_aicpu": draft_wob_source is not None,
             "prefill_kv_trace": prefill_kv_source is not None,
+            "first_draft_trace": first_draft_source is not None,
             "workload_sha256": digest(directory / workload)}
 
 
@@ -134,8 +146,9 @@ if __name__ == "__main__":
     p.add_argument("--target-verify-fp32", action="store_true")
     p.add_argument("--draft-wob-source", type=Path)
     p.add_argument("--prefill-kv-source", type=Path)
+    p.add_argument("--first-draft-source", type=Path)
     a = p.parse_args()
     print(json.dumps(prepare(a.control.resolve(strict=True), a.destination.resolve(strict=True),
                              a.scoped, a.native_tail, a.target_verify_aicpu, a.draft_wob_source,
-                             a.prefill_kv_source, a.target_verify_fp32),
+                             a.prefill_kv_source, a.target_verify_fp32, a.first_draft_source),
                      indent=2))
