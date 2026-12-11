@@ -11,7 +11,11 @@ recipe=$(realpath -e "$6")
 phase_args=(--target-verify-aicpu)
 marker=TASK18_SCOPED_TARGET_VERIFY_REDUCTION
 phase=target-verify-aicpu
-if [[ -n "${7:-}" ]]; then
+if [[ "${7:-}" == --target-verify-fp32 ]]; then
+    phase_args=(--target-verify-fp32)
+    marker=TASK18_FP32_TARGET_VERIFY_REDUCTION
+    phase=target-verify-fp32
+elif [[ -n "${7:-}" ]]; then
     phase_args=(--draft-wob-source "$(realpath -e "$7")")
     marker=TASK18_SCOPED_DRAFT_WOB_REDUCTION
     phase=draft-wob-aicpu
@@ -53,5 +57,7 @@ pattern = sys.argv[2].encode() + rb" rank=(\d+) rows=(\d+)"
 records = [(int(rank), int(rows)) for rank, rows in re.findall(pattern, log)]
 assert {rank for rank, _ in records} == set(range(16)), records
 assert all(rows > 0 for _, rows in records)
+if sys.argv[2] == "TASK18_FP32_TARGET_VERIFY_REDUCTION":
+    assert all(rows in (5, 10, 15, 20) for _, rows in records), records
 PY
 printf '%s-replay-verified\n' "$phase" >run.phase

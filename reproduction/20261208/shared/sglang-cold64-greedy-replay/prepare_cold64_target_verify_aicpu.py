@@ -7,9 +7,25 @@ import json
 from pathlib import Path
 
 
-def bind_verify_model(text):
+def bind_verify_model(text, *, wire_fp32=False):
     cls, = (n for n in ast.parse(text).body if isinstance(n, ast.ClassDef) and n.name == "MQALayer")
     lines = text.splitlines(keepends=True)
+    reduction = (
+        "            if target_verify_reduce:\n"
+        "                from hc_row_shard import aicpu_target_verify_all_reduce\n"
+        "                o = aicpu_target_verify_all_reduce(o)\n"
+        "            else:\n"
+        "                o = attn_tp_all_reduce(o)\n"
+    )
+    if wire_fp32:
+        reduction = (
+            "            if target_verify_reduce and o.shape[0] in (5, 10, 15, 20):\n"
+            "                from hc_row_shard import mark_fp32_target_verify\n"
+            "                mark_fp32_target_verify(o.shape[0])\n"
+            "                o = attn_tp_all_reduce(o.float()).to(o.dtype)\n"
+            "            else:\n"
+            "                o = attn_tp_all_reduce(o)\n"
+        )
     edits = {
         "forward": (
             ("self._project_wo_b(o, defer_all_reduce, return_wo_b_partial=return_wo_b_partial)",
@@ -19,12 +35,7 @@ def bind_verify_model(text):
         "_project_wo_b": (
             ("*, return_wo_b_partial: bool = False):",
              "*, return_wo_b_partial: bool = False, target_verify_reduce: bool = False):", 1),
-            ("            o = attn_tp_all_reduce(o)\n",
-             "            if target_verify_reduce:\n"
-             "                from hc_row_shard import aicpu_target_verify_all_reduce\n"
-             "                o = aicpu_target_verify_all_reduce(o)\n"
-             "            else:\n"
-             "                o = attn_tp_all_reduce(o)\n", 1),
+            ("            o = attn_tp_all_reduce(o)\n", reduction, 1),
         ),
     }
     for node in reversed(cls.body):
@@ -76,6 +87,24 @@ def {function}(partial):
 
 def bind_verify_hc(text):
     return bind_scoped_graph_hc(text)
+
+
+def bind_verify_fp32_hc(text):
+    anchor = "@dataclass(frozen=True)\nclass RowLayout:"
+    assert text.count(anchor) == 1
+    marker = """_LOGGED_FP32_VERIFY = set()
+
+
+def mark_fp32_target_verify(rows):
+    if rows not in _LOGGED_FP32_VERIFY:
+        logging.getLogger(__name__).warning(
+            'TASK18_FP32_TARGET_VERIFY_REDUCTION rank=%s rows=%s', dist.get_rank(), rows,
+        )
+        _LOGGED_FP32_VERIFY.add(rows)
+
+
+"""
+    return text.replace(anchor, marker + anchor, 1)
 
 
 def prepare(model, hc):

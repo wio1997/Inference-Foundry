@@ -8,23 +8,23 @@ from statistics import median
 
 
 METHODS = ("aiv_bf16", "aiv_fp32", "aicpu_bf16")
-PROFILES = ("20", "128")
 
 
-def summarize(output):
+def summarize(output, profiles_to_read):
+    profiles_to_read = tuple(map(str, profiles_to_read))
     assert (output.parent / "run.exit").read_text().strip() == "0"
     sources, records = {}, []
     for rank in range(16):
         path = output / f"rank-{rank:02}.json"
         raw = path.read_bytes()
         data = json.loads(raw)
-        assert data["rank"] == rank and set(data["rows"]) == set(PROFILES)
+        assert data["rank"] == rank and set(data["rows"]) == set(profiles_to_read)
         sources[path.name] = sha256(raw).hexdigest()
         records.append(data)
     weight = [record["weight_sha256"] for record in records]
     assert len(set(weight[:4])) == 4 and weight == weight[:4] * 4
     profiles = {}
-    for rows in PROFILES:
+    for rows in profiles_to_read:
         assert all(set(record["rows"][rows]) == set(METHODS) for record in records)
         arms = {}
         for method in METHODS:
@@ -71,5 +71,8 @@ def summarize(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--rows", type=int, choices=(5, 10, 15, 20, 128), nargs="+", default=(20, 128))
     args = parser.parse_args()
-    print(json.dumps(summarize(args.output), indent=2, allow_nan=False))
+    if len(set(args.rows)) != len(args.rows):
+        parser.error("--rows must be unique")
+    print(json.dumps(summarize(args.output, args.rows), indent=2, allow_nan=False))

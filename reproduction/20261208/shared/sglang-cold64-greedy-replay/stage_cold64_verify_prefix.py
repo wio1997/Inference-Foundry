@@ -18,12 +18,13 @@ WORST_SCOPED_REFILL = "5eb392644a94021cf31fca711becf37ecd27c681d26adceb498273e49
 
 
 def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu=False,
-            draft_wob_source=None, prefill_kv_source=None):
-    if (target_verify_aicpu or draft_wob_source) and not (scoped and native_tail):
-        raise ValueError("Phase-specific group replay requires the scoped native-tail configuration")
-    if target_verify_aicpu and draft_wob_source:
-        raise ValueError("Choose a single reduction phase for the replay")
-    if prefill_kv_source and (not native_tail or target_verify_aicpu or draft_wob_source):
+            draft_wob_source=None, prefill_kv_source=None, target_verify_fp32=False):
+    reduction_variants = sum(map(bool, (target_verify_aicpu, target_verify_fp32, draft_wob_source)))
+    if reduction_variants and not (scoped and native_tail):
+        raise ValueError("Phase-specific reduction replay requires the scoped native-tail configuration")
+    if reduction_variants > 1:
+        raise ValueError("Choose a single reduction change for the replay")
+    if prefill_kv_source and (not native_tail or reduction_variants):
         raise ValueError("The KV comparison needs the unmodified native-tail reduction arms")
     proof = stage(control, destination, CONTROL, LAUNCH, INPUTS, row_scatter=False,
                   scoped_all_reduce=scoped)
@@ -44,14 +45,18 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
     manifest = destination / "inputs.sha256"
     entries = read_manifest(manifest)
     changed = [*(directory / name for name in files), fixture, shell]
-    if target_verify_aicpu:
-        from prepare_cold64_target_verify_aicpu import bind_verify_hc, bind_verify_model
+    if target_verify_aicpu or target_verify_fp32:
+        from prepare_cold64_target_verify_aicpu import bind_verify_fp32_hc, bind_verify_hc, bind_verify_model
 
-        for name, bind in (("deepseek_v4.py", bind_verify_model), ("hc_row_shard.py", bind_verify_hc)):
+        for name in ("deepseek_v4.py", "hc_row_shard.py"):
             relative, = (key for key in proof["changed_files"] if Path(key).name == name)
             path = destination / relative
             assert digest(path) == proof["changed_files"][relative]
-            patched = bind(path.read_text())
+            source = path.read_text()
+            if name == "deepseek_v4.py":
+                patched = bind_verify_model(source, wire_fp32=target_verify_fp32)
+            else:
+                patched = bind_verify_fp32_hc(source) if target_verify_fp32 else bind_verify_hc(source)
             compile(patched, name, "exec")
             path.write_text(patched)
             proof["changed_files"][relative] = digest(path)
@@ -113,6 +118,7 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
     subprocess.run(["sha256sum", "-c", "--strict", "--quiet", manifest.name], cwd=destination, check=True)
     return {**proof, "scope": "Direct-DP cold DSpark replay outside formal scoring.",
             "native_tail_dump": native_tail, "target_verify_aicpu": target_verify_aicpu,
+            "target_verify_fp32": target_verify_fp32,
             "draft_wob_aicpu": draft_wob_source is not None,
             "prefill_kv_trace": prefill_kv_source is not None,
             "workload_sha256": digest(directory / workload)}
@@ -125,10 +131,11 @@ if __name__ == "__main__":
     p.add_argument("--scoped", action="store_true")
     p.add_argument("--native-tail", action="store_true")
     p.add_argument("--target-verify-aicpu", action="store_true")
+    p.add_argument("--target-verify-fp32", action="store_true")
     p.add_argument("--draft-wob-source", type=Path)
     p.add_argument("--prefill-kv-source", type=Path)
     a = p.parse_args()
     print(json.dumps(prepare(a.control.resolve(strict=True), a.destination.resolve(strict=True),
                              a.scoped, a.native_tail, a.target_verify_aicpu, a.draft_wob_source,
-                             a.prefill_kv_source),
+                             a.prefill_kv_source, a.target_verify_fp32),
                      indent=2))

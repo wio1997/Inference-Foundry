@@ -105,7 +105,7 @@ def sample(weight, device, rank, rows, aiv, aicpu):
 
 
 @torch.inference_mode()
-def run(model, output):
+def run(model, output, row_counts):
     rank = int(os.environ["RANK"])
     device = torch.device("npu", int(os.environ["LOCAL_RANK"]))
     torch.npu.set_device(device)
@@ -114,7 +114,7 @@ def run(model, output):
     aiv, aicpu = groups(rank)
     weight, digest = load_weight(model, rank % TP, device)
     receipt = {"rank": rank, "weight_sha256": digest, "rows": {}}
-    for rows in (20, 128):
+    for rows in row_counts:
         receipt["rows"][rows] = sample(weight, device, rank, rows, aiv, aicpu)
     (output / f"rank-{rank:02}.json").write_text(json.dumps(receipt, indent=2, allow_nan=False) + "\n")
     dist.destroy_process_group()
@@ -124,5 +124,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--rows", type=int, choices=(5, 10, 15, 20, 128), nargs="+", default=(20, 128))
     arguments = parser.parse_args()
-    run(arguments.model, arguments.output)
+    if len(set(arguments.rows)) != len(arguments.rows):
+        parser.error("--rows must be unique")
+    run(arguments.model, arguments.output, arguments.rows)
