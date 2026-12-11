@@ -41,7 +41,7 @@ def summarize_activation(log, first, last):
     return intervals
 
 
-def audit(candidate, control, tools):
+def audit(candidate, control, tools, fresh_pair=None):
     assert (candidate / "formal.exit").read_text().strip() == "0"
     assert (control / "formal.exit").read_text().strip() == "0"
     proof = json.loads((candidate / "wide48-proof.json").read_bytes())
@@ -62,7 +62,15 @@ def audit(candidate, control, tools):
         evaluated[name], receipts[name] = read(accepted, load, 65536)
         by_phase[name] = phases(evaluated[name])
         metrics[name] = audit_helpers["latency"](accepted, sum(by_phase[name].values()))
-    assert receipts["compact_32k_chunk"] == BASE_ACCEPTED
+    if fresh_pair:
+        assert (fresh_pair / "pair.exit").read_text().strip() == "0"
+        binding = json.loads((fresh_pair / "fresh-wide48-pair.json").read_bytes())
+        assert control.resolve() == (fresh_pair / binding["narrow_stage"]).resolve()
+        assert candidate.resolve() == (fresh_pair / binding["wide_stage"]).resolve()
+        assert sha256((control / "launch.sh").read_bytes()).hexdigest() == binding["narrow_launch_sha256"]
+        assert sha256((candidate / "launch.sh").read_bytes()).hexdigest() == binding["wide_launch_sha256"]
+    else:
+        assert receipts["compact_32k_chunk"] == BASE_ACCEPTED
     a,b = evaluated.values()
     assert len(a) == 32 and a.keys() == b.keys()
     first_waves = [set(sorted(records,key=lambda key:records[key][0])[:16]) for records in (a,b)]
@@ -86,4 +94,5 @@ if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for key in ("candidate","control","tools"):
         p.add_argument(key,type=Path)
+    p.add_argument("--fresh-pair",type=Path)
     print(json.dumps(audit(**vars(p.parse_args())),indent=2,allow_nan=False))
