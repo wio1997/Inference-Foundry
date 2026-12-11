@@ -8,6 +8,7 @@ import shlex
 import subprocess
 
 from prepare_wide48_readiness_recovery import recover
+from rebind_staged_wide48_owner import AFTER, BEFORE, SOURCE, patched
 
 BASELINE_CAP = 1_100_000
 CANDIDATE_CAP = 800_000
@@ -18,6 +19,7 @@ INPUT_TOKENS = 65_536
 OUTPUT_TOKENS = 1_024
 CAP_FLAG = "--max-total-tokens"
 OOM_TRACE_SHA = "5d36bfc013ec476a8cf195f9521ac6b2f04047b44ea013ae42ffac296f5d3fcd"
+RUNTIME_EXPERT = "/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/moe/fuseep_dsv41.py"
 
 
 def digest(path):
@@ -67,10 +69,21 @@ def stage(previous, failed, output, archive, data, model, reference):
     launch_review = json.loads(review.read_bytes())
     launch_review["formal_launch_sha256"] = digest(launch)
     dump(review, launch_review)
+    owner = arm / SOURCE
+    if digest(owner) == BEFORE:
+        owner.write_bytes(patched(owner.read_bytes()))
+    assert digest(owner) == AFTER
+    runner = arm / "run_sglang_a3_tail_formal.sh"
+    runner_text = runner.read_text()
+    ready = 'python3 -B "$recipe/check_ready.py" --engine sglang --container "$name" >ready.json\n'
+    assert runner_text.count(ready) == 1
+    readback = (f'docker exec "$name" sha256sum {RUNTIME_EXPERT} >expert-actual.sha256\n'
+                f'[[ $(cut -d\' \' -f1 expert-actual.sha256) == {AFTER} ]]\n')
+    runner.write_text(runner_text.replace(ready, ready + readback, 1))
     manifest = arm / "inputs.sha256"
     pins = {path.strip(): checksum for checksum, path in
             (line.split(maxsplit=1) for line in manifest.read_text().splitlines())}
-    pins.update({p.name: digest(p) for p in (launch, review)})
+    pins.update({p.relative_to(arm).as_posix(): digest(p) for p in (launch, review, owner, runner)})
     manifest.write_text("".join(f"{pins[path]}  {path}\n" for path in sorted(pins)))
     wide_proof = arm / "wide48-proof.json"
     arm_proof = json.loads(wide_proof.read_bytes())
@@ -80,10 +93,13 @@ def stage(previous, failed, output, archive, data, model, reference):
                 "scope": "Cold 64K viability with additional KV headroom before cap-matched comparison."}
     arm_proof.update(formal_launch_sha256=digest(launch), input_manifest_sha256=digest(manifest),
                      kv_capacity_experiment=capacity)
+    arm_proof["rendered_sources"][SOURCE] = AFTER
     dump(wide_proof, arm_proof)
     proof.update(wide_launch_sha256=digest(launch), kv_capacity_experiment=capacity)
+    proof["wide_sources"][SOURCE] = AFTER
     dump(output / "fresh-wide48-pair.json", proof)
     subprocess.run(["bash", "-n", launch.name], check=True, cwd=arm)
+    subprocess.run(["bash", "-n", runner.name], check=True, cwd=arm)
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], check=True, cwd=arm)
     return proof
 
