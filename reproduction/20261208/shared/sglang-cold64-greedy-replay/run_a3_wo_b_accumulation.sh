@@ -9,10 +9,19 @@ export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e "$4")
 settings=()
 probe=()
+runtime=(--runtime ascend)
 case "${5:-}" in
     "") ;;
     verify-widths) probe=(--rows 5 10 15) ;;
     draft-widths) probe=(--rows 4 8 12 16 --weight mtp.0.attn.wo_b.weight) ;;
+    draft-widths-explicit)
+        probe=(--rows 4 8 12 16 --weight mtp.0.attn.wo_b.weight)
+        runtime=(-v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro)
+        for device in /dev/davinci{0..15} /dev/davinci_manager /dev/devmm_svm /dev/hisi_hdc; do
+            [[ -c "$device" ]]
+            runtime+=(--device "$device")
+        done
+        ;;
     true) settings=(-e HCCL_DETERMINISTIC=true) ;;
     aicpu-group) probe=(--aicpu-group) ;;
     aicpu-group-64) probe=(--aicpu-group --aicpu-buffer-mib 64) ;;
@@ -43,7 +52,7 @@ name="task18-a3-wo-b-collectives-${job##*.}"
 printf '%s\n' "$name" >container.name
 printf 'running-wo-b-collectives\n' >run.phase
 status=0
-timeout --kill-after=30 550 docker run --rm --runtime ascend --network host --name "$name" \
+timeout --kill-after=30 550 docker run --rm "${runtime[@]}" --network host --name "$name" \
     --cpus=24 --memory=64g --ulimit core=0:0 --label task=TASK-18 --label "task18.run=$name" \
     -e ASCEND_VISIBLE_DEVICES=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 \
     -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
