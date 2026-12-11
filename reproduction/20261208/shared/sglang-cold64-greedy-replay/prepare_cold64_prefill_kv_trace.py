@@ -25,43 +25,24 @@ TRACE = '''
             raise RuntimeError("Expected the final 128 logical positions")
         if min(locations) < 0 or len(set(locations)) != 128:
             raise RuntimeError("Expected one committed location per logical position")
-        layout = pool.get_swa_key_layout()
-        page_size = pool.get_swa_key_page_size()
-        if pool.swa_page_size != page_size:
-            raise RuntimeError("Draft KV writer and accessor disagree on the page size")
-
-        page_ids = sorted({loc // page_size for loc in locations})
-        page_index = {page: index for index, page in enumerate(page_ids)}
         stage_digests = []
         for stage, kv in zip(self.stages, kvs, strict=True):
             layer_id = stage.self_attn.layer_id
             cache = pool.get_swa_raw_buffer(layer_id)
-            if cache.dtype != torch.uint8 or cache.ndim != 2:
-                raise RuntimeError("Expected two-dimensional packed draft KV pages")
-            if cache.shape[1] < layout.page_bytes(page_size):
-                raise RuntimeError("Draft KV pages are shorter than the configured layout")
-            pages = cache.index_select(
-                0, torch.tensor(page_ids, dtype=torch.long, device=cache.device)
-            ).cpu().numpy()
-            data = hashlib.sha256()
-            scales = hashlib.sha256()
-            scale_bytes = 7 if layout.value == "v4" else layout.scale_bytes
-            for location in locations:
-                page, row = divmod(location, page_size)
-                packed = pages[page_index[page]]
-                if layout.is_interleaved:
-                    data_offset = row * layout.bytes_per_token
-                    scale_offset = data_offset + layout.data_bytes
-                else:
-                    data_offset = row * layout.data_bytes
-                    scale_offset = page_size * layout.data_bytes + row * layout.scale_bytes
-                data.update(packed[data_offset:data_offset + layout.data_bytes].tobytes())
-                scales.update(packed[scale_offset:scale_offset + scale_bytes].tobytes())
+            if cache.dtype != torch.bfloat16 or cache.ndim != 4 or cache.shape[2] != 1:
+                raise RuntimeError(
+                    f"Expected NPU BF16 PA_ND KV cache, got {cache.dtype} {tuple(cache.shape)}"
+                )
+            # Match the exact flat slot indexing in DSV4NPUTokenToKVPool.set_swa_buffer.
+            flat_cache = cache.flatten(0, 1)
+            if max(locations) >= flat_cache.shape[0]:
+                raise RuntimeError("Committed draft KV location exceeds the PA_ND view")
+            stored = flat_cache.index_select(0, swa_loc[-128:].to(torch.long))
             stage_digests.append({
                 "layer": layer_id,
+                "physical_page_size": cache.shape[1],
                 "projected_kv_sha256": digest(kv[-128:]),
-                "stored_data_sha256": data.hexdigest(),
-                "stored_scales_sha256": scales.hexdigest(),
+                "stored_bf16_kv_sha256": digest(stored),
             })
         sample = {
             "rank": torch.distributed.get_rank(),
@@ -69,8 +50,7 @@ TRACE = '''
             "committed_rows": len(locations),
             "target_hidden_sha256": digest(main_hidden[-128:]),
             "stages": stage_digests,
-            "layout": layout.value,
-            "page_size": page_size,
+            "layout": "bf16_pa_nd",
         }
         print("TASK18_DRAFT_PREFILL_KV " + json.dumps(sample, sort_keys=True), flush=True)
 

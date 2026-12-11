@@ -22,7 +22,7 @@ def read_snapshots(log):
         if marker:
             row = json.loads(payload)
             assert row["positions"] == [65408, 65535] and row["committed_rows"] == 128
-            assert row["stages"]
+            assert row["layout"] == "bf16_pa_nd" and row["stages"]
             rows[row["rank"]].append(row)
     assert len(rows) == 4 and all(len(items) == 2 for items in rows.values()), {
         rank: len(items) for rank, items in rows.items()
@@ -32,16 +32,16 @@ def read_snapshots(log):
 
 def compare_snapshots(left, right):
     assert left["rank"] == right["rank"]
-    assert left["layout"] == right["layout"] and left["page_size"] == right["page_size"]
-    assert [s["layer"] for s in left["stages"]] == [s["layer"] for s in right["stages"]]
+    assert left["layout"] == right["layout"] == "bf16_pa_nd"
+    layout = lambda row: [(s["layer"], s["physical_page_size"]) for s in row["stages"]]
+    assert layout(left) == layout(right)
     return {
         "same_target_hidden": left["target_hidden_sha256"] == right["target_hidden_sha256"],
         "stages": [
             {
                 "layer": a["layer"],
                 "same_projection": a["projected_kv_sha256"] == b["projected_kv_sha256"],
-                "same_quantized_data": a["stored_data_sha256"] == b["stored_data_sha256"],
-                "same_scales": a["stored_scales_sha256"] == b["stored_scales_sha256"],
+                "same_stored_bf16_kv": a["stored_bf16_kv_sha256"] == b["stored_bf16_kv_sha256"],
             }
             for a, b in zip(left["stages"], right["stages"], strict=True)
         ],
