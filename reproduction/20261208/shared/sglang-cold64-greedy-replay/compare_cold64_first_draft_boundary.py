@@ -8,7 +8,7 @@ import shlex
 from struct import pack
 
 from compare_cold64_native_verify_tail import arm, compare
-from prepare_cold64_first_draft_boundary import DESTINATION, REPLAY_IDS
+from prepare_cold64_first_draft_boundary import DESTINATION, LINEAR_DESTINATION, REPLAY_IDS
 from stage_cold64_layer_replay import normalized_launch
 
 
@@ -19,9 +19,10 @@ TENSORS = ("draft_ids", "draft_hidden", "draft_tokens")
 
 def traced_launch(path):
     args = shlex.split((path / "launch.sh").read_text())
-    matches = [i for i, value in enumerate(args) if value.endswith(f":{DESTINATION}:ro")]
-    assert len(matches) <= 1
-    for index in matches:
+    matches = [i for i, value in enumerate(args)
+               if any(value.endswith(f":{d}:ro") for d in (DESTINATION, LINEAR_DESTINATION))]
+    assert len(matches) <= 2
+    for index in reversed(matches):
         assert args[index - 1] == "-v"
         del args[index - 1:index + 1]
     return normalized_launch(args, path)
@@ -79,7 +80,16 @@ def first_stage_difference(a, b):
     assert a["logical_rows"] == b["logical_rows"] and a["graph_rows"] == b["graph_rows"]
     fields = a["stages"]
     groups = [("positions",), ("embedding",)]
-    groups.extend(tuple(name for name in sorted(fields) if name.startswith(f"stage_{i}_")) for i in range(3))
+    if "stage_0_attn_input" in fields:
+        groups.extend([
+            ("stage_0_attn_input",), ("stage_0_q", "stage_0_kv"), ("stage_0_attention",),
+            ("stage_0_wo_b_input",), ("stage_0_wo_b_partial",), ("stage_0_wo_b_output",),
+            ("stage_0_hc_pre", "stage_0_hidden"),
+        ])
+        start = 1
+    else:
+        start = 0
+    groups.extend(tuple(name for name in sorted(fields) if name.startswith(f"stage_{i}_")) for i in range(start, 3))
     for group in groups:
         changed = [name for name in group if a["stages"][name] != b["stages"][name]]
         if changed:

@@ -30,6 +30,11 @@ case "${7:-}" in
         prior_formal_exit=queue.exit
         prior_formal_pid=queue.pid
         ;;
+    --native-draft-attention-trace)
+        tail_args=(--native-tail --first-draft-source "$(realpath -e "$8")"
+                   --draft-stage-source "$(realpath -e "$9")"
+                   --draft-attention-linear-source "$(realpath -e "${10}")")
+        ;;
     --resume-native-scoped)
         tail_args=(--native-tail)
         arms=(scoped)

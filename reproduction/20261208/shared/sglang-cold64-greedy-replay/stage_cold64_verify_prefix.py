@@ -19,7 +19,7 @@ WORST_SCOPED_REFILL = "5eb392644a94021cf31fca711becf37ecd27c681d26adceb498273e49
 
 def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu=False,
             draft_wob_source=None, prefill_kv_source=None, target_verify_fp32=False,
-            first_draft_source=None, draft_stage_source=None, mtp0_fp32_source=None):
+            first_draft_source=None, draft_stage_source=None, mtp0_fp32_source=None, draft_attention_linear_source=None):
     reduction_variants = sum(map(bool, (target_verify_aicpu, target_verify_fp32, draft_wob_source, mtp0_fp32_source)))
     if reduction_variants and not (scoped and native_tail):
         raise ValueError("Phase-specific reduction replay requires the scoped native-tail configuration")
@@ -30,6 +30,8 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
         raise ValueError("Choose one observation on the unmodified native-tail reduction arms")
     if draft_stage_source and not first_draft_source:
         raise ValueError("Draft stage snapshots require the first-proposal reader")
+    if draft_attention_linear_source and not draft_stage_source:
+        raise ValueError("Draft attention snapshots require the draft stage reader")
     proof = stage(control, destination, CONTROL, LAUNCH, INPUTS, row_scatter=False,
                   scoped_all_reduce=scoped, target_verify_fp32=target_verify_fp32)
     directory = destination / "runtime/greedy-replay"
@@ -78,6 +80,15 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
             command[position:position] = ["-v", f"{staged_proposal}:{DESTINATION}:ro"]
             proof["changed_files"][staged_proposal.relative_to(destination).as_posix()] = digest(staged_proposal)
             changed.append(staged_proposal)
+        if draft_attention_linear_source:
+            from prepare_cold64_first_draft_boundary import LINEAR_DESTINATION, bind_wo_b_linear
+
+            assert not any(arg.endswith(f":{LINEAR_DESTINATION}:ro") for arg in command)
+            staged_linear = directory / Path(LINEAR_DESTINATION).name
+            staged_linear.write_text(bind_wo_b_linear(draft_attention_linear_source.read_bytes()))
+            command[position:position] = ["-v", f"{staged_linear}:{LINEAR_DESTINATION}:ro"]
+            proof["changed_files"][staged_linear.relative_to(destination).as_posix()] = digest(staged_linear)
+            changed.append(staged_linear)
         if draft_wob_source or prefill_kv_source or draft_stage_source or mtp0_fp32_source:
             from prepare_cold64_draft_wob_aicpu import DRAFT_DESTINATION, DRAFT_MODEL_PIN
 
@@ -107,7 +118,8 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
             else:
                 from prepare_cold64_first_draft_boundary import bind_draft_stage_model
 
-                source = bind_draft_stage_model(original_draft.read_bytes())
+                source = bind_draft_stage_model(original_draft.read_bytes(),
+                                                attention_snapshots=bool(draft_attention_linear_source))
             compile(source, patched_draft.name, "exec")
             patched_draft.write_text(source)
             proof["changed_files"][patched_draft.relative_to(destination).as_posix()] = digest(patched_draft)
@@ -143,6 +155,7 @@ def prepare(control, destination, scoped, native_tail=False, target_verify_aicpu
             "first_draft_trace": first_draft_source is not None,
             "draft_stage_snapshots": draft_stage_source is not None,
             "mtp0_fp32_reduction": mtp0_fp32_source is not None,
+            "draft_attention_snapshots": draft_attention_linear_source is not None,
             "workload_sha256": digest(directory / workload)}
 
 
@@ -159,9 +172,10 @@ if __name__ == "__main__":
     p.add_argument("--first-draft-source", type=Path)
     p.add_argument("--draft-stage-source", type=Path)
     p.add_argument("--mtp0-fp32-source", type=Path)
+    p.add_argument("--draft-attention-linear-source", type=Path)
     a = p.parse_args()
     print(json.dumps(prepare(a.control.resolve(strict=True), a.destination.resolve(strict=True),
                              a.scoped, a.native_tail, a.target_verify_aicpu, a.draft_wob_source,
                              a.prefill_kv_source, a.target_verify_fp32, a.first_draft_source,
-                             a.draft_stage_source, a.mtp0_fp32_source),
+                             a.draft_stage_source, a.mtp0_fp32_source, a.draft_attention_linear_source),
                      indent=2))
