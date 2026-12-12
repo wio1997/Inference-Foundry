@@ -21,7 +21,8 @@ BACKLOG_CALLS = 32
 REPEATS = 12
 
 
-def exercise(mode, private_copy, expected, host_indices, device_indices, buffers, streams, work, later=None):
+def exercise(mode, private_copy, expected, host_indices, device_indices, buffers, streams, work,
+             later=None, latest_event=False):
     producer, schedule, copy = streams
     seq_lens, device_values, pinned = buffers
     left, right, out = work
@@ -50,16 +51,20 @@ def exercise(mode, private_copy, expected, host_indices, device_indices, buffers
             backlog()
         if later is not None:
             seq_lens.copy_(later[1])
+            if latest_event:
+                future.publish_ready = torch.npu.Event()
+                future.publish_ready.record()
+            backlog()
         schedule_tail.record()
         start = perf_counter_ns()
         FutureMap.resolve_seq_lens_cpu(future, batch)
         end = perf_counter_ns()
-        producer_was_ready = published.query()
+        producer_was_ready = future.publish_ready.query()
         schedule_tail_pending = not schedule_tail.query()
     assert producer_was_ready, "Host returned before the lengths were published"
     expected_host = expected if later is None else later[0]
     host_matches_latest = bool(torch.equal(batch.seq_lens_cpu, expected_host))
-    if later is None or not private_copy:
+    if later is None or not private_copy or latest_event:
         assert host_matches_latest
     elif not host_matches_latest:
         assert bool(((batch.seq_lens_cpu == expected) | (batch.seq_lens_cpu == later[0])).all())
@@ -112,18 +117,19 @@ def main():
         later = expected + 37, original + 37
         torch.npu.synchronize()
         stash.append({
-            name: exercise("schedule_stash", private, *fixture, streams, work, later=later)
-            for name, private in (("native_cpu_pull", False), ("private_copy", True))
+            name: exercise("schedule_stash", private, *fixture, streams, work, later=later, latest_event=latest)
+            for name, private, latest in (("native_cpu_pull", False, False), ("private_copy", True, False),
+                                          ("private_copy_latest_write", True, True))
         })
     print(json.dumps({
         "scope": "FutureMap method from the pinned image with synthetic published lengths and matrix-multiply backlog. Producer readiness, CPU lengths, their sum and final NPU lengths verified separately.",
         "native_future_map_sha256": SOURCE_SHA, "torch": version("torch"), "torch_npu": version("torch-npu"),
         "synthetic_length_pool_rows": POOL_ROWS, "active_slots": [1, 2, 4], "backlog_matrix_multiplications": BACKLOG_CALLS,
         "cases": cases, "schedule_stash_litmus": {
-            "scope": "A later schedule-stream write follows an older completed publication. The candidate private stream only waits for the old publication.",
+            "scope": "A schedule-stream write follows an older completed publication and precedes more unrelated work. Two private-stream arms wait for the old and latest writes respectively.",
             "pairs": stash,
             "arms_with_host_not_matching_latest": {name: sum(not row[name]["host_matches_latest"] for row in stash)
-                                                   for name in ("native_cpu_pull", "private_copy")},
+                                                   for name in ("native_cpu_pull", "private_copy", "private_copy_latest_write")},
         },
     }, indent=2))
 
