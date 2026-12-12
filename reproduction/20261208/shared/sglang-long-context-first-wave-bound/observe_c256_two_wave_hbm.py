@@ -58,6 +58,6 @@ if __name__ == "__main__":
     parser.add_argument("job", type=Path)
     parser.add_argument("pid", type=int)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--input-tokens", type=int, choices=(65536, 262144), default=262144)
+    parser.add_argument("--input-tokens", type=int, choices=(65536, 131072, 262144), default=262144)
     args = parser.parse_args()
     observe(args.job.resolve(strict=True), args.pid, args.output, args.input_tokens)

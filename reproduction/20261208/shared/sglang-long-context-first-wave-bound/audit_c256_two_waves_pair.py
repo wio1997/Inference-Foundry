@@ -11,7 +11,7 @@ import shlex
 
 from audit_tp4_adaptive_pair_timeline import phases
 from audit_early_decode_readback_pair import client_metrics
-from stage_c256_prefill_two_waves import WRAPPER, WRAPPER_SHA, render
+from stage_c256_prefill_two_waves import COLD128_WRAPPER_SHA, WRAPPER, WRAPPER_SHA, render
 from stage_fuseep_batch_validation_formal import read_manifest
 
 
@@ -90,5 +90,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("job", "tools"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--input-tokens", type=int, choices=(131072, 262144), default=262144)
     args = parser.parse_args()
-    print(json.dumps(audit(args.job.resolve(strict=True), args.tools.resolve(strict=True)), indent=2, allow_nan=False))
+    wrapper_sha = COLD128_WRAPPER_SHA if args.input_tokens == 131072 else WRAPPER_SHA
+    print(json.dumps(audit(args.job.resolve(strict=True), args.tools.resolve(strict=True), args.input_tokens, wrapper_sha),
+                     indent=2, allow_nan=False))

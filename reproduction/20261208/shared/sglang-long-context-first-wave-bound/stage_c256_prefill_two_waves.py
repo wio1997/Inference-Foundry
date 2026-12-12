@@ -1,4 +1,4 @@
-"""Bind the validated two-wave FuseEP dispatch to the selected cold 256K arm."""
+"""Bind two-wave FuseEP dispatch to a qualified long-context reference."""
 
 import argparse
 from hashlib import sha256
@@ -15,12 +15,22 @@ WRAPPER = "/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/moe/fuse
 WRAPPER_SHA = "006ef9979dcd9a8c3c971ee1f339ff68abed5312fe397303a2b960c213af0769"
 SPARE_ACCEPTED = "642c5dbf575be97542da7ab91c570dcecb5fd6cd778059e19a1eb48da5371f78"
 PRIMARY_ACCEPTED = "1396e2c88ed356d927cd3a8e623c80f1f507c08e9573b9d70b0be1e1889352e8"
+COLD128_ACCEPTED = "8425d193a0286c071279be132036b18859c77c6a1aeafdc341c08f78c189b14a"
+COLD128_WRAPPER_SHA = "c9878561432789c6d0bfc5e21b8720a0a7c3d27715cfe5f1424d42ec5661951e"
 QUALITY = "60233db9d2726a53717d5a802aadd25d2596a8a5e45557cfc4cb94838a0eaf96"
+COLD128_QUALITY = "a4e3ff1eaa16779c2bb71fd99268de66117af849acd5528439996d7604216f0a"
+COLD128_GRAPH = "/sgl-workspace/sglang/python/sglang/srt/model_executor/runner/decode_cuda_graph_runner.py"
+COLD128_EXTERNAL_MOUNTS = {
+    WRAPPER: COLD128_WRAPPER_SHA,
+    COLD128_GRAPH: "cfc19d2f0e5b14263c4b1c78e3e092372fa61b34166b7de446a3a963cd45b501",
+}
 PROFILES = {
     SPARE_ACCEPTED: ("087911da4aba253c21a960be570ebadcdb682397efb16d2d6832cd9f304f14de",
                      "e6b9386f0ca8c7fd34ea23db114733d6ed40c98781181e60cc5f63220bb127a1"),
     PRIMARY_ACCEPTED: ("633400f9520fc6fefb725f6e96acaad1eaa057bd7d1b429ee07459a473655b85",
                        "eece2930cec5ea94532babd5e71c9e8f3597c2b2feb0543e8f1ccb26c7cd2781"),
+    COLD128_ACCEPTED: ("4f24e95b5083d42a424ed6610199bd8c72d5f42364207d63e7e072736fec5b40",
+                       "d9eb86fb4f46760ac9cad2d602d4dd21608183f401715ba78e4d6ea82469a00c"),
 }
 ASSET_OVERRIDES = {
     "relocate_sglang_bounded_replay.py": (
@@ -145,7 +155,11 @@ def stage(reference, candidate, mode):
     launch_sha, inputs_sha = PROFILES[accepted_sha]
     assert digest(reference / "launch.sh") == launch_sha
     assert digest(reference / "inputs.sha256") == inputs_sha
-    assert digest(reference / "fixed-answer-262144.json") == QUALITY
+    cold128 = accepted_sha == COLD128_ACCEPTED
+    input_tokens = 131072 if cold128 else 262144
+    wrapper_sha = COLD128_WRAPPER_SHA if cold128 else WRAPPER_SHA
+    quality = COLD128_QUALITY if cold128 else QUALITY
+    assert digest(reference / f"fixed-answer-{input_tokens}.json") == quality
     assert not any(candidate.iterdir())
     args = shlex.split((reference / "launch.sh").read_text())
     runtime = shlex.split(args[-1])
@@ -155,15 +169,25 @@ def stage(reference, candidate, mode):
     plan, = (reference / "runtime" / Path(x[len(key):]).relative_to("/task") for x in args if x.startswith(key))
     output = Path(json.loads(plan.read_bytes())["output_dir"]).relative_to("/task")
     overrides = {name: p for name, p in ASSET_OVERRIDES.items()
-                 if accepted_sha == SPARE_ACCEPTED or name != "relocate_sglang_bounded_replay.py"}
+                 if accepted_sha != PRIMARY_ACCEPTED or name != "relocate_sglang_bounded_replay.py"}
     frozen, seeds = clone_frozen_assets(reference, candidate, args, output, overrides)
     (candidate / "runtime/baseline/sglang").mkdir(parents=True, exist_ok=True)
+    external = COLD128_EXTERNAL_MOUNTS if cold128 else {}
+    copied = []
     for i, (op, term) in enumerate(zip(args, args[1:]), 1):
         if op != "-v":
             continue
         host, container, *flags = term.split(":")
         source = Path(host)
-        if source.is_relative_to(reference):
+        if container in external:
+            assert not source.is_relative_to(reference) and flags == ["ro"]
+            assert source.is_file() and not source.is_symlink() and digest(source) == external[container]
+            target = candidate / "scoped-graph-inputs" / source.name
+            target.parent.mkdir(exist_ok=True)
+            copy2(source, target)
+            copied.append(target)
+            args[i] = ":".join((str(target), container, *flags))
+        elif source.is_relative_to(reference):
             target = candidate / source.relative_to(reference)
             if source.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
@@ -172,10 +196,11 @@ def stage(reference, candidate, mode):
     suffix = f":{WRAPPER}:ro"
     wrapper, = (Path(x[:-len(suffix)]) for x in args if x.endswith(suffix))
     wrapper.resolve(strict=True).relative_to(candidate)
-    assert not wrapper.is_symlink() and digest(wrapper) == WRAPPER_SHA
+    assert len(copied) == len(external)
+    assert not wrapper.is_symlink() and digest(wrapper) == wrapper_sha
     if mode == "two-wave":
-        wrapper.write_text(render(wrapper.read_bytes()))
-    name = "task18-cold256-receive-" + mode + "-" + candidate.name.rsplit(".", 1)[-1]
+        wrapper.write_text(render(wrapper.read_bytes(), wrapper_sha))
+    name = f"task18-cold{input_tokens // 1024}-receive-{mode}-" + candidate.name.rsplit(".", 1)[-1]
     args[args.index("--name") + 1] = name
     label, = (i for i, value in enumerate(args) if value.startswith("task18.run="))
     args[label] = "task18.run=" + name
@@ -189,13 +214,16 @@ def stage(reference, candidate, mode):
     review.write_text(json.dumps(meta, indent=2) + "\n")
     manifest = candidate / "inputs.sha256"
     values = read_manifest(manifest)
-    for path in (name_file, launch, review, wrapper):
+    for path in {name_file, launch, review, wrapper, *copied}:
         values[path.relative_to(candidate).as_posix()] = digest(path)
     manifest.write_text("".join(f"{value}  {key}\n" for key, value in sorted(values.items())))
     subprocess.run(["bash", "-n", str(launch)], check=True)
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=candidate, check=True)
-    return {"source_accepted_sha256": accepted_sha, "mode": mode, "wrapper_sha256": digest(wrapper),
-            "launch_sha256": digest(launch), "frozen_inputs": frozen, "compile_seeds": seeds}
+    result = {"source_accepted_sha256": accepted_sha, "mode": mode, "wrapper_sha256": digest(wrapper),
+              "launch_sha256": digest(launch), "frozen_inputs": frozen + len(copied), "compile_seeds": seeds}
+    if cold128:
+        result["input_tokens"] = input_tokens
+    return result
 
 
 if __name__ == "__main__":
