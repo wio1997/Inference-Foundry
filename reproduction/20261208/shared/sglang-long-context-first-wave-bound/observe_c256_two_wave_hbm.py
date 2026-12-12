@@ -1,4 +1,4 @@
-"""Collect read-only device memory snapshots for both cold 256K arms."""
+"""Collect read-only device memory snapshots for a cold two-wave pair."""
 
 import argparse
 import json
@@ -9,10 +9,8 @@ from time import monotonic, sleep, time_ns
 from observe_local_query_startup import pids, summarize_snapshot
 
 
-RUNNING_PHASES = {"starting-formal-service", "cold-262144-aisbench", "256k-fixed-answers"}
-
-
-def observe(job, pid, output):
+def observe(job, pid, output, input_tokens=262144):
+    running_phases = {"starting-formal-service", f"cold-{input_tokens}-aisbench", f"{input_tokens // 1024}k-fixed-answers"}
     deadline = monotonic() + 5400
     while monotonic() < deadline and not (job / "pair.exit").exists():
         try:
@@ -30,7 +28,7 @@ def observe(job, pid, output):
             if (stage / "formal.exit").exists() or not phase.exists():
                 continue
             label = phase.read_text().strip()
-            if label not in RUNNING_PHASES:
+            if label not in running_phases:
                 continue
             name = (stage / "name").read_text().strip()
             before = pids(name)
@@ -60,5 +58,6 @@ if __name__ == "__main__":
     parser.add_argument("job", type=Path)
     parser.add_argument("pid", type=int)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--input-tokens", type=int, choices=(65536, 262144), default=262144)
     args = parser.parse_args()
-    observe(args.job.resolve(strict=True), args.pid, args.output)
+    observe(args.job.resolve(strict=True), args.pid, args.output, args.input_tokens)

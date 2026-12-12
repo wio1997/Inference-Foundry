@@ -113,8 +113,8 @@ def _dispatch_two_waves(layer, hidden, ids, probs, active, name, group, local_ex
 '''
 
 
-def render(raw):
-    assert sha256(raw).hexdigest() == WRAPPER_SHA
+def render(raw, wrapper_sha=WRAPPER_SHA):
+    assert sha256(raw).hexdigest() == wrapper_sha
     source = raw.decode()
     marker = "def forward_fuseep_dsv41(layer, hidden_states, topk_output):\n"
     anchor = "        if exact:\n            capacity = exact_received_capacity"

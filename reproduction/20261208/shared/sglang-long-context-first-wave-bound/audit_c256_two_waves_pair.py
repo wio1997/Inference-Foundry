@@ -11,14 +11,14 @@ import shlex
 
 from audit_tp4_adaptive_pair_timeline import phases
 from audit_early_decode_readback_pair import client_metrics
-from stage_c256_prefill_two_waves import WRAPPER, render
+from stage_c256_prefill_two_waves import WRAPPER, WRAPPER_SHA, render
 from stage_fuseep_batch_validation_formal import read_manifest
 
 
 HITS = re.compile(rb"TASK18_TWO_RECEIVE_WAVES rank=(\d+) sample=(\d+) source_rows=(\d+) epoch_ns=(\d+)")
 
 
-def scope(control, candidate):
+def scope(control, candidate, wrapper_sha=WRAPPER_SHA):
     launch = []
     for arm in (control, candidate):
         label = (arm / "name").read_text().strip()
@@ -28,7 +28,7 @@ def scope(control, candidate):
     suffix = f":{WRAPPER}:ro"
     wrapper, = (Path(x.removeprefix("<ARM>/")[:-len(suffix)]) for x in launch[0]
                 if x.startswith("<ARM>/") and x.endswith(suffix))
-    assert (candidate / wrapper).read_text() == render((control / wrapper).read_bytes())
+    assert (candidate / wrapper).read_text() == render((control / wrapper).read_bytes(), wrapper_sha)
     a, b = [read_manifest(arm / "inputs.sha256") for arm in (control, candidate)]
     changed = {name for name in a.keys() | b.keys() if a.get(name) != b.get(name)}
     assert changed == {"name", "launch.sh", "launch-review.json", wrapper.as_posix()}
@@ -49,7 +49,7 @@ def observed_hits(log, window):
             "formal_sampled_steps_with_all_16_ranks_at_2048_rows": sum(set(rows.values()) == {2048} for rows in complete)}
 
 
-def audit(job, tools):
+def audit(job, tools, input_tokens=262144, wrapper_sha=WRAPPER_SHA):
     reader = run_path(str(tools / "audit_cann93_cold32_stream_tail.py"))["formal"]
     stages, streams, output = {}, {}, {}
     for arm in ("control", "two-wave"):
@@ -60,7 +60,7 @@ def audit(job, tools):
         raw = json.loads(receipt.read_bytes())
         for kind, count in (("warmup", 16), ("formal", 32)):
             phase, = (p for p in raw["phase_checks"] if p["phase"] == kind)
-            assert (phase["input_tokens"], phase["output_tokens"], phase["successful"], phase["max_concurrency"]) == (262144, 1024, count, 16)
+            assert (phase["input_tokens"], phase["output_tokens"], phase["successful"], phase["max_concurrency"]) == (input_tokens, 1024, count, 16)
             assert not phase["steady_activity"]["observed_activity"] and phase["exact_actual_inputs_match_shared_dataset"]
         clock = phase["SQLite_timestamp_contract"]
         assert clock["SQLite_contained_by_CLI_wall"]
@@ -69,20 +69,21 @@ def audit(job, tools):
         if arm == "control":
             assert not HITS.search(log)
         timeline = run_path(str(stage / "runtime/analyze_stream_timeline.py"))["load_times"]
-        rows, accepted_sha = reader(receipt, timeline, 262144)
+        rows, accepted_sha = reader(receipt, timeline, input_tokens)
         stats = client_metrics(rows)
         assert abs(clock["duration_s"] - stats["wall_s"]) < .001
         streams[arm], stages[arm] = rows, stage
         output[arm] = {
             "accepted_sha256": accepted_sha, "metrics": stats, "client_phase_seconds": phases(rows),
-            "fixed_answer_sha256": sha256((stage / "fixed-answer-262144.json").read_bytes()).hexdigest(), "hits": hits,
+            "fixed_answer_sha256": sha256((stage / f"fixed-answer-{input_tokens}.json").read_bytes()).hexdigest(), "hits": hits,
         }
     a, b = streams["control"], streams["two-wave"]
     assert a.keys() == b.keys() and len(a) == 32
     assert set(sorted(a, key=lambda key: a[key][0])[:16]) == set(sorted(b, key=lambda key: b[key][0])[:16])
     assert output["control"]["fixed_answer_sha256"] == output["two-wave"]["fixed_answer_sha256"]
-    return {"scope": "Cold 256K, C16, same host, two-wave then control. Both accepted phases had no compile activity.",
-            "matched_requests": 32, "matched_initial_wave": 16, "scope_verification": scope(stages["control"], stages["two-wave"]), **output}
+    return {"scope": f"Cold {input_tokens // 1024}K, C16, same host, two-wave then control. Both accepted phases had no compile activity.",
+            "matched_requests": 32, "matched_initial_wave": 16,
+            "scope_verification": scope(stages["control"], stages["two-wave"], wrapper_sha), **output}
 
 
 if __name__ == "__main__":
