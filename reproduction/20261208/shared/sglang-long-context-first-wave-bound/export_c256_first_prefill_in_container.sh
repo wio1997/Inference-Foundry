@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+job=$1
+stage=$2
+cann=/usr/local/Ascend/cann-9.2.0
+set +u
+source "$cann/set_env.sh"
+set -u
+tools="$job/profile-tools"
+output="$job/device-analysis"
+mkdir -p "$output"
+mapfile -t raw < <(find "$stage/runtime/c256-first-prefill/TP4" -maxdepth 2 -type d -name '*_ascend_pt')
+(("${#raw[@]}" == 1))
+readback=native
+if ! nice -n 15 python3 -B "$tools/analyse_ascend_profile.py" "${raw[0]}" \
+    --work "$output/native" >"$output/native.log" 2>&1; then
+    readback=python
+    nice -n 15 python3 -B "$tools/analyse_ascend_profile.py" "${raw[0]}" \
+        --work "$output/python" --cann-root "$cann" >"$output/python.log" 2>&1
+fi
+mapfile -t views < <(find "$output/$readback" -type f -name trace_view.json)
+(("${#views[@]}" == 1))
+view=${views[0]}
+nice -n 15 python3 -B "$tools/audit_c256_first_prefill_device.py" "$stage" "$view" \
+    "${view%/*}/kernel_details.csv" "$tools/audit_cann93_cold32_stream_tail.py" "$output/mapped.json" \
+    >"$output/qualified.json.next"
+mv -f -- "$output/qualified.json.next" "$output/qualified.json"
