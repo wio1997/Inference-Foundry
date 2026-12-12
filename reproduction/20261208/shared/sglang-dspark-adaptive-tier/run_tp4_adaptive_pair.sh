@@ -58,7 +58,8 @@ print(json.dumps(stage(control, candidate, ACCEPTED, LAUNCH, INPUTS,
                        build_backend=None, run_label="tp4-verify-native"), indent=2))
 PY
 python3 -B stage_tp4_adaptive_verification.py "$reference/control" "$candidate" native_dspark_planner.py "$calibration" \
-    --window-source native_dspark_verify_window.py --window-proof ascend-ragged-window-proof.json >candidate-binding.json
+    --window-source native_dspark_verify_window.py --window-proof ascend-ragged-window-proof.json \
+    --metadata-proof ascend-ragged-metadata-proof.json >candidate-binding.json
 for role in control candidate; do
     arm=$(cat "$role.path")
     printf 'running-%s\n' "$role" >pair.phase

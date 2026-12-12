@@ -8,6 +8,7 @@ from runpy import run_path
 import shlex
 
 from audit_early_decode_readback_pair import client_metrics, manifest
+from prepare_ascend_ragged_metadata import METADATA_MOUNT, render as render_metadata
 from prepare_tp4_adaptive_tier import OPTION
 from stage_tp4_adaptive_verification import PLANNER_MOUNT, TABLE_ARG, TABLE_MOUNT, WINDOW_MOUNT
 
@@ -47,6 +48,14 @@ def verify_scope(control, candidate):
 
     a, b = manifest(control), manifest(candidate)
     changed = {name for name in a.keys() | b.keys() if a.get(name) != b.get(name)}
+    metadata_suffix = f":{METADATA_MOUNT}:ro"
+    metadata_mounts = [arg for arg in after if arg.startswith("<ARM>/") and arg.endswith(metadata_suffix)]
+    if metadata_mounts:
+        mount, = metadata_mounts
+        metadata_relative = mount[len("<ARM>/"):-len(metadata_suffix)]
+        if metadata_relative in changed:
+            assert (candidate / metadata_relative).read_text() == render_metadata((control / metadata_relative).read_bytes())
+            expected_changed.add(metadata_relative)
     assert changed == expected_changed
     for stage, files in ((control, a), (candidate, b)):
         for name in changed & files.keys():

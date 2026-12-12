@@ -10,6 +10,7 @@ import subprocess
 
 from prepare_tp4_adaptive_tier import OPTION, render
 from prepare_ascend_ragged_window import NATIVE_PATH as WINDOW_MOUNT, render as render_window
+from prepare_ascend_ragged_metadata import METADATA_MOUNT, NATIVE_SHA as METADATA_NATIVE_SHA, render as render_metadata
 
 
 PLANNER_MOUNT = "/sgl-workspace/sglang/python/sglang/srt/speculative/dspark_components/dspark_planner.py"
@@ -81,7 +82,8 @@ def trace_worker(source):
     return code
 
 
-def stage(control, candidate, planner_source, calibration, trace_worker_source=None, window_source=None, window_proof=None):
+def stage(control, candidate, planner_source, calibration, trace_worker_source=None, window_source=None, window_proof=None,
+          metadata_proof=None):
     from stage_early_prefill import ACCEPTED, INPUTS, LAUNCH
     from stage_fuseep_batch_validation_formal import read_manifest
     from stage_graph_query_readback import stage as clone_control
@@ -110,6 +112,20 @@ def stage(control, candidate, planner_source, calibration, trace_worker_source=N
     launch = candidate / "launch.sh"
     args = launch_arguments(shlex.split(launch.read_text()), planner)
     changed = [planner, table_copy, launch]
+    metadata_sha = None
+    if metadata_proof is not None:
+        suffix = f":{METADATA_MOUNT}:ro"
+        backend, = (Path(value[:-len(suffix)]) for option, value in zip(args, args[1:])
+                    if option == "-v" and value.endswith(suffix))
+        backend.resolve(strict=True).relative_to(candidate.resolve())
+        assert not backend.is_symlink() and sha256(backend.read_bytes()).hexdigest() == METADATA_NATIVE_SHA
+        code = render_metadata(backend.read_bytes())
+        metadata_sha = sha256(code.encode()).hexdigest()
+        cpu = json.loads(metadata_proof.read_bytes())
+        assert cpu["candidate_sha256"] == metadata_sha and cpu["uses_existing_cpu_verify_lengths"]
+        assert cpu["ragged_cases"] == 4 and cpu["uniform_preservation_cases"] == 1
+        backend.write_text(code)
+        changed.append(backend)
     if window_code is not None:
         window = candidate / "overlay/task18_ascend_ragged_window.py"
         window.write_text(window_code)
@@ -140,6 +156,7 @@ def stage(control, candidate, planner_source, calibration, trace_worker_source=N
             "sps_audit_sha256": audit_sha, "mode": "compact", "simulated_acceptance": False,
             "graph_diagnostics": trace_worker_source is not None,
             "ascend_ragged_window_sha256": window_sha,
+            "ascend_ragged_metadata_sha256": metadata_sha,
             "launch_changes": ["compact mode", "TP4 tier agreement", "pinned SPS table"]}
 
 
@@ -150,4 +167,5 @@ if __name__ == "__main__":
     parser.add_argument("--trace-worker-source", type=Path)
     parser.add_argument("--window-source", type=Path)
     parser.add_argument("--window-proof", type=Path)
+    parser.add_argument("--metadata-proof", type=Path)
     print(json.dumps(stage(**vars(parser.parse_args())), indent=2))
