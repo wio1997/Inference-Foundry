@@ -13,6 +13,12 @@ GRAPH = re.compile(rb"TASK18_TP4_TIER_GRAPH tp=(\d+) step=(\d+) bs=(\d+) global_
 RANKS = set(range(16))
 
 
+def reported_kv_capacity(server_log):
+    values = {int(value) for value in re.findall(rb"max_total_num_tokens=(\d+), chunked_prefill_size=", server_log)}
+    capacity, = values
+    return capacity
+
+
 def summarize(log, first, last, width):
     gathers, graphs = defaultdict(dict), defaultdict(dict)
     for rank, step, bs, vector, epoch in GATHER.findall(log):
@@ -81,7 +87,8 @@ def audit(stage):
     result = summarize(log, clock["SQLite_first_request_wall"], clock["SQLite_last_request_wall"], table["sample_batch_tokens"][0])
     return {"scope": "Diagnostic with sampled host and graph-replay events. Exclude diagnostic timing from the formal score.",
             "accepted_phases_sha256": sha256(raw).hexdigest(), "server_log_sha256": sha256(log).hexdigest(),
-            "fixed_answer_sha256": sha256((stage / "fixed-answer-65536.json").read_bytes()).hexdigest(), **result}
+            "fixed_answer_sha256": sha256((stage / "fixed-answer-65536.json").read_bytes()).hexdigest(),
+            "reported_kv_capacity_per_dp": reported_kv_capacity(log), **result}
 
 
 if __name__ == "__main__":

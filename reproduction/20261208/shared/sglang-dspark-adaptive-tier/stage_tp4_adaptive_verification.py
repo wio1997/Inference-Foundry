@@ -19,6 +19,37 @@ WORKER_MOUNT = "/sgl-workspace/sglang/python/sglang/srt/speculative/dspark_compo
 WORKER_SHA = "2e4c80195e0a779610711db005255c0732b8e166d77b85185a04d07138f6db71"
 TABLE_MOUNT = "/task/sps-calibration/dspark-sps.json"
 TABLE_ARG = "--speculative-dspark-sps-table-path"
+KV_OPTION = "--max-total-tokens"
+REFERENCE_KV_CAPACITY = 1100000
+HEADROOM_KV_CAPACITY = 800000
+
+
+def set_kv_capacity(args, requested):
+    assert requested == HEADROOM_KV_CAPACITY
+    expected = f" {KV_OPTION} {REFERENCE_KV_CAPACITY} "
+    assert args[-1].count(KV_OPTION) == 1 and args[-1].count(expected) == 1
+    args[-1] = args[-1].replace(expected, f" {KV_OPTION} {requested} ", 1)
+
+
+def apply_control_kv_capacity(stage_dir, requested):
+    if requested is None:
+        return
+    from stage_fuseep_batch_validation_formal import read_manifest
+
+    launch = stage_dir / "launch.sh"
+    args = shlex.split(launch.read_text())
+    set_kv_capacity(args, requested)
+    launch.write_text(shlex.join(args) + "\n")
+    review = stage_dir / "launch-review.json"
+    details = json.loads(review.read_bytes())
+    details["formal_launch_sha256"] = sha256(launch.read_bytes()).hexdigest()
+    review.write_text(json.dumps(details, indent=2) + "\n")
+    manifest = stage_dir / "inputs.sha256"
+    entries = read_manifest(manifest)
+    for file in (launch, review):
+        entries[file.name] = sha256(file.read_bytes()).hexdigest()
+    manifest.write_text("".join(f"{value}  {name}\n" for name, value in sorted(entries.items())))
+    subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=stage_dir, check=True)
 
 
 def qualified_table(calibration):
@@ -87,7 +118,7 @@ def trace_worker(source):
 
 
 def stage(control, candidate, planner_source, calibration, trace_worker_source=None, window_source=None, window_proof=None,
-          metadata_proof=None, graph_source=None, graph_proof=None):
+          metadata_proof=None, graph_source=None, graph_proof=None, kv_capacity=None):
     from stage_early_prefill import ACCEPTED, INPUTS, LAUNCH
     from stage_fuseep_batch_validation_formal import read_manifest
     from stage_graph_query_readback import stage as clone_control
@@ -117,6 +148,8 @@ def stage(control, candidate, planner_source, calibration, trace_worker_source=N
     copyfile(table, table_copy)
     launch = candidate / "launch.sh"
     args = launch_arguments(shlex.split(launch.read_text()), planner)
+    if kv_capacity is not None:
+        set_kv_capacity(args, kv_capacity)
     changed = [planner, table_copy, launch]
     graph_sha = None
     if graph_source is not None:
@@ -180,6 +213,7 @@ def stage(control, candidate, planner_source, calibration, trace_worker_source=N
             "ascend_ragged_window_sha256": window_sha,
             "ascend_ragged_metadata_sha256": metadata_sha,
             "ascend_packed_graph_sha256": graph_sha,
+            "requested_max_total_tokens": kv_capacity,
             "launch_changes": ["compact mode", "TP4 tier agreement", "pinned SPS table"]}
 
 
@@ -193,4 +227,5 @@ if __name__ == "__main__":
     parser.add_argument("--metadata-proof", type=Path)
     parser.add_argument("--graph-source", type=Path)
     parser.add_argument("--graph-proof", type=Path)
+    parser.add_argument("--kv-capacity", type=int, choices=(HEADROOM_KV_CAPACITY,))
     print(json.dumps(stage(**vars(parser.parse_args())), indent=2))

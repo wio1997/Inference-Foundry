@@ -36,6 +36,10 @@ packed_graph=()
 if [[ -f packed-graph-proof.json ]]; then
     packed_graph=(--graph-source native_decode_cuda_graph_runner.py --graph-proof packed-graph-proof.json)
 fi
+headroom=()
+if [[ -f kv-capacity.txt ]]; then
+    headroom=(--kv-capacity "$(cat kv-capacity.txt)")
+fi
 python3 -B - "$diagnostic" <<'PY'
 import json
 from pathlib import Path
@@ -44,6 +48,10 @@ import sys
 diagnostic = Path(sys.argv[1])
 result = json.loads((diagnostic / "diagnostic-audit.json").read_bytes())
 source = json.loads((diagnostic / "source-binding.json").read_bytes())
+headroom = Path("kv-capacity.txt")
+assert source.get("requested_max_total_tokens") == (int(headroom.read_text()) if headroom.is_file() else None)
+if headroom.is_file():
+    assert result["reported_kv_capacity_per_dp"] == int(headroom.read_text())
 proof = Path("packed-graph-proof.json")
 if proof.is_file():
     assert source["ascend_packed_graph_sha256"] == json.loads(proof.read_bytes())["candidate_sha256"]
@@ -63,15 +71,22 @@ from pathlib import Path
 import sys
 
 from stage_early_prefill import ACCEPTED, INPUTS, LAUNCH
+from stage_fuseep_batch_validation_formal import digest
 from stage_graph_query_readback import stage
+from stage_tp4_adaptive_verification import apply_control_kv_capacity
 
 control, candidate = [Path(arg) for arg in sys.argv[1:]]
-print(json.dumps(stage(control, candidate, ACCEPTED, LAUNCH, INPUTS,
-                       build_backend=None, run_label="tp4-verify-native"), indent=2))
+proof = stage(control, candidate, ACCEPTED, LAUNCH, INPUTS,
+              build_backend=None, run_label="tp4-verify-native")
+kv_pin = Path("kv-capacity.txt")
+requested = int(kv_pin.read_text()) if kv_pin.is_file() else None
+apply_control_kv_capacity(candidate, requested)
+print(json.dumps({**proof, "candidate_launch_sha256": digest(candidate / "launch.sh"),
+                  "requested_max_total_tokens": requested}, indent=2))
 PY
 python3 -B stage_tp4_adaptive_verification.py "$reference/control" "$candidate" native_dspark_planner.py "$calibration" \
     --window-source native_dspark_verify_window.py --window-proof ascend-ragged-window-proof.json \
-    --metadata-proof ascend-ragged-metadata-proof.json "${packed_graph[@]}" >candidate-binding.json
+    --metadata-proof ascend-ragged-metadata-proof.json "${packed_graph[@]}" "${headroom[@]}" >candidate-binding.json
 for role in control candidate; do
     arm=$(cat "$role.path")
     printf 'running-%s\n' "$role" >pair.phase
@@ -79,6 +94,15 @@ for role in control candidate; do
         "$pool" "$legacy" "$reference/readiness-recipe" "" 65536 >"$role.log" 2>&1
     [[ $(cat "$arm/formal.exit") == 0 ]]
     cmp -- "$reference/control/fixed-answer-65536.json" "$arm/fixed-answer-65536.json"
+    if [[ -f kv-capacity.txt ]]; then
+        python3 -B - "$arm/runtime/baseline/sglang/server.log" "$(cat kv-capacity.txt)" <<'PY'
+from pathlib import Path
+import sys
+from audit_tp4_adaptive_diagnostic import reported_kv_capacity
+
+assert reported_kv_capacity(Path(sys.argv[1]).read_bytes()) == int(sys.argv[2])
+PY
+    fi
 done
 python3 -B audit_tp4_adaptive_pair.py "$job" "$metrics_tools" >paired.json.next
 mv -- paired.json.next paired.json

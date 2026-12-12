@@ -38,10 +38,14 @@ packed_graph=()
 if [[ -f packed-graph-proof.json ]]; then
     packed_graph=(--graph-source native_decode_cuda_graph_runner.py --graph-proof packed-graph-proof.json)
 fi
+headroom=()
+if [[ -f kv-capacity.txt ]]; then
+    headroom=(--kv-capacity "$(cat kv-capacity.txt)")
+fi
 python3 -B stage_tp4_adaptive_verification.py "$reference/control" "$candidate" native_dspark_planner.py "$calibration" \
     --trace-worker-source native_dspark_worker_v2.py \
     --window-source native_dspark_verify_window.py --window-proof ascend-ragged-window-proof.json \
-    --metadata-proof ascend-ragged-metadata-proof.json "${packed_graph[@]}" >source-binding.json
+    --metadata-proof ascend-ragged-metadata-proof.json "${packed_graph[@]}" "${headroom[@]}" >source-binding.json
 printf 'serving\n' >diagnostic.phase
 bash "$candidate/run_sglang_a3_tail_formal.sh" "$candidate" "$reference/smoke-reference" \
     "$pool" "$legacy" "$reference/readiness-recipe" "" 65536 >service-and-benchmark.log 2>&1
