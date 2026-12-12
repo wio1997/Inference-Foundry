@@ -50,6 +50,7 @@ def client_window(stage, capture, reader):
         first = min(row[1] for row in initial)
         applicable.append({"phase": phase["phase"], "steady_attempt": steady,
                            "phase_source_sha256": sha256(raw).hexdigest(),
+                           "phase_details_sha256": phase["details_sha256"],
                            "requests_waiting_at_capture_start": sum(row[0] <= start < row[1] for row in initial),
                            "requests_streaming_at_capture_start": sum(row[1] <= start < row[-1] for row in initial),
                            "capture_start_from_first_submit_s": start - origin,
