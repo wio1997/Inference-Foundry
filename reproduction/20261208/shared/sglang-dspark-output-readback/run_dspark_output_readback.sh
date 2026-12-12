@@ -8,7 +8,7 @@ export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e -- "$3")
 probe=${4:-probe_dspark_output_readback.py}
 case "$probe" in
-    probe_dspark_output_readback.py|probe_dspark_graph_readback_lease.py|probe_dspark_sequence_length_readback.py|probe_dspark_slot_length_fence.py) ;;
+    probe_dspark_output_readback.py|probe_dspark_graph_readback_lease.py|probe_dspark_sequence_length_readback.py|probe_dspark_slot_length_fence.py|probe_dspark_slot_readback_integration.py) ;;
     *) exit 64 ;;
 esac
 cd "$job"
