@@ -8,15 +8,16 @@ from pathlib import Path
 from runpy import run_path
 
 
-STAGES = {"worker", "dispatch", "select", "recycle", "sample", "ingest"}
-PRIORITY = {"worker": 0, "recycle": 1, "select": 2, "sample": 3, "ingest": 4, "dispatch": 5}
+PRIORITY = {stage: i for i, stage in enumerate(
+    ("worker", "prepare_launch", "cpu_sequence_lengths", "forward_stream_wait", "resolve_forward_inputs",
+     "recycle", "select", "sample", "ingest", "dispatch"))}
 
 
 def partition(events, begin, end):
     covered = []
     for item in events:
         lo, hi = max(begin, item["start_ns"]), min(end, item["end_ns"])
-        assert item["stage"] in STAGES and item["end_ns"] >= item["start_ns"]
+        assert item["stage"] in PRIORITY and item["end_ns"] >= item["start_ns"]
         if lo < hi:
             covered.append((lo, hi, item))
     points = sorted({begin, end} | {point for lo, hi, _ in covered for point in (lo, hi)})

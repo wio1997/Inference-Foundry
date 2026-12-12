@@ -8,6 +8,11 @@ selected=$(realpath -e "$3")
 pool=$(realpath -e "$4")
 legacy=$(realpath -e "$5")
 tools=$(realpath -e "$6")
+instrumentation=()
+if [[ -n ${7:-} ]]; then
+    [[ $7 == --subcalls ]]
+    instrumentation=(--subcalls)
+fi
 cd "$job"
 exec {guard}>run.lock
 flock -n "$guard"
@@ -23,7 +28,7 @@ sha256sum --check --strict --quiet SHA256SUMS
 arm=$(mktemp -d "$job/candidate.XXXXXX")
 printf '%s\n' "$arm" >candidate.path
 printf 'staging\n' >run.phase
-python3 -B stage_c256_scheduler_interval_trial.py "$reference" "$selected" "$arm" >source-binding.json
+python3 -B stage_c256_scheduler_interval_trial.py "$reference" "$selected" "$arm" "${instrumentation[@]}" >source-binding.json
 printf 'running-diagnostic\n' >run.phase
 bash "$arm/run_sglang_a3_tail_formal.sh" "$arm" "$reference/smoke-reference" \
     "$pool" "$legacy" "$reference/peer-support/recipe" "" 262144 >diagnostic.log 2>&1

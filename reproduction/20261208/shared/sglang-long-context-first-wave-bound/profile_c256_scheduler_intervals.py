@@ -68,6 +68,16 @@ def trace_stage(label):
     return decorate
 
 
+def trace_segment(scheduler, label, function, *args, **kwargs):
+    state = getattr(scheduler, "_task18_interval_trace", None)
+    if state is None:
+        return function(*args, **kwargs)
+    start = monotonic_ns()
+    result = function(*args, **kwargs)
+    log(state, label, start, monotonic_ns(), {"step": getattr(scheduler, "forward_ct", None)})
+    return result
+
+
 def trace_worker(scheduler, batch, worker, kwargs):
     if getattr(scheduler, "_task18_interval_done", False):
         return worker(batch, **kwargs)

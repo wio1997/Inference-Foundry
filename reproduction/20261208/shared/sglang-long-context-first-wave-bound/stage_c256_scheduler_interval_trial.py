@@ -21,7 +21,7 @@ METHODS = {"ingest_requests": "ingest", "get_next_batch_to_run": "select", "run_
 HELPERS = ("profile_c256_first_prefill.py", "profile_c256_scheduler_intervals.py")
 
 
-def render(raw):
+def render(raw, subcalls=False):
     assert sha256(raw).hexdigest() == SCHEDULER_SHA
     source = raw.decode()
     owner, = (node for node in ast.parse(source).body
@@ -32,8 +32,11 @@ def render(raw):
     for node in sorted(methods.values(), key=lambda item: item.lineno, reverse=True):
         insertion = min([node.lineno] + [d.lineno for d in node.decorator_list])
         lines.insert(insertion - 1, f'    @task18_trace_stage("{METHODS[node.name]}")\n')
-    lines.insert(owner.lineno - 1, "from profile_c256_scheduler_intervals import (\n"
-                 "    trace_stage as task18_trace_stage, trace_worker as task18_trace_worker,\n)\n\n\n")
+    imports = "from profile_c256_scheduler_intervals import (\n"
+    imports += "    trace_stage as task18_trace_stage, trace_worker as task18_trace_worker,\n"
+    if subcalls:
+        imports += "    trace_segment as task18_trace_segment,\n"
+    lines.insert(owner.lineno - 1, imports + ")\n\n\n")
     source = "".join(lines)
     old = """                        # FIXME: pp is not compatible with overlap
                         batch_result = self.model_worker.forward_batch_generation(
@@ -47,11 +50,32 @@ def render(raw):
 """
     assert source.count(old) == 1
     source = source.replace(old, new)
+    if subcalls:
+        for old, new in PREPARATION_CALLS:
+            assert source.count(old) == 1
+            source = source.replace(old, new)
     compile(source, SCHEDULER, "exec")
     return source
 
 
-def prepare(reference, selected, arm):
+PREPARATION_CALLS = (
+    ('        """Run a batch."""\n        launch = self._on_step_launch(batch)\n',
+     '        """Run a batch."""\n'
+     '        launch = task18_trace_segment(self, "prepare_launch", self._on_step_launch, batch)\n'),
+    ("                if not gpu_only_lens:\n                    self.future_map.resolve_seq_lens_cpu(batch)\n",
+     "                if not gpu_only_lens:\n"
+     "                    task18_trace_segment(self, \"cpu_sequence_lengths\", self.future_map.resolve_seq_lens_cpu, batch)\n"),
+    ("                    self.forward_stream.wait_stream(self.schedule_stream)\n                    if gpu_only_lens:\n",
+     "                    task18_trace_segment(self, \"forward_stream_wait\", self.forward_stream.wait_stream, self.schedule_stream)\n"
+     "                    if gpu_only_lens:\n"),
+    ("                    input_ids_from_graph = self.resolve_forward_inputs(\n"
+     "                        batch, self.future_map\n                    )\n",
+     "                    input_ids_from_graph = task18_trace_segment(\n"
+     "                        self, \"resolve_forward_inputs\", self.resolve_forward_inputs, batch, self.future_map\n                    )\n"),
+)
+
+
+def prepare(reference, selected, arm, subcalls=False):
     accepted, = (selected / "runtime/results/sglang").glob("*/accepted_phases.json")
     assert digest(accepted) == TWO_WAVE_ACCEPTED
     assert (selected / "formal.exit").read_text().strip() == "0"
@@ -66,7 +90,7 @@ def prepare(reference, selected, arm):
     native = Path(args[index][:-len(suffix)]).resolve(strict=True)
     native.relative_to(arm)
     overlay = arm / "overlay/task18_c256_scheduler_intervals.py"
-    overlay.write_text(render(native.read_bytes()))
+    overlay.write_text(render(native.read_bytes(), subcalls))
     args[index] = str(overlay) + suffix
     copied = [overlay]
     entry = args.index("--entrypoint")
@@ -96,12 +120,15 @@ def prepare(reference, selected, arm):
     subprocess.run(["bash", "-n", str(launch)], check=True)
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=arm, check=True)
     return {**staged, "selected_two_wave_accepted_sha256": TWO_WAVE_ACCEPTED, "launch_sha256": digest(launch),
-            "scheduler_sha256": digest(overlay), "helper_sha256": {file.name: digest(file) for file in copied[1:]}}
+            "scheduler_sha256": digest(overlay), "pre_worker_subcalls": subcalls,
+            "helper_sha256": {file.name: digest(file) for file in copied[1:]}}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("reference", "selected", "arm"):
         parser.add_argument(key, type=Path)
-    print(json.dumps(prepare(**{key: value.resolve(strict=True) for key, value in vars(parser.parse_args()).items()}),
-                     indent=2))
+    parser.add_argument("--subcalls", action="store_true")
+    args = parser.parse_args()
+    print(json.dumps(prepare(args.reference.resolve(strict=True), args.selected.resolve(strict=True),
+                             args.arm.resolve(strict=True), args.subcalls), indent=2))
