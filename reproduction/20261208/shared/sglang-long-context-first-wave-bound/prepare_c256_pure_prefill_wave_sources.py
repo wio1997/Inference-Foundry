@@ -89,8 +89,9 @@ def patch_scheduler(source):
 
 
 def patch_wrapper(source):
-    source = replace(source, "from contextlib import contextmanager, nullcontext\n",
-                     "from contextlib import contextmanager, nullcontext\nfrom contextvars import ContextVar\n")
+    if "from contextvars import ContextVar\n" not in source:
+        source = replace(source, "from contextlib import contextmanager, nullcontext\n",
+                         "from contextlib import contextmanager, nullcontext\nfrom contextvars import ContextVar\n")
     source = replace(source, "_two_wave_steps = 0\n", '''_two_wave_steps = 0
 _pure_prefill_wave = ContextVar("task18_pure_prefill_wave", default=False)
 

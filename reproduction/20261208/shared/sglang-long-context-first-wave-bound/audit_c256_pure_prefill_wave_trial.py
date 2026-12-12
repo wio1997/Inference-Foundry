@@ -42,31 +42,31 @@ def scope(candidate, control):
     return {"normalized_launch_differs_only_by_dp_overlay": True, "source_overlays": sorted(overlays)}
 
 
-def audit(stage, prior, tools):
+def audit(stage, prior, tools, input_tokens=262144):
     assert (stage / "formal.exit").read_text().strip() == "0"
     assert (prior / "pair.exit").read_text().strip() == "0"
     pair = json.loads((prior / "paired.json").read_bytes())
     control = Path((prior / "control.path").read_text().strip()).resolve(strict=True)
     control.relative_to(prior)
     reference = pair["control"]
-    fixed = sha256((stage / "fixed-answer-262144.json").read_bytes()).hexdigest()
+    fixed = sha256((stage / f"fixed-answer-{input_tokens}.json").read_bytes()).hexdigest()
     assert fixed == reference["fixed_answer_sha256"]
     receipt, = (stage / "runtime/results/sglang").glob("*/accepted_phases.json")
     raw = json.loads(receipt.read_bytes())
     for kind, count in (("warmup", 16), ("formal", 32)):
         phase, = (p for p in raw["phase_checks"] if p["phase"] == kind)
-        assert (phase["input_tokens"], phase["output_tokens"], phase["successful"], phase["max_concurrency"]) == (262144, 1024, count, 16)
+        assert (phase["input_tokens"], phase["output_tokens"], phase["successful"], phase["max_concurrency"]) == (input_tokens, 1024, count, 16)
         assert not phase["steady_activity"]["observed_activity"] and phase["exact_actual_inputs_match_shared_dataset"]
     clock = phase["SQLite_timestamp_contract"]
     log = (stage / "runtime/baseline/sglang/server.log").read_bytes()
     hits = observed_hits(log, clock)
     reader = run_path(str(tools / "audit_cann93_cold32_stream_tail.py"))["formal"]
-    rows, digest = reader(receipt, run_path(str(stage / "runtime/analyze_stream_timeline.py"))["load_times"], 262144)
+    rows, digest = reader(receipt, run_path(str(stage / "runtime/analyze_stream_timeline.py"))["load_times"], input_tokens)
     metrics = client_metrics(rows)
     assert abs(metrics["wall_s"] - clock["duration_s"]) < .001
-    timeline = windows(stage, control, tools, digest, reference["accepted_sha256"])
+    timeline = windows(stage, control, tools, digest, reference["accepted_sha256"], input_tokens)
     return {
-        "scope": "Sequential cold 256K candidates on the same host. The prior pair ran before this candidate; each selected scoring window had no compile evidence.",
+        "scope": f"Sequential cold {input_tokens // 1024}K candidates on the same host. The prior pair ran before this candidate; each selected scoring window had no compile evidence.",
         "scope_verification": scope(stage, control), "previous_pair_sha256": sha256((prior / "paired.json").read_bytes()).hexdigest(),
         "candidate": {"metrics": metrics, "accepted_sha256": digest, "fixed_answer_sha256": fixed,
                       "client_phase_seconds": phases(rows), "formal_hits": hits},
@@ -79,5 +79,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("stage", "prior", "tools"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--input-tokens", type=int, choices=(131072, 262144), default=262144)
     args = parser.parse_args()
-    print(json.dumps(audit(**{k: v.resolve(strict=True) for k, v in vars(args).items()}), indent=2, allow_nan=False))
+    print(json.dumps(audit(args.stage.resolve(strict=True), args.prior.resolve(strict=True),
+                           args.tools.resolve(strict=True), args.input_tokens), indent=2, allow_nan=False))

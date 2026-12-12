@@ -1,4 +1,4 @@
-"""Stage the pure-prefill dispatch using the frozen cold 256K serving recipe."""
+"""Stage the pure-prefill dispatch on a frozen long-context serving recipe."""
 
 import argparse
 import json
@@ -21,8 +21,8 @@ def selected_mount(args, target):
     return path
 
 
-def rewrite(path, name, render):
-    assert not path.is_symlink() and digest(path) == PINS[name]
+def rewrite(path, name, render, expected):
+    assert not path.is_symlink() and digest(path) == expected
     code = render(path.read_text())
     compile(code, name, "exec")
     path.write_text(code)
@@ -30,6 +30,7 @@ def rewrite(path, name, render):
 
 def prepare(reference, candidate, dp_source):
     inherited = stage(reference, candidate, "two-wave")
+    input_tokens = inherited.get("input_tokens", 262144)
     launch = candidate / "launch.sh"
     args = shlex.split(launch.read_text())
     assert not any("SGLANG_TASK18_DP_SYNC_SHM" in arg or DP_ATTENTION in arg for arg in args)
@@ -37,17 +38,28 @@ def prepare(reference, candidate, dp_source):
     scheduler = selected_mount(args, SCHEDULER)
     for path in (wrapper, scheduler):
         path.resolve(strict=True).relative_to(candidate)
-    rewrite(wrapper, "fuseep_dsv41.py", patch_wrapper)
-    rewrite(scheduler, "scheduler.py", patch_scheduler)
+    expected_wrapper = PINS["fuseep_dsv41.py"]
+    renderer = patch_wrapper
+    if input_tokens == 131072:
+        expected_wrapper = "3f24fc0c1431d47610666d80d000e11fe3a467053b0bc9dc15dc5d7a3a7bc4a4"
+
+        def renderer(source):
+            code = patch_wrapper(source)
+            assert code.count("_two_wave_steps % 16") == 1
+            return code.replace("_two_wave_steps % 16", "_two_wave_steps % 4", 1)
+
+    rewrite(wrapper, "fuseep_dsv41.py", renderer, expected_wrapper)
+    rewrite(scheduler, "scheduler.py", patch_scheduler, PINS["scheduler.py"])
     assert digest(dp_source) == PINS["dp_attn.py"]
     code = patch_dp(dp_source.read_text())
     compile(code, DP_ATTENTION, "exec")
     dp = candidate / "external-inputs/task18_pure_prefill_dp_attn.py"
     assert not dp.exists()
+    dp.parent.mkdir(exist_ok=True)
     dp.write_text(code)
     entry = args.index("--entrypoint")
     args[entry:entry] = ["-v", f"{dp.resolve()}:{DP_ATTENTION}:ro"]
-    name = "task18-cold256-pure-two-wave-" + candidate.name.rsplit(".", 1)[-1]
+    name = f"task18-cold{input_tokens // 1024}-pure-two-wave-" + candidate.name.rsplit(".", 1)[-1]
     args[args.index("--name") + 1] = name
     label, = (i for i, arg in enumerate(args) if arg.startswith("task18.run="))
     args[label] = f"task18.run={name}"

@@ -10,7 +10,7 @@ from runpy import run_path
 from audit_c256_two_waves_pair import HITS
 
 
-def load_case(stage, reader, expected):
+def load_case(stage, reader, expected, input_tokens=262144):
     accepted, = (stage / "runtime/results/sglang").glob("*/accepted_phases.json")
     data = accepted.read_bytes()
     assert sha256(data).hexdigest() == expected
@@ -22,7 +22,7 @@ def load_case(stage, reader, expected):
     anchor = json.loads((root / "clock_anchor.json").read_bytes())
     offset = anchor["wall_epoch_seconds"] - anchor["monotonic_seconds"]
     timeline = run_path(str(stage / "runtime/analyze_stream_timeline.py"))["load_times"]
-    rows, _ = reader(accepted, timeline, 262144)
+    rows, _ = reader(accepted, timeline, input_tokens)
     assert len(rows) == 32
     first, last = min(t[0] for t in rows.values()), max(t[-1] for t in rows.values())
     assert abs(first + offset - clock["SQLite_first_request_wall"]) < .001
@@ -44,10 +44,10 @@ def stream_profile(rows, key):
             "longest_gap_s": max(long_gaps, default=0)}
 
 
-def audit(candidate, historical, tools, candidate_sha, historical_sha):
+def audit(candidate, historical, tools, candidate_sha, historical_sha, input_tokens=262144):
     reader = run_path(str(tools / "audit_cann93_cold32_stream_tail.py"))["formal"]
-    current, offset, clock = load_case(candidate, reader, candidate_sha)
-    old, _, _ = load_case(historical, reader, historical_sha)
+    current, offset, clock = load_case(candidate, reader, candidate_sha, input_tokens)
+    old, _, _ = load_case(historical, reader, historical_sha, input_tokens)
     assert current.keys() == old.keys()
     initial = set(sorted(current, key=lambda key: current[key][0])[:16])
     assert initial == set(sorted(old, key=lambda key: old[key][0])[:16])
