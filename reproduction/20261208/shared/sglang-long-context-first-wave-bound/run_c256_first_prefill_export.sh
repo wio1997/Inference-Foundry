@@ -29,15 +29,16 @@ else
 fi
 stage=$(realpath -e -- "$(cat candidate.path)")
 [[ "$stage" == "$job/candidate."* ]]
-capture="$stage/runtime/c256-first-prefill/TP4-receipt.json"
-[[ -s "$capture" ]] || exit 77
-python3 -B - "$capture" <<'PY'
+python3 -B - "$stage/runtime/c256-first-prefill" <<'PY'
 import json
 from pathlib import Path
 import sys
 
-status = json.loads(Path(sys.argv[1]).read_bytes())
-assert status["marker_closed"] and status["profiler_stopped"]
+root = Path(sys.argv[1])
+directories = (root / "pure", root / "mixed") if (root / "pure").is_dir() else (root,)
+for directory in directories:
+    status = json.loads((directory / "TP4-receipt.json").read_bytes())
+    assert status["marker_closed"] and status["profiler_stopped"]
 PY
 (cd profile-tools && sha256sum --check --strict --quiet SHA256SUMS)
 printf 'exporting\n' >device-analysis.phase

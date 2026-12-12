@@ -9,6 +9,9 @@ from shutil import copyfile
 import subprocess
 
 from prepare_cold128_dynamic_tokenizer import FLAG, stage
+from profile_c256_first_prefill import PAIR_OPTION
+from stage_c256_prefill_two_waves import QUALITY, stage as stage_two_wave
+from stage_c256_two_wave_tokenizer import TWO_WAVE_ACCEPTED, TWO_WAVE_WRAPPER, normalized_args
 from stage_fuseep_batch_validation_formal import digest, read_manifest
 
 
@@ -38,15 +41,29 @@ def render(raw):
     return source
 
 
-def prepare(reference, candidate):
+def prepare(reference, candidate, selected_two_wave=None):
     accepted, = (reference / "runtime/results/sglang").glob("*/accepted_phases.json")
     assert digest(accepted) == ACCEPTED
     original = shlex.split((reference / "launch.sh").read_text())
-    proof = stage(reference, candidate, 262144)
+    if selected_two_wave is None:
+        proof = stage(reference, candidate, 262144)
+    else:
+        accepted_two_wave, = (selected_two_wave / "runtime/results/sglang").glob("*/accepted_phases.json")
+        assert digest(accepted_two_wave) == TWO_WAVE_ACCEPTED
+        assert (selected_two_wave / "formal.exit").read_text().strip() == "0"
+        assert digest(selected_two_wave / "fixed-answer-262144.json") == QUALITY
+        staged = stage_two_wave(reference, candidate, "two-wave")
+        assert staged["wrapper_sha256"] == TWO_WAVE_WRAPPER
+        assert normalized_args(selected_two_wave) == normalized_args(candidate)
+        proof = {"reference_launch_sha256": digest(selected_two_wave / "launch.sh"),
+                 "frozen_input_files": staged["frozen_inputs"], "compile_seed_files": staged["compile_seeds"]}
     launch = candidate / "launch.sh"
     args = shlex.split(launch.read_text())
-    assert args[-1] == f"{original[-1]} {FLAG}"
-    args[-1] = original[-1]
+    if selected_two_wave is None:
+        assert args[-1] == f"{original[-1]} {FLAG}"
+        args[-1] = original[-1]
+    else:
+        assert args[-1] == original[-1]
 
     suffix = f":{SCHEDULER}:ro"
     index, = (i for i, (option, value) in enumerate(zip(args, args[1:]), 1)
@@ -59,6 +76,8 @@ def prepare(reference, candidate):
     args[index] = str(observer.resolve()) + suffix
     entry = args.index("--entrypoint")
     args[entry:entry] = ["-v", f"{helper.resolve()}:/sgl-workspace/sglang/python/{PREFILL_HELPER}:ro"]
+    if selected_two_wave is not None:
+        args[entry:entry] = ["-e", f"{PAIR_OPTION}=1"]
     (candidate / "runtime/c256-first-prefill").mkdir()
     name = f"task18-sglang-cold256-first-prefill-{candidate.name.rsplit('.', 1)[-1]}"
     args[args.index("--name") + 1] = name
@@ -79,9 +98,11 @@ def prepare(reference, candidate):
     manifest.write_text("".join(f"{entries[name]}  {name}\n" for name in sorted(entries)))
     subprocess.run(["bash", "-n", str(launch)], check=True)
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=candidate, check=True)
-    return {"scope": "Single-step diagnostic. The accepted serving command is preserved.",
-            "reference_accepted_sha256": ACCEPTED, "reference_launch_sha256": proof["reference_launch_sha256"],
+    return {"scope": "Bounded Prefill diagnostic. The accepted serving command is preserved.",
+            "reference_accepted_sha256": ACCEPTED if selected_two_wave is None else TWO_WAVE_ACCEPTED,
+            "reference_launch_sha256": proof["reference_launch_sha256"],
             "launch_sha256": digest(launch), "scheduler_sha256": digest(observer), "helper_sha256": digest(helper),
+            "same_prefix_two_stage_capture": selected_two_wave is not None,
             "frozen_input_files": proof["frozen_input_files"], "compile_seed_files": proof["compile_seed_files"]}
 
 
@@ -89,5 +110,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--selected-two-wave", type=Path)
     args = parser.parse_args()
-    print(json.dumps(prepare(args.reference.resolve(strict=True), args.candidate.resolve(strict=True)), indent=2))
+    selected = args.selected_two_wave.resolve(strict=True) if args.selected_two_wave else None
+    print(json.dumps(prepare(args.reference.resolve(strict=True), args.candidate.resolve(strict=True), selected), indent=2))

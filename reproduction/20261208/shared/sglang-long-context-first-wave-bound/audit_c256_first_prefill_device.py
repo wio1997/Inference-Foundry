@@ -62,15 +62,16 @@ def client_window(stage, capture, reader):
     return window
 
 
-def audit(stage, trace, kernels, reader, mapping):
-    status = stage / "runtime/c256-first-prefill/TP4-receipt.json"
+def audit(stage, trace, kernels, reader, mapping, cohort="single"):
+    root = stage / "runtime/c256-first-prefill"
+    status = (root if cohort == "single" else root / cohort) / "TP4-receipt.json"
     raw = status.read_bytes()
     capture = json.loads(raw)
     assert capture["profiler_stopped"] and capture["marker_closed"] and capture["tp_rank"] == 4
     assert capture["attn_dp_rank"] == 1 and capture["request_input_tokens"] == 262144
-    assert capture["locally_running_requests"] == 0 and capture["local_query_rows"] == 8192
+    assert capture["locally_running_requests"] == int(cohort == "mixed") and capture["local_query_rows"] == 8192
     assert set(capture["global_num_tokens"]) == {8192}
-    assert capture["input_prefix_tokens"] in (131072, 139264, 147456)
+    assert capture["input_prefix_tokens"] in ((131072, 139264, 147456) if cohort == "single" else (131072,))
     td, events = load_trace(trace)
     index, = (index for index, event in enumerate(events)
               if isinstance(event, dict) and event.get("ph") == "X" and event.get("name") == capture["marker"])
@@ -97,5 +98,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("stage", "trace", "kernels", "reader", "mapping"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--cohort", choices=("single", "pure", "mixed"), default="single")
     args = parser.parse_args()
     print(json.dumps(audit(**vars(args)), indent=2, allow_nan=False))
