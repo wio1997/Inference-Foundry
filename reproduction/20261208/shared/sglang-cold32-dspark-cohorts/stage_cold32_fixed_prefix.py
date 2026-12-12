@@ -24,13 +24,13 @@ def trace_worker(source):
     anchor = "        self._observers.observe_verify_step(\n"
     assert code.count(anchor) == 1
     trace = '''        parallel = get_parallel()
-        if parallel.attn_tp_rank == 0 and any(
-            isinstance(req.rid, str) and req.rid.startswith("fixed-c32-fixed-")
-            for req in batch.reqs
-        ):
-            logger.info("TASK18_FIXED_PREFIX_FOLD dp=%d step=%d folded=%d target_folded=%d target_graph=%d",
-                        parallel.attn_dp_rank, batch.forward_iter, proposal.folded,
-                        folded_accept, can_run_cuda_graph)
+        if parallel.attn_tp_rank == 0:
+            probe_rids = [req.rid for req in batch.reqs
+                          if isinstance(req.rid, str) and req.rid.startswith("fixed-c32-fixed-")]
+            if probe_rids:
+                logger.info("TASK18_FIXED_PREFIX_FOLD dp=%d step=%d folded=%d target_folded=%d target_graph=%d rids=%s",
+                            parallel.attn_dp_rank, batch.forward_iter, proposal.folded,
+                            folded_accept, can_run_cuda_graph, ",".join(probe_rids))
 '''
     code = code.replace(anchor, trace + anchor)
     compile(code, WORKER_PATH, "exec")
