@@ -59,7 +59,7 @@ def audit(root):
     assert table["sample_batch_tokens"] == [bs * width for bs in sizes]
     assert len(table["sample_steps_per_sec"]) == len(sizes)
     assert all(math.isfinite(rate) and math.isclose(rate, median(rates[bs]), rel_tol=1e-10)
-               for bs, rate in zip(sizes, table["sample_steps_per_sec"], strict=True))
+               for bs, rate in zip(sizes, table["sample_steps_per_sec"]))
     qualified = all(counts[bs] >= manifest["settings"]["min_steady_steps"] for bs in sizes)
     return {"scope": "Native SPS calibration with simulated acceptance. Rates describe aligned service steps, not formal throughput.",
             "matching_step_counts_per_dp_batch_size": counts, "full_steady_step_coverage": qualified,

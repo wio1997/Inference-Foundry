@@ -1,0 +1,120 @@
+{
+  "base_url": "http://127.0.0.1:18167",
+  "tp_size": 16,
+  "dp_size": 4,
+  "verify_num_draft_tokens": 5,
+  "simulate_acc_len": 1.0,
+  "batch_size_per_rank_sweep": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "fracs": null,
+  "settings": {
+    "input_len": 65536,
+    "temperature": 0.0,
+    "min_steady_steps": 24,
+    "min_steady_seconds": 3.0,
+    "round_timeout_seconds": 240.0,
+    "ramp_token_slack": 2048
+  },
+  "repeats": 1,
+  "seed": 42,
+  "timestamp": 1797047735.7590957,
+  "timestamp_iso": "2026-12-12T03:55:35+0000",
+  "conversion_formula": "batch_tokens = num_running_reqs_per_rank * verify_num_draft_tokens; steps_per_sec = 1 / median(server-side step_time over aligned steady steps)",
+  "static_conditioning_caveat": "Profiled with SGLANG_RAGGED_VERIFY_MODE=static: a verify step of B tokens comes from B/(gamma+1) requests, the fewest possible for that B. A compact-mode step with the same B usually spans more requests and reads more KV history, so the table slightly over-estimates steps_per_sec and the scheduler may admit slightly more than optimal. Much smaller bias than the retired non-spec decode proxy, and in the opposite direction.",
+  "records_jsonl": "dspark-sps.records.jsonl",
+  "rounds_jsonl": "dspark-sps.rounds.jsonl",
+  "round_summaries": [
+    {
+      "repeat": 0,
+      "batch_size": 4,
+      "batch_size_per_rank": 1,
+      "frac": null,
+      "batch_tokens": 5,
+      "steps_per_sec": 19.649280001257555,
+      "num_steady_steps": 105,
+      "match_fraction": 1.0,
+      "per_rank_median_step_time": [
+        0.050906999999999994,
+        0.050930500000000004,
+        0.050903399999999994,
+        0.050956600000000005
+      ],
+      "load_info": {
+        "num_requests": 4,
+        "max_new_tokens": 2270,
+        "wall_seconds": 11.459,
+        "reached_target": true
+      }
+    },
+    {
+      "repeat": 0,
+      "batch_size": 8,
+      "batch_size_per_rank": 2,
+      "frac": null,
+      "batch_tokens": 10,
+      "steps_per_sec": 18.881685001569537,
+      "num_steady_steps": 114,
+      "match_fraction": 1.0,
+      "per_rank_median_step_time": [
+        0.052987950000000006,
+        0.0530411,
+        0.053002350000000004,
+        0.0529559
+      ],
+      "load_info": {
+        "num_requests": 8,
+        "max_new_tokens": 2270,
+        "wall_seconds": 18.052,
+        "reached_target": true
+      }
+    },
+    {
+      "repeat": 0,
+      "batch_size": 12,
+      "batch_size_per_rank": 3,
+      "frac": null,
+      "batch_tokens": 15,
+      "steps_per_sec": 18.97300994470316,
+      "num_steady_steps": 103,
+      "match_fraction": 1.0,
+      "per_rank_median_step_time": [
+        0.0527059,
+        0.0526982,
+        0.0527117,
+        0.0526773
+      ],
+      "load_info": {
+        "num_requests": 12,
+        "max_new_tokens": 2270,
+        "wall_seconds": 23.182,
+        "reached_target": true
+      }
+    },
+    {
+      "repeat": 0,
+      "batch_size": 16,
+      "batch_size_per_rank": 4,
+      "frac": null,
+      "batch_tokens": 20,
+      "steps_per_sec": 18.0267146898346,
+      "num_steady_steps": 114,
+      "match_fraction": 1.0,
+      "per_rank_median_step_time": [
+        0.0555037,
+        0.05548095,
+        0.05549775,
+        0.055393300000000006
+      ],
+      "load_info": {
+        "num_requests": 16,
+        "max_new_tokens": 2270,
+        "wall_seconds": 30.109,
+        "reached_target": true
+      }
+    }
+  ]
+}
