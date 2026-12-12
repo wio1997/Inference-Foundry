@@ -9,6 +9,7 @@ from shutil import copyfile
 import subprocess
 
 from prepare_tp4_adaptive_tier import OPTION, render
+from prepare_ascend_ragged_window import NATIVE_PATH as WINDOW_MOUNT, render as render_window
 
 
 PLANNER_MOUNT = "/sgl-workspace/sglang/python/sglang/srt/speculative/dspark_components/dspark_planner.py"
@@ -80,7 +81,7 @@ def trace_worker(source):
     return code
 
 
-def stage(control, candidate, planner_source, calibration, trace_worker_source=None):
+def stage(control, candidate, planner_source, calibration, trace_worker_source=None, window_source=None, window_proof=None):
     from stage_early_prefill import ACCEPTED, INPUTS, LAUNCH
     from stage_fuseep_batch_validation_formal import read_manifest
     from stage_graph_query_readback import stage as clone_control
@@ -89,6 +90,16 @@ def stage(control, candidate, planner_source, calibration, trace_worker_source=N
     planner_code = render(planner_source.read_bytes())
     if trace_worker_source is not None:
         planner_code = trace_planner(planner_code)
+    if (window_source is None) != (window_proof is None):
+        raise ValueError("Ragged window source and its device proof must travel together")
+    window_code, window_sha = None, None
+    if window_source is not None:
+        window_code = render_window(window_source.read_bytes())
+        window_sha = sha256(window_code.encode()).hexdigest()
+        chip = json.loads(window_proof.read_bytes())
+        assert chip["repaired_sha256"] == window_sha
+        assert chip["original_result"] == "original_reproduced_i1_i8_buffer_mismatch"
+        assert {case["graph_rows"] for case in chip["cases"] if case["exact_fields"] == 4} == {5, 10, 15, 20}
     proof = clone_control(control, candidate, ACCEPTED, LAUNCH, INPUTS,
                           build_backend=None, run_label="tp4-adaptive-verify")
     planner = candidate / "overlay/task18_tp4_dspark_planner.py"
@@ -99,6 +110,12 @@ def stage(control, candidate, planner_source, calibration, trace_worker_source=N
     launch = candidate / "launch.sh"
     args = launch_arguments(shlex.split(launch.read_text()), planner)
     changed = [planner, table_copy, launch]
+    if window_code is not None:
+        window = candidate / "overlay/task18_ascend_ragged_window.py"
+        window.write_text(window_code)
+        entry = args.index("--entrypoint")
+        args[entry:entry] = ["-v", f"{window.resolve()}:{WINDOW_MOUNT}:ro"]
+        changed.append(window)
     if trace_worker_source is not None:
         worker = candidate / "overlay/task18_tp4_dspark_worker.py"
         worker.write_text(trace_worker(trace_worker_source.read_bytes()))
@@ -122,6 +139,7 @@ def stage(control, candidate, planner_source, calibration, trace_worker_source=N
             "planner_sha256": sha256(planner_code.encode()).hexdigest(), "sps_table_sha256": table_sha,
             "sps_audit_sha256": audit_sha, "mode": "compact", "simulated_acceptance": False,
             "graph_diagnostics": trace_worker_source is not None,
+            "ascend_ragged_window_sha256": window_sha,
             "launch_changes": ["compact mode", "TP4 tier agreement", "pinned SPS table"]}
 
 
@@ -130,4 +148,6 @@ if __name__ == "__main__":
     for name in ("control", "candidate", "planner_source", "calibration"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--trace-worker-source", type=Path)
+    parser.add_argument("--window-source", type=Path)
+    parser.add_argument("--window-proof", type=Path)
     print(json.dumps(stage(**vars(parser.parse_args())), indent=2))

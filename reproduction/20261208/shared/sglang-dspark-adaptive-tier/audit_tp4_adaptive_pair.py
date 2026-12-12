@@ -9,7 +9,7 @@ import shlex
 
 from audit_early_decode_readback_pair import client_metrics, manifest
 from prepare_tp4_adaptive_tier import OPTION
-from stage_tp4_adaptive_verification import PLANNER_MOUNT, TABLE_ARG, TABLE_MOUNT
+from stage_tp4_adaptive_verification import PLANNER_MOUNT, TABLE_ARG, TABLE_MOUNT, WINDOW_MOUNT
 
 
 PROOF_SHA = "bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057"
@@ -29,6 +29,12 @@ def verify_scope(control, candidate):
     before, after = normalized(control), normalized(candidate)
     expected = (("-e", "SGLANG_RAGGED_VERIFY_MODE=compact"), ("-e", f"{OPTION}=1"),
                 ("-v", f"<ARM>/overlay/task18_tp4_dspark_planner.py:{PLANNER_MOUNT}:ro"))
+    relative_window = "overlay/task18_ascend_ragged_window.py"
+    window_mount = f"<ARM>/{relative_window}:{WINDOW_MOUNT}:ro"
+    expected_changed = set(EXPECTED_CHANGED)
+    if window_mount in after:
+        expected += (("-v", window_mount),)
+        expected_changed.add(relative_window)
     for flag, value in expected:
         assert after.count(value) == 1 and value not in before
         position = after.index(value)
@@ -41,7 +47,7 @@ def verify_scope(control, candidate):
 
     a, b = manifest(control), manifest(candidate)
     changed = {name for name in a.keys() | b.keys() if a.get(name) != b.get(name)}
-    assert changed == EXPECTED_CHANGED
+    assert changed == expected_changed
     for stage, files in ((control, a), (candidate, b)):
         for name in changed & files.keys():
             assert sha256((stage / name).read_bytes()).hexdigest() == files[name]
