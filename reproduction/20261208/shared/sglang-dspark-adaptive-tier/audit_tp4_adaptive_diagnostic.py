@@ -9,7 +9,7 @@ import re
 
 
 GATHER = re.compile(rb"TASK18_TP4_TIER_GATHER tp=(\d+) step=(\d+) bs=(\d+) global_tiers=([0-9,\-]+) epoch_ns=(\d+)")
-GRAPH = re.compile(rb"TASK18_TP4_TIER_GRAPH tp=(\d+) step=(\d+) bs=(\d+) global_bs=(\d+) rows=(\d+) replay=([01]) epoch_ns=(\d+)")
+GRAPH = re.compile(rb"TASK18_TP4_TIER_GRAPH tp=(\d+) step=(\d+) bs=(\d+) global_bs=(\d+) rows=(\d+) replay=([01]) epoch_ns=(\d+)(?: native_rows=(\d+))?")
 RANKS = set(range(16))
 
 
@@ -22,14 +22,15 @@ def summarize(log, first, last, width):
             tiers = tuple(int(value) for value in vector.split(b","))
             assert len(tiers) == 16
             gathers[ct][tp] = (int(bs), tiers)
-    for rank, step, bs, global_bs, rows, replay, epoch in GRAPH.findall(log):
+    for rank, step, bs, global_bs, rows, replay, epoch, native_rows in GRAPH.findall(log):
         if first <= int(epoch) / 1e9 <= last:
             tp, ct = int(rank), int(step)
             assert tp in RANKS and tp not in graphs[ct]
-            graphs[ct][tp] = tuple(map(int, (bs, global_bs, rows, replay)))
+            graphs[ct][tp] = tuple(map(int, (bs, global_bs, rows, replay, native_rows or b"0")))
     assert gathers, "No formal-window cross-rank tier observations"
     complete, agreed, all_replay, reduced = 0, 0, 0, 0
     rank_replays, rows_histogram = Counter(), Counter()
+    native_compared, native_reduced = 0, 0
     for ct, ranks in gathers.items():
         if ranks.keys() != RANKS:
             continue
@@ -39,21 +40,29 @@ def summarize(log, first, last, width):
         if not active or graphs[ct].keys() != active:
             continue
         agreed += 1
-        for tp, (bs, _, _, _) in graphs[ct].items():
+        for tp, (bs, _, _, _, _) in graphs[ct].items():
             assert ranks[tp][0] == bs
-        if not all(replay and rows > 0 for _, _, rows, replay in graphs[ct].values()):
+        if not all(replay and rows > 0 for _, _, rows, replay, _ in graphs[ct].values()):
             continue
-        row_sizes = {rows for _, _, rows, _ in graphs[ct].values()}
-        reference_sizes = {global_bs * width for _, global_bs, _, _ in graphs[ct].values()}
-        assert len(row_sizes) == 1 and len(reference_sizes) == 1, "Active ranks disagree on verify graph shape"
+        row_sizes = {rows for _, _, rows, _, _ in graphs[ct].values()}
+        reference_sizes = {global_bs * width for _, global_bs, _, _, _ in graphs[ct].values()}
+        native_sizes = {native_rows for _, _, _, _, native_rows in graphs[ct].values()}
+        assert len(row_sizes) == len(reference_sizes) == len(native_sizes) == 1, "Active ranks disagree on verify graph shape"
         all_replay += 1
         rank_replays.update(active)
         rows, = row_sizes
         rows_histogram[rows] += 1
         reduced += rows < min(reference_sizes)
+        native_rows, = native_sizes
+        if native_rows:
+            assert native_rows >= min(reference_sizes)
+            native_compared += 1
+            native_reduced += rows < native_rows
     return {"gathered_steps": len(gathers), "steps_with_all_16_gather_ranks": complete,
             "steps_with_all_active_graph_records": agreed, "steps_replayed_on_all_active_ranks": all_replay,
             "steps_below_full_block_rows_on_all_active_ranks": reduced,
+            "steps_with_native_bucket_comparison": native_compared,
+            "steps_below_native_bucket_rows_on_all_active_ranks": native_reduced,
             "replays_per_active_rank": dict(rank_replays), "agreed_graph_rows_by_step": dict(rows_histogram)}
 
 

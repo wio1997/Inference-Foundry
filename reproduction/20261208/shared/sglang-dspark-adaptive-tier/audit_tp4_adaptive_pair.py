@@ -10,6 +10,7 @@ import shlex
 from audit_early_decode_readback_pair import client_metrics, manifest
 from prepare_ascend_ragged_metadata import METADATA_MOUNT, render as render_metadata
 from prepare_tp4_adaptive_tier import OPTION
+from prepare_tp4_packed_graph import GRAPH_MOUNT, GRAPH_OPTION, render as render_graph
 from stage_tp4_adaptive_verification import PLANNER_MOUNT, TABLE_ARG, TABLE_MOUNT, WINDOW_MOUNT
 
 
@@ -36,6 +37,9 @@ def verify_scope(control, candidate):
     if window_mount in after:
         expected += (("-v", window_mount),)
         expected_changed.add(relative_window)
+    graph_enabled = f"{GRAPH_OPTION}=1" in after
+    if graph_enabled:
+        expected += (("-e", f"{GRAPH_OPTION}=1"),)
     for flag, value in expected:
         assert after.count(value) == 1 and value not in before
         position = after.index(value)
@@ -48,6 +52,12 @@ def verify_scope(control, candidate):
 
     a, b = manifest(control), manifest(candidate)
     changed = {name for name in a.keys() | b.keys() if a.get(name) != b.get(name)}
+    if graph_enabled:
+        graph_suffix = f":{GRAPH_MOUNT}:ro"
+        graph_mount, = (arg for arg in after if arg.startswith("<ARM>/") and arg.endswith(graph_suffix))
+        graph_relative = graph_mount[len("<ARM>/"):-len(graph_suffix)]
+        assert (candidate / graph_relative).read_text() == render_graph((control / graph_relative).read_bytes())
+        expected_changed.add(graph_relative)
     metadata_suffix = f":{METADATA_MOUNT}:ro"
     metadata_mounts = [arg for arg in after if arg.startswith("<ARM>/") and arg.endswith(metadata_suffix)]
     if metadata_mounts:

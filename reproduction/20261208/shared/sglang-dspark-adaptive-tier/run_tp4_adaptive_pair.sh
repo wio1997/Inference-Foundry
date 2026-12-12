@@ -32,13 +32,25 @@ until [[ -s "$diagnostic/diagnostic.exit" ]]; do
     sleep 10
 done
 [[ $(cat "$diagnostic/diagnostic.exit") == 0 ]]
-python3 -B - "$diagnostic/diagnostic-audit.json" <<'PY'
+packed_graph=()
+if [[ -f packed-graph-proof.json ]]; then
+    packed_graph=(--graph-source native_decode_cuda_graph_runner.py --graph-proof packed-graph-proof.json)
+fi
+python3 -B - "$diagnostic" <<'PY'
 import json
 from pathlib import Path
 import sys
 
-result = json.loads(Path(sys.argv[1]).read_bytes())
-assert result["steps_below_full_block_rows_on_all_active_ranks"] > 0
+diagnostic = Path(sys.argv[1])
+result = json.loads((diagnostic / "diagnostic-audit.json").read_bytes())
+source = json.loads((diagnostic / "source-binding.json").read_bytes())
+proof = Path("packed-graph-proof.json")
+if proof.is_file():
+    assert source["ascend_packed_graph_sha256"] == json.loads(proof.read_bytes())["candidate_sha256"]
+    assert result["steps_below_native_bucket_rows_on_all_active_ranks"] > 0
+else:
+    assert not source.get("ascend_packed_graph_sha256")
+    assert result["steps_below_full_block_rows_on_all_active_ranks"] > 0
 PY
 printf 'staging\n' >pair.phase
 control=$(mktemp -d "$job/control.XXXXXX")
@@ -59,7 +71,7 @@ print(json.dumps(stage(control, candidate, ACCEPTED, LAUNCH, INPUTS,
 PY
 python3 -B stage_tp4_adaptive_verification.py "$reference/control" "$candidate" native_dspark_planner.py "$calibration" \
     --window-source native_dspark_verify_window.py --window-proof ascend-ragged-window-proof.json \
-    --metadata-proof ascend-ragged-metadata-proof.json >candidate-binding.json
+    --metadata-proof ascend-ragged-metadata-proof.json "${packed_graph[@]}" >candidate-binding.json
 for role in control candidate; do
     arm=$(cat "$role.path")
     printf 'running-%s\n' "$role" >pair.phase

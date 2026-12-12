@@ -11,6 +11,7 @@ import subprocess
 from prepare_tp4_adaptive_tier import OPTION, render
 from prepare_ascend_ragged_window import NATIVE_PATH as WINDOW_MOUNT, render as render_window
 from prepare_ascend_ragged_metadata import METADATA_MOUNT, NATIVE_SHA as METADATA_NATIVE_SHA, render as render_metadata
+from prepare_tp4_packed_graph import GRAPH_MOUNT, GRAPH_OPTION, check as check_graph, render as render_graph
 
 
 PLANNER_MOUNT = "/sgl-workspace/sglang/python/sglang/srt/speculative/dspark_components/dspark_planner.py"
@@ -73,9 +74,12 @@ def trace_worker(source):
     trace = '''        if batch.forward_iter % 16 == 0 and batch.global_spec_verify_tier_num_tokens is not None:
             import time
             graph_rows = layout.graph_num_tokens if run_compact and layout is not None else 0
-            logger.info("TASK18_TP4_TIER_GRAPH tp=%s step=%s bs=%s global_bs=%s rows=%s replay=%d epoch_ns=%s",
+            target_runner = self.target_worker.model_runner.decode_cuda_graph_runner
+            native_rows = next((size * target_runner.captured_req_width for size in target_runner.capture_bs
+                                if size >= (global_num_reqs or 0)), 0) if target_runner is not None else 0
+            logger.info("TASK18_TP4_TIER_GRAPH tp=%s step=%s bs=%s global_bs=%s rows=%s replay=%d epoch_ns=%s native_rows=%s",
                         get_parallel().tp_rank, batch.forward_iter, bs, global_num_reqs or 0,
-                        graph_rows, can_run_cuda_graph, time.time_ns())
+                        graph_rows, can_run_cuda_graph, time.time_ns(), native_rows)
 '''
     code = code.replace(anchor, anchor + trace, 1)
     compile(code, WORKER_MOUNT, "exec")
@@ -83,7 +87,7 @@ def trace_worker(source):
 
 
 def stage(control, candidate, planner_source, calibration, trace_worker_source=None, window_source=None, window_proof=None,
-          metadata_proof=None):
+          metadata_proof=None, graph_source=None, graph_proof=None):
     from stage_early_prefill import ACCEPTED, INPUTS, LAUNCH
     from stage_fuseep_batch_validation_formal import read_manifest
     from stage_graph_query_readback import stage as clone_control
@@ -94,6 +98,8 @@ def stage(control, candidate, planner_source, calibration, trace_worker_source=N
         planner_code = trace_planner(planner_code)
     if (window_source is None) != (window_proof is None):
         raise ValueError("Ragged window source and its device proof must travel together")
+    if (graph_source is None) != (graph_proof is None):
+        raise ValueError("Packed graph source and CPU proof must travel together")
     window_code, window_sha = None, None
     if window_source is not None:
         window_code = render_window(window_source.read_bytes())
@@ -112,6 +118,22 @@ def stage(control, candidate, planner_source, calibration, trace_worker_source=N
     launch = candidate / "launch.sh"
     args = launch_arguments(shlex.split(launch.read_text()), planner)
     changed = [planner, table_copy, launch]
+    graph_sha = None
+    if graph_source is not None:
+        source = graph_source.read_bytes()
+        reviewed = check_graph(source)
+        assert json.loads(graph_proof.read_bytes()) == reviewed
+        suffix = f":{GRAPH_MOUNT}:ro"
+        graph, = (Path(value[:-len(suffix)]) for option, value in zip(args, args[1:])
+                  if option == "-v" and value.endswith(suffix))
+        graph.resolve(strict=True).relative_to(candidate.resolve())
+        assert not graph.is_symlink() and graph.read_bytes() == source
+        graph.write_text(render_graph(source))
+        graph_sha = reviewed["candidate_sha256"]
+        assert not any(GRAPH_OPTION in arg for arg in args)
+        entry = args.index("--entrypoint")
+        args[entry:entry] = ["-e", f"{GRAPH_OPTION}=1"]
+        changed.append(graph)
     metadata_sha = None
     if metadata_proof is not None:
         suffix = f":{METADATA_MOUNT}:ro"
@@ -157,6 +179,7 @@ def stage(control, candidate, planner_source, calibration, trace_worker_source=N
             "graph_diagnostics": trace_worker_source is not None,
             "ascend_ragged_window_sha256": window_sha,
             "ascend_ragged_metadata_sha256": metadata_sha,
+            "ascend_packed_graph_sha256": graph_sha,
             "launch_changes": ["compact mode", "TP4 tier agreement", "pinned SPS table"]}
 
 
@@ -168,4 +191,6 @@ if __name__ == "__main__":
     parser.add_argument("--window-source", type=Path)
     parser.add_argument("--window-proof", type=Path)
     parser.add_argument("--metadata-proof", type=Path)
+    parser.add_argument("--graph-source", type=Path)
+    parser.add_argument("--graph-proof", type=Path)
     print(json.dumps(stage(**vars(parser.parse_args())), indent=2))
