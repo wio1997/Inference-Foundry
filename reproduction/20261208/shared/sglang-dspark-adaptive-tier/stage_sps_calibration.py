@@ -15,10 +15,25 @@ CALIBRATION_ENV = {
     "SGLANG_RAGGED_VERIFY_MODE": "static",
     "SGLANG_DSPARK_ENABLE_SPS_RECORD": "1",
     "SGLANG_SIMULATE_ACC_LEN": "1.0",
+    "SGLANG_TASK18_SPS_EXPECTED_DP": "4",
 }
 BENCHMARK_START = "printf 'cold-%s-aisbench\\n' \"${profiles[*]}\" >formal.phase\n"
 CALIBRATION = r'''printf 'running-dspark-sps-calibration\n' >formal.phase
 mkdir -p "$runtime/sps-calibration"
+python3 -B - <<'PY' >sps-server-topology.json
+import json
+from urllib.request import ProxyHandler, build_opener
+
+opener = build_opener(ProxyHandler({}))
+with opener.open("http://127.0.0.1:18167/server_info", timeout=30) as response:
+    info = json.load(response)
+states = info.get("internal_states") or []
+payloads = [state.get("dspark_info_record") for state in states]
+print(json.dumps({"reported_top_level_dp_size": info.get("dp_size"),
+                  "reported_first_state_dp_size": states[0].get("dp_size") if states else None,
+                  "recorders": sum(payload is not None for payload in payloads),
+                  "states": len(states), "expected_dp_size": 4}, indent=2))
+PY
 timeout --kill-after=30 1400 docker exec -e no_proxy=127.0.0.1,localhost "$name" \
     python3 -B -m sglang.benchmark.dspark_sps_profiler all \
     --base-url http://127.0.0.1:18167 --batch-size 1 2 3 4 \
@@ -60,12 +75,19 @@ def render_profiler(source):
         raise ValueError("Unexpected profiler topology reader")
     text = text.replace(anchor, '''    # Each validated internal state has one DP recorder. The nested state
     # need not expose the serving process's dp_size option.
+    import os
+
     dp_size = len(internal_states)
+    expected_dp_size = int(os.environ.get("SGLANG_TASK18_SPS_EXPECTED_DP", dp_size))
+    if dp_size != expected_dp_size:
+        raise RuntimeError(
+            f"Calibration expected {expected_dp_size} DP recorders; received {dp_size}."
+        )
     declared_dp_size = info.get("dp_size")
     if declared_dp_size is not None and int(declared_dp_size) != dp_size:
-        raise RuntimeError(
-            f"/server_info declares {declared_dp_size} DP ranks but exposes "
-            f"{dp_size} validated recorders."
+        logger.warning(
+            "/server_info declares dp_size=%s; using %d validated recorders for the SPS sweep.",
+            declared_dp_size, dp_size,
         )
 ''', 1)
     compile(text, PROFILER_MOUNT, "exec")
