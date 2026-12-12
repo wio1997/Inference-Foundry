@@ -15,14 +15,14 @@ EXPECTED = {
 }
 
 
-def collect(stage):
+def collect(stage, expected=None):
     receipt, = (stage / "runtime/results/sglang").glob("*/accepted_phases.json")
     accepted = receipt.read_bytes()
     routing = (stage / "runtime/refill_route_audit.jsonl").read_bytes()
     phase, = (p for p in json.loads(accepted)["phase_checks"] if p["phase"] == "formal")
     context = phase["input_tokens"]
     digests = sha256(accepted).hexdigest(), sha256(routing).hexdigest()
-    assert digests == EXPECTED[context]
+    assert digests == (EXPECTED[context] if expected is None else expected)
     assert phase["exact_actual_inputs_match_shared_dataset"] and not phase["steady_activity"]["observed_activity"]
     clock = phase["SQLite_timestamp_contract"]
     assert clock["SQLite_contained_by_CLI_wall"]

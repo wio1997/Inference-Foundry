@@ -30,14 +30,14 @@ FIELDS = {
 }
 
 
-def analyze(stage):
-    routing = collect(stage)
+def analyze(stage, *, expected_routing=None, expected_log=None):
+    routing = collect(stage, expected=expected_routing)
     length = routing["input_tokens"]
     before = routing["first_request_wall_s"]
     cutoff = before + routing["next_route_offset_s"]
     raw = (stage / "runtime/baseline/sglang/server.log").read_bytes()
     signature = sha256(raw).hexdigest()
-    assert signature == LOG_PINS[length]
+    assert signature == (LOG_PINS[length] if expected_log is None else expected_log)
     by_dp = defaultdict(list)
     for stamp, dp, payload in REPORT.findall(raw):
         wall = datetime.fromisoformat(stamp.decode()).replace(tzinfo=timezone.utc).timestamp()

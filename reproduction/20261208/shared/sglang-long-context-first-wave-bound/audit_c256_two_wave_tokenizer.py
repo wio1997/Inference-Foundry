@@ -5,12 +5,30 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from runpy import run_path
+from statistics import mean
 
 from audit_c256_two_waves_pair import observed_hits
 from audit_early_decode_readback_pair import client_metrics
 from audit_tp4_adaptive_pair_timeline import phases
 from stage_c256_prefill_two_waves import QUALITY
 from stage_c256_two_wave_tokenizer import FLAG, TWO_WAVE_ACCEPTED, normalized_args
+
+
+def first_wave_latency(stage, clock, streams):
+    first, last = (clock[key] for key in ("SQLite_first_request_wall", "SQLite_last_request_wall"))
+    rows = sorted(streams.values(), key=lambda row: row[0])
+    base = rows[0][0]
+    raw = (stage / "runtime/refill_route_audit.jsonl").read_bytes()
+    offsets = sorted(row["wall"] - first for row in map(json.loads, raw.splitlines()) if first <= row["wall"] <= last)
+    assert len(offsets) == len(rows) == 32
+    submits = [row[0] - base for row in rows[:16]]
+    if not offsets[15] < rows[16][0] - base or any(s > r for s, r in zip(submits, offsets[:16])):
+        return {"initial_router_cohort_identified": False}
+    pre_route = (sum(offsets[:16]) - sum(submits)) / 16
+    ttft = mean(row[1] - row[0] for row in rows[:16])
+    return {"initial_router_cohort_identified": True, "pre_route_mean_s": pre_route,
+            "route_to_first_token_mean_s": ttft - pre_route, "initial_mean_ttft_s": ttft,
+            "refill_mean_ttft_s": mean(row[1] - row[0] for row in rows[16:])}
 
 
 def audit(reference, candidate, tools, route_audit):
@@ -37,6 +55,7 @@ def audit(reference, candidate, tools, route_audit):
             assert accepted == TWO_WAVE_ACCEPTED
         streams[mode] = rows
         profiles[mode] = {**route, "metrics": client_metrics(rows), "client_phase_seconds": phases(rows),
+                          "first_wave_latency": first_wave_latency(stage, formal["SQLite_timestamp_contract"], rows),
                           "fixed_answer_sha256": QUALITY, "two_wave_hits": hits}
     old, new = streams.values()
     assert new.keys() == old.keys() and len(new) == 32
