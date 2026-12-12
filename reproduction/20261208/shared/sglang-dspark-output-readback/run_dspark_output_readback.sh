@@ -7,7 +7,10 @@ pool=$(realpath -e -- "$2")
 export TASK18_LEGACY_NPU_LOCK_DIR
 TASK18_LEGACY_NPU_LOCK_DIR=$(realpath -e -- "$3")
 probe=${4:-probe_dspark_output_readback.py}
-[[ $probe == probe_dspark_output_readback.py || $probe == probe_dspark_graph_readback_lease.py ]]
+case "$probe" in
+    probe_dspark_output_readback.py|probe_dspark_graph_readback_lease.py|probe_dspark_sequence_length_readback.py) ;;
+    *) exit 64 ;;
+esac
 cd "$job"
 exec {lease}>probe.lock
 flock -n "$lease"
@@ -25,7 +28,7 @@ source ./acquire_910c_node.sh
 acquire_910c_node "$pool" "$job/npu-before.txt" 90 physical-device 0
 name="task18-sglang-output-d2h-${job##*.}"
 printf '%s\n' "$name" >container.name
-timeout --kill-after=20 300 docker run --rm --name "$name" --label task=TASK-18 --label "task18.run=$name" \
+timeout --kill-after=20 300 docker run --rm --pull=never --name "$name" --label task=TASK-18 --label "task18.run=$name" \
     --runtime ascend --network none --cpus=3 --memory=8g --ulimit core=0:0 \
     -e ASCEND_VISIBLE_DEVICES=0 -e TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
     -v "$job:/test" -w /test --entrypoint /bin/bash \
