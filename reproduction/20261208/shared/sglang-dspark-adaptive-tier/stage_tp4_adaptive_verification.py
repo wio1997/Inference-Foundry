@@ -12,6 +12,8 @@ from prepare_tp4_adaptive_tier import OPTION, render
 
 
 PLANNER_MOUNT = "/sgl-workspace/sglang/python/sglang/srt/speculative/dspark_components/dspark_planner.py"
+WORKER_MOUNT = "/sgl-workspace/sglang/python/sglang/srt/speculative/dspark_components/dspark_worker_v2.py"
+WORKER_SHA = "2e4c80195e0a779610711db005255c0732b8e166d77b85185a04d07138f6db71"
 TABLE_MOUNT = "/task/sps-calibration/dspark-sps.json"
 TABLE_ARG = "--speculative-dspark-sps-table-path"
 
@@ -46,13 +48,47 @@ def launch_arguments(args, planner):
     return patched
 
 
-def stage(control, candidate, planner_source, calibration):
+def trace_planner(code):
+    anchor = "        batch.global_spec_verify_tier_num_tokens = gathered.tolist()\n"
+    assert code.count(anchor) == 1
+    trace = '''        if batch.forward_iter % 16 == 0:
+            import time
+            logger.info("TASK18_TP4_TIER_GATHER tp=%s step=%s bs=%s global_tiers=%s epoch_ns=%s",
+                        get_parallel().tp_rank, batch.forward_iter, batch.batch_size(),
+                        ",".join(map(str, batch.global_spec_verify_tier_num_tokens)), time.time_ns())
+'''
+    code = code.replace(anchor, anchor + trace, 1)
+    compile(code, PLANNER_MOUNT, "exec")
+    return code
+
+
+def trace_worker(source):
+    if sha256(source).hexdigest() != WORKER_SHA:
+        raise ValueError("Unexpected native DSpark worker")
+    code = source.decode()
+    anchor = "        can_run_cuda_graph = target_verify.can_run_cuda_graph\n"
+    assert code.count(anchor) == 1
+    trace = '''        if batch.forward_iter % 16 == 0 and batch.global_spec_verify_tier_num_tokens is not None:
+            import time
+            graph_rows = layout.graph_num_tokens if run_compact and layout is not None else 0
+            logger.info("TASK18_TP4_TIER_GRAPH tp=%s step=%s bs=%s global_bs=%s rows=%s replay=%d epoch_ns=%s",
+                        get_parallel().tp_rank, batch.forward_iter, bs, global_num_reqs or 0,
+                        graph_rows, can_run_cuda_graph, time.time_ns())
+'''
+    code = code.replace(anchor, anchor + trace, 1)
+    compile(code, WORKER_MOUNT, "exec")
+    return code
+
+
+def stage(control, candidate, planner_source, calibration, trace_worker_source=None):
     from stage_early_prefill import ACCEPTED, INPUTS, LAUNCH
     from stage_fuseep_batch_validation_formal import read_manifest
     from stage_graph_query_readback import stage as clone_control
 
     table, table_sha, audit_sha = qualified_table(calibration)
     planner_code = render(planner_source.read_bytes())
+    if trace_worker_source is not None:
+        planner_code = trace_planner(planner_code)
     proof = clone_control(control, candidate, ACCEPTED, LAUNCH, INPUTS,
                           build_backend=None, run_label="tp4-adaptive-verify")
     planner = candidate / "overlay/task18_tp4_dspark_planner.py"
@@ -61,8 +97,15 @@ def stage(control, candidate, planner_source, calibration):
     table_copy.parent.mkdir()
     copyfile(table, table_copy)
     launch = candidate / "launch.sh"
-    args = shlex.split(launch.read_text())
-    launch.write_text(shlex.join(launch_arguments(args, planner)) + "\n")
+    args = launch_arguments(shlex.split(launch.read_text()), planner)
+    changed = [planner, table_copy, launch]
+    if trace_worker_source is not None:
+        worker = candidate / "overlay/task18_tp4_dspark_worker.py"
+        worker.write_text(trace_worker(trace_worker_source.read_bytes()))
+        entry = args.index("--entrypoint")
+        args[entry:entry] = ["-v", f"{worker.resolve()}:{WORKER_MOUNT}:ro"]
+        changed.append(worker)
+    launch.write_text(shlex.join(args) + "\n")
 
     review = candidate / "launch-review.json"
     details = json.loads(review.read_bytes())
@@ -70,7 +113,7 @@ def stage(control, candidate, planner_source, calibration):
     review.write_text(json.dumps(details, indent=2) + "\n")
     manifest = candidate / "inputs.sha256"
     entries = read_manifest(manifest)
-    for file in (planner, table_copy, launch, review):
+    for file in (*changed, review):
         entries[file.relative_to(candidate).as_posix()] = sha256(file.read_bytes()).hexdigest()
     manifest.write_text("".join(f"{value}  {name}\n" for name, value in sorted(entries.items())))
     subprocess.run(["bash", "-n", str(launch)], check=True)
@@ -78,6 +121,7 @@ def stage(control, candidate, planner_source, calibration):
     return {**proof, "candidate_launch_sha256": details["formal_launch_sha256"], "serving_arguments_unchanged": False,
             "planner_sha256": sha256(planner_code.encode()).hexdigest(), "sps_table_sha256": table_sha,
             "sps_audit_sha256": audit_sha, "mode": "compact", "simulated_acceptance": False,
+            "graph_diagnostics": trace_worker_source is not None,
             "launch_changes": ["compact mode", "TP4 tier agreement", "pinned SPS table"]}
 
 
@@ -85,4 +129,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("control", "candidate", "planner_source", "calibration"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--trace-worker-source", type=Path)
     print(json.dumps(stage(**vars(parser.parse_args())), indent=2))
