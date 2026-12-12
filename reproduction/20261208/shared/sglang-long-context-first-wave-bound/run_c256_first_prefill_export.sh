@@ -16,17 +16,29 @@ trap finish EXIT
 trap 'exit 143' TERM
 
 printf 'waiting-for-diagnostic\n' >device-analysis.phase
-pid=$(cat controller.pid)
-deadline=$((SECONDS+5400))
-until [[ -s run.exit ]]; do
-    kill -0 "$pid" 2>/dev/null || [[ -s run.exit ]] || exit 76
-    ((SECONDS < deadline)) || exit 75
-    sleep 20
-done
+if [[ ${2:-} == --stopped-capture ]]; then
+    [[ -s device-client-window.early.json ]]
+else
+    pid=$(cat controller.pid)
+    deadline=$((SECONDS+5400))
+    until [[ -s run.exit ]]; do
+        kill -0 "$pid" 2>/dev/null || [[ -s run.exit ]] || exit 76
+        ((SECONDS < deadline)) || exit 75
+        sleep 20
+    done
+fi
 stage=$(realpath -e -- "$(cat candidate.path)")
 [[ "$stage" == "$job/candidate."* ]]
 capture="$stage/runtime/c256-first-prefill/TP4-receipt.json"
 [[ -s "$capture" ]] || exit 77
+python3 -B - "$capture" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+status = json.loads(Path(sys.argv[1]).read_bytes())
+assert status["marker_closed"] and status["profiler_stopped"]
+PY
 (cd profile-tools && sha256sum --check --strict --quiet SHA256SUMS)
 printf 'exporting\n' >device-analysis.phase
 name="task18-c256-first-prefill-export-${job##*.}"

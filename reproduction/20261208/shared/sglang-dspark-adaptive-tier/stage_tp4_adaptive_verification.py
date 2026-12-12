@@ -21,11 +21,11 @@ TABLE_MOUNT = "/task/sps-calibration/dspark-sps.json"
 TABLE_ARG = "--speculative-dspark-sps-table-path"
 KV_OPTION = "--max-total-tokens"
 REFERENCE_KV_CAPACITY = 1100000
-HEADROOM_KV_CAPACITY = 800000
+HEADROOM_KV_CAPACITIES = (800000, 950016)
 
 
 def set_kv_capacity(args, requested):
-    assert requested == HEADROOM_KV_CAPACITY
+    assert requested in HEADROOM_KV_CAPACITIES
     expected = f" {KV_OPTION} {REFERENCE_KV_CAPACITY} "
     assert args[-1].count(KV_OPTION) == 1 and args[-1].count(expected) == 1
     args[-1] = args[-1].replace(expected, f" {KV_OPTION} {requested} ", 1)
@@ -227,5 +227,5 @@ if __name__ == "__main__":
     parser.add_argument("--metadata-proof", type=Path)
     parser.add_argument("--graph-source", type=Path)
     parser.add_argument("--graph-proof", type=Path)
-    parser.add_argument("--kv-capacity", type=int, choices=(HEADROOM_KV_CAPACITY,))
+    parser.add_argument("--kv-capacity", type=int, choices=HEADROOM_KV_CAPACITIES)
     print(json.dumps(stage(**vars(parser.parse_args())), indent=2))
