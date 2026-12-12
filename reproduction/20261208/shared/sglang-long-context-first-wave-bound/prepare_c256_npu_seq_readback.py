@@ -62,7 +62,7 @@ def render(raw):
     source = raw.decode()
     setup = '        self.publish_ready = None  # lazy device.Event(); only spec_v2 needs it\n'
     enabled = f'''        self._task18_npu_length_copy = (
-            self.device.type == "npu" and self.spec_algo.is_dspark()
+            torch.device(self.device).type == "npu" and self.spec_algo.is_dspark()
             and not _DEBUG_ASSERT and os.getenv("{OPTION}") == "1"
         )
         if self._task18_npu_length_copy:
@@ -137,4 +137,22 @@ def check(rendered):
     assert events == ["wait_latest", "copy", "complete"] and batch.seq_lens_sum == 20
     assert outcomes[-1] == "private_copy" and not future._publish_fresh
     return {"fallback_reasons_verified": outcomes[:-1], "freshness_consumed_on_any_eligible_npu_call": True,
-            "published_event_precedes_copy_and_host_indexing": True}
+            "published_event_precedes_copy_and_host_indexing": True, **check_device_guard(rendered)}
+
+
+def check_device_guard(rendered):
+    candidate, = (node for node in ast.walk(ast.parse(rendered)) if isinstance(node, ast.BoolOp)
+                  and "torch.device(self.device).type" in ast.unparse(node)
+                  and "os.getenv" in ast.unparse(node))
+    decision = compile(ast.Expression(candidate), MOUNT, "eval")
+
+    def device(value):
+        return SimpleNamespace(type=value.split(":", 1)[0]) if isinstance(value, str) else value
+
+    env = {"torch": SimpleNamespace(device=device), "os": SimpleNamespace(getenv=lambda _: "1"),
+           "_DEBUG_ASSERT": False}
+    spec = SimpleNamespace(is_dspark=lambda: True)
+    for value, expected in (("npu", True), ("npu:0", True), (SimpleNamespace(type="npu"), True), ("cpu", False)):
+        env["self"] = SimpleNamespace(device=value, spec_algo=spec)
+        assert eval(decision, env) == expected
+    return {"accepts_npu_device_strings_and_objects": True}

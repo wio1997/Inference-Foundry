@@ -1,6 +1,7 @@
 """Separate host time before, inside and after the observed Decode worker."""
 
 import argparse
+from collections import defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -67,9 +68,31 @@ def audit_subcalls(trace):
             "median_ms": {name: median(r[name] for r in records) for name in fields}}
 
 
+def previous_worker_modes(trace):
+    report = audit_subcalls(trace)
+    state = json.loads(trace.read_bytes())
+    workers = {row["step"]: row for row in state["events"]
+               if row["stage"] == "worker" and state["begin_ns"] <= row["start_ns"] < state["end_ns"]}
+    by_mode = defaultdict(list)
+    for record in report["records"]:
+        previous = workers.get(record["step"] - 1)
+        key = previous["mode"] if previous else "unobserved"
+        by_mode[key].append(record["cpu_sequence_lengths"])
+    return {"scope": "Previous local forward step classified by native step index. Durations are host sequence-length resolution. The mode alone does not identify which event or stream caused a wait.",
+            "source_trace_sha256": report["trace_sha256"], "decode_workers": len(report["records"]),
+            "by_previous_worker_mode": {
+                mode: {"count": len(spans), "total_ms": sum(spans), "median_ms": median(spans),
+                       "minimum_ms": min(spans), "maximum_ms": max(spans)}
+                for mode, spans in sorted(by_mode.items())
+            }}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
-    parser.add_argument("--subcalls", action="store_true")
+    switches = parser.add_mutually_exclusive_group()
+    switches.add_argument("--subcalls", action="store_true")
+    switches.add_argument("--previous-worker-mode", action="store_true")
     args = parser.parse_args()
-    print(json.dumps((audit_subcalls if args.subcalls else audit)(args.trace), indent=2, allow_nan=False))
+    analyze = previous_worker_modes if args.previous_worker_mode else audit_subcalls if args.subcalls else audit
+    print(json.dumps(analyze(args.trace), indent=2, allow_nan=False))

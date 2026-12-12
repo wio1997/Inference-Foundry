@@ -14,7 +14,7 @@ from stage_c256_prefill_two_waves import QUALITY
 from stage_c256_two_wave_tokenizer import TWO_WAVE_ACCEPTED
 
 
-STATS = re.compile(rb"TP(\d+) EP\d+ PID\d+\] TASK18_NPU_READY_SEQ_LEN calls=(\d+) epoch_ns=(\d+) ([^\n]+)")
+STATS = re.compile(rb"TP(\d+) EP\d+ PID\d+\] TASK18_NPU_(?:READY|SLOT)_SEQ_LEN calls=(\d+) epoch_ns=(\d+) ([^\n]+)")
 
 
 def counters(log, first, last):
@@ -38,10 +38,10 @@ def counters(log, first, last):
             "rank_deltas": differences}
 
 
-def audit(selected, candidate, tools):
+def audit(selected, candidate, tools, candidate_label="ready_copy"):
     reader = run_path(str(tools / "audit_cann93_cold32_stream_tail.py"))["formal"]
     streams, output = {}, {}
-    for label, arm in (("selected", selected), ("ready_copy", candidate)):
+    for label, arm in (("selected", selected), (candidate_label, candidate)):
         assert (arm / "formal.exit").read_text().strip() == "0"
         quality = sha256((arm / "fixed-answer-262144.json").read_bytes()).hexdigest()
         assert quality == QUALITY
@@ -73,4 +73,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("selected", "candidate", "tools"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--candidate-label", choices=("ready_copy", "slot_copy"), default="ready_copy")
     print(json.dumps(audit(**vars(parser.parse_args())), indent=2, allow_nan=False))
