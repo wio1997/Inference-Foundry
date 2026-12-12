@@ -25,6 +25,12 @@ def send(opener, route, payload=None):
         return json.load(response)
 
 
+def flush_warmed_prefixes(opener):
+    request = Request(BASE + "/flush_cache?timeout=20", method="POST")
+    with opener.open(request, timeout=30) as response:
+        assert response.read().startswith(b"Cache flushed.\n")
+
+
 def run_batch(opener, probes, run):
     rids = [f"{run}-{probe['probe_id']}" for probe in probes]
     responses = send(opener, "/generate", {"rid": rids, "input_ids": [p["input_ids"] for p in probes],
@@ -60,12 +66,14 @@ def analyze(batch, server, log):
         actual = response["output_ids"]
         expected_prefix_len = len(probe["input_ids"])
         assert meta["prompt_tokens"] == expected_prefix_len
+        assert meta["cached_tokens"] == 0, "The sampled request reused a prefix warmed by the preceding batch"
         assert meta["completion_tokens"] == len(actual) == NEW_TOKENS
         request, folded = min(observed[rid], key=lambda row: row[0]["prefix_len"])
         assert request["prefix_len"] == expected_prefix_len and len(folded) == 1
         proposal_folded, target_folded, target_graph = next(iter(folded))
         result.append({"probe_id": probe["probe_id"], "cohort": probe["cohort"],
                        "input_ids_sha256": ids_hash(probe["input_ids"]), "output_ids_sha256": ids_hash(actual),
+                       "cached_tokens": meta["cached_tokens"],
                        "output_matches_original_continuation": actual == probe["expected_next_ids"],
                        "first_proposal_folded": proposal_folded, "first_target_folded": target_folded,
                        "first_target_graph": target_graph,
@@ -87,8 +95,9 @@ if __name__ == "__main__":
         assert len(probe["expected_next_ids"]) == NEW_TOKENS
     client = build_opener(ProxyHandler({}))
     run_batch(client, probes, "warmup")
+    flush_warmed_prefixes(client)
     batch = run_batch(client, probes, "fixed")
     state = send(client, "/server_info")
     summary = analyze(batch, state, args.server_log.read_bytes())
-    print(json.dumps({"scope": "Fixed-prefix diagnosis. The same inputs are prefetched twice in each arm.",
+    print(json.dumps({"scope": "Fixed-prefix diagnosis. Both arms warm up and flush the radix cache before measured generation.",
                       "private_prefixes_sha256": sha256(payload).hexdigest(), "probes": summary}, indent=2))
