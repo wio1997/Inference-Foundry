@@ -39,7 +39,7 @@ def required_reduction(changing, fixed, statistic, limit):
     return 1 - feasible
 
 
-def profile(raw, gates, input_tokens):
+def profile(raw, gates, input_tokens, routing=None):
     digest = sha256(raw).hexdigest()
     assert digest == RECEIPTS[input_tokens]
     phase, = (p for p in json.loads(raw)["phases"] if p["phase"] == "formal" and p["input_tokens"] == input_tokens)
@@ -66,26 +66,55 @@ def profile(raw, gates, input_tokens):
                 "refill_only_minimum_uniform_reduction_fraction": required_reduction(refill, first, statistic, threshold),
                 "remaining_if_refill_costs_zero": statistic(first + [0] * len(refill)),
             }
-    return {
+    report = {
         "input_tokens": input_tokens, "source_receipt_sha256": digest,
         "measured_throughput": phase["output_tokens_per_s"], "target_throughput": gates["output_tps"]["fusion_target"],
         "client_duration_s": phase["client_duration_s"], "metrics": metrics,
     }
+    if routing is not None:
+        sqlite_details, = (fingerprint for name, fingerprint in phase["source_sha256"].items()
+                           if name.endswith("_details.jsonl"))
+        assert sqlite_details == routing["details_sha256"] and routing["input_tokens"] == input_tokens
+        assert abs(phase["client_duration_s"] - routing["client_wall_s"]) < 0.001
+        first_routes = routing["first_16_routes_offset_s"]
+        first_submit = rows[0]["start"]
+        starts = [row["start"] - first_submit for row in rows]
+        assert len(first_routes) == 16 and all(a <= b for a, b in zip(starts[:16], sorted(first_routes)))
+        assert max(first_routes) < starts[16] <= routing["next_route_offset_s"]
+        # Sum is independent of the ordering of the matched request IDs:
+        # every request routed before the first refill was in the first 16.
+        removable_s = sum(first_routes) - sum(starts[:16])
+        mean_metric = metrics["ttft_mean_ms"]
+        required_s = (mean_metric["measured"] - mean_metric["target"]) * len(rows) / 1000
+        report["first_wave_route_budget"] = {
+            "first_wave_pre_route_wait_s": removable_s,
+            "required_aggregate_ttft_reduction_s": required_s,
+            "aggregate_residual_after_zero_pre_route_s": max(0, required_s - removable_s),
+            "optimistic_ttft_mean_ms_after_zero_pre_route": mean_metric["measured"] - 1000 * removable_s / len(rows),
+            "router_log_sha256": routing["router_log_sha256"],
+        }
+    return report
 
 
-def audit(target_file, cold128, cold256):
+def audit(target_file, cold128, cold256, routing=None):
     targets = target_file.read_bytes()
     assert sha256(targets).hexdigest() == TARGETS_SHA
     gates = {row["input_tokens"]: row["metrics"] for row in json.loads(targets)["profiles"]}
-    return {
+    route_rows = {} if routing is None else {row["input_tokens"]: row for row in json.loads(routing.read_bytes())}
+    report = {
         "scope": "Selected independent client receipts. Durations of the first or refill 16 are scaled uniformly, holding the other cohort fixed. The result describes latency requirements only.",
         "targets_sha256": TARGETS_SHA, "null_reduction": "Even reducing this cohort to zero does not meet the threshold.",
-        "profiles": [profile(path.read_bytes(), gates[n], n) for path, n in ((cold128, 131072), (cold256, 262144))],
+        "profiles": [profile(path.read_bytes(), gates[n], n, route_rows.get(n))
+                     for path, n in ((cold128, 131072), (cold256, 262144))],
     }
+    if routing is not None:
+        report["routing_collection_sha256"] = sha256(routing.read_bytes()).hexdigest()
+    return report
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("target_file", "cold128", "cold256"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--routing", type=Path)
     print(json.dumps(audit(**vars(parser.parse_args())), indent=2, allow_nan=False))
