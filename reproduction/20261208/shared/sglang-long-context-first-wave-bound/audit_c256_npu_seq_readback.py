@@ -15,6 +15,11 @@ from stage_c256_two_wave_tokenizer import TWO_WAVE_ACCEPTED
 
 
 STATS = re.compile(rb"TP(\d+) EP\d+ PID\d+\] TASK18_NPU_(?:READY|SLOT)_SEQ_LEN calls=(\d+) epoch_ns=(\d+) ([^\n]+)")
+PROFILES = {
+    65536: ("d80042887376d8c7b10baebb5b950cc94be19a38eb4dfd63888564ccb3516af4",
+             "bb9176633469057326b36a2c46b16790c3808225294d70907121ad4a92b1c057"),
+    262144: (TWO_WAVE_ACCEPTED, QUALITY),
+}
 
 
 def counters(log, first, last):
@@ -38,23 +43,24 @@ def counters(log, first, last):
             "rank_deltas": differences}
 
 
-def audit(selected, candidate, tools, candidate_label="ready_copy"):
+def audit(selected, candidate, tools, candidate_label="ready_copy", input_tokens=262144):
+    selected_digest, expected_quality = PROFILES[input_tokens]
     reader = run_path(str(tools / "audit_cann93_cold32_stream_tail.py"))["formal"]
     streams, output = {}, {}
     for label, arm in (("selected", selected), (candidate_label, candidate)):
         assert (arm / "formal.exit").read_text().strip() == "0"
-        quality = sha256((arm / "fixed-answer-262144.json").read_bytes()).hexdigest()
-        assert quality == QUALITY
+        quality = sha256((arm / f"fixed-answer-{input_tokens}.json").read_bytes()).hexdigest()
+        assert quality == expected_quality
         receipt, = (arm / "runtime/results/sglang").glob("*/accepted_phases.json")
         payload = json.loads(receipt.read_bytes())
         for phase_name, count in (("warmup", 16), ("formal", 32)):
             phase, = (r for r in payload["phase_checks"] if r["phase"] == phase_name)
-            assert (phase["successful"], phase["input_tokens"], phase["output_tokens"], phase["max_concurrency"]) == (count, 262144, 1024, 16)
+            assert (phase["successful"], phase["input_tokens"], phase["output_tokens"], phase["max_concurrency"]) == (count, input_tokens, 1024, 16)
             assert phase["exact_actual_inputs_match_shared_dataset"] and not phase["steady_activity"]["observed_activity"]
         load_times = run_path(str(arm / "runtime/analyze_stream_timeline.py"))["load_times"]
-        rows, digest = reader(receipt, load_times, 262144)
+        rows, digest = reader(receipt, load_times, input_tokens)
         if label == "selected":
-            assert digest == TWO_WAVE_ACCEPTED
+            assert digest == selected_digest
         clock = phase["SQLite_timestamp_contract"]
         assert clock["SQLite_contained_by_CLI_wall"]
         log = (arm / "runtime/baseline/sglang/server.log").read_bytes()
@@ -65,7 +71,7 @@ def audit(selected, candidate, tools, candidate_label="ready_copy"):
     a, b = streams.values()
     assert a.keys() == b.keys() and len(a) == 32
     assert set(sorted(a, key=lambda key: a[key][0])[:16]) == set(sorted(b, key=lambda key: b[key][0])[:16])
-    return {"scope": "Same-host sequential cold 256K selected reference and opt-in candidate. The candidate may fall back to native.",
+    return {"scope": f"Same-host sequential cold {input_tokens // 1024}K selected reference and opt-in candidate. The candidate may fall back to native.",
             "matched_requests": 32, "matched_initial_wave": 16, **output}
 
 
@@ -74,4 +80,5 @@ if __name__ == "__main__":
     for key in ("selected", "candidate", "tools"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--candidate-label", choices=("ready_copy", "slot_copy"), default="ready_copy")
+    parser.add_argument("--input-tokens", type=int, choices=tuple(PROFILES), default=262144)
     print(json.dumps(audit(**vars(parser.parse_args())), indent=2, allow_nan=False))

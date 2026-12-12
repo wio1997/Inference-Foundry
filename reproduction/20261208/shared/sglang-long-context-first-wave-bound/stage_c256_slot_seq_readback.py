@@ -7,20 +7,27 @@ import shlex
 from shutil import copy2
 import subprocess
 
+from audit_c256_npu_seq_readback import PROFILES
 from prepare_c256_slot_seq_readback import MOUNT, OPTION, SCHEDULER, SUPPORT, check, render_future_map, render_scheduler
 from prepare_c256_npu_seq_readback import check_device_guard
-from stage_c256_prefill_two_waves import QUALITY, stage
-from stage_c256_two_wave_tokenizer import TWO_WAVE_ACCEPTED, TWO_WAVE_WRAPPER, normalized_args
+from stage_c256_prefill_two_waves import stage
+from stage_c256_two_wave_tokenizer import TWO_WAVE_WRAPPER, normalized_args
 from stage_fuseep_batch_validation_formal import digest, read_manifest
 
 
-def prepare(reference, selected, candidate, src):
+def prepare(reference, selected, candidate, src, input_tokens=262144):
+    selected_digest, quality = PROFILES[input_tokens]
     accepted, = (selected / "runtime/results/sglang").glob("*/accepted_phases.json")
-    assert digest(accepted) == TWO_WAVE_ACCEPTED
+    assert digest(accepted) == selected_digest
     assert (selected / "formal.exit").read_text().strip() == "0"
-    assert digest(selected / "fixed-answer-262144.json") == QUALITY
-    staged = stage(reference, candidate, "two-wave")
-    assert staged["wrapper_sha256"] == TWO_WAVE_WRAPPER
+    assert digest(selected / f"fixed-answer-{input_tokens}.json") == quality
+    if input_tokens == 65536:
+        from stage_c64_prefill_two_waves import stage as stage_64
+
+        staged = stage_64(reference, candidate, "control")
+    else:
+        staged = stage(reference, candidate, "two-wave")
+        assert staged["wrapper_sha256"] == TWO_WAVE_WRAPPER
     assert normalized_args(candidate) == normalized_args(selected)
     launch = candidate / "launch.sh"
     args = shlex.split(launch.read_text())
@@ -45,7 +52,7 @@ def prepare(reference, selected, candidate, src):
                         "-v", f"{helper}:/sgl-workspace/sglang/python/{SUPPORT}:ro"]
     name_file = candidate / "name"
     old = name_file.read_text().strip()
-    name = "task18-cold256-slot-length-copy-" + candidate.name.rsplit(".", 1)[-1]
+    name = f"task18-cold{input_tokens // 1024}-slot-length-copy-" + candidate.name.rsplit(".", 1)[-1]
     args[args.index("--name") + 1] = name
     args[args.index(f"task18.run={old}")] = f"task18.run={name}"
     name_file.write_text(name + "\n")
@@ -65,7 +72,7 @@ def prepare(reference, selected, candidate, src):
     manifest.write_text("".join(f"{value}  {key}\n" for key, value in sorted(values.items())))
     subprocess.run(["bash", "-n", str(launch)], check=True)
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=candidate, check=True)
-    return {**staged, "selected_accepted_sha256": TWO_WAVE_ACCEPTED,
+    return {**staged, "selected_accepted_sha256": selected_digest, "input_tokens": input_tokens,
             "launch_sha256": digest(launch), "scheduler_sha256": digest(scheduler),
             "future_map_sha256": digest(future_map), "helper_sha256": digest(helper), **fixtures}
 
@@ -74,4 +81,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("reference", "selected", "candidate", "src"):
         parser.add_argument(key, type=Path)
-    print(json.dumps(prepare(**{k: v.resolve(strict=True) for k, v in vars(parser.parse_args()).items()}), indent=2))
+    parser.add_argument("--input-tokens", type=int, choices=tuple(PROFILES), default=262144)
+    args = parser.parse_args()
+    print(json.dumps(prepare(args.reference.resolve(strict=True), args.selected.resolve(strict=True),
+                             args.candidate.resolve(strict=True), args.src.resolve(strict=True),
+                             args.input_tokens), indent=2))
