@@ -9,6 +9,8 @@ import subprocess
 
 
 RUNNER_SHA = "32af20516950c822522fd74ec91a78fc9f4a1a35496f401b1a80ae1323190bb5"
+PROFILER_SHA = "96246ecf50a1f2b91a6e3b48211fe9d83603af084a1c410dd6fca2e03ec72cff"
+PROFILER_MOUNT = "/sgl-workspace/sglang/python/sglang/benchmark/dspark_sps_profiler.py"
 CALIBRATION_ENV = {
     "SGLANG_RAGGED_VERIFY_MODE": "static",
     "SGLANG_DSPARK_ENABLE_SPS_RECORD": "1",
@@ -49,16 +51,41 @@ def add_calibration_env(args):
     return args[:entry] + extra + args[entry:]
 
 
-def stage(control, candidate):
+def render_profiler(source):
+    if sha256(source).hexdigest() != PROFILER_SHA:
+        raise ValueError("Unexpected native SPS profiler")
+    text = source.decode()
+    anchor = '    dp_size = int(internal_state.get("dp_size") or 1)\n'
+    if text.count(anchor) != 1:
+        raise ValueError("Unexpected profiler topology reader")
+    text = text.replace(anchor, '''    # Each validated internal state has one DP recorder. The nested state
+    # need not expose the serving process's dp_size option.
+    dp_size = len(internal_states)
+    declared_dp_size = info.get("dp_size")
+    if declared_dp_size is not None and int(declared_dp_size) != dp_size:
+        raise RuntimeError(
+            f"/server_info declares {declared_dp_size} DP ranks but exposes "
+            f"{dp_size} validated recorders."
+        )
+''', 1)
+    compile(text, PROFILER_MOUNT, "exec")
+    return text
+
+
+def stage(control, candidate, profiler_source):
     from stage_early_prefill import ACCEPTED, INPUTS, LAUNCH
     from stage_fuseep_batch_validation_formal import read_manifest
     from stage_graph_query_readback import stage as clone_control
 
     proof = clone_control(control, candidate, ACCEPTED, LAUNCH, INPUTS,
                           build_backend=None, run_label="dspark-sps")
+    profiler = candidate / "overlay/task18_dspark_sps_profiler.py"
+    profiler.write_text(render_profiler(profiler_source.read_bytes()))
     launch = candidate / "launch.sh"
     args = shlex.split(launch.read_text())
     new_args = add_calibration_env(args)
+    entry = new_args.index("--entrypoint")
+    new_args[entry:entry] = ["-v", f"{profiler.resolve()}:{PROFILER_MOUNT}:ro"]
     assert new_args[-1] == args[-1]
     launch.write_text(shlex.join(new_args) + "\n")
 
@@ -71,13 +98,14 @@ def stage(control, candidate):
     review.write_text(json.dumps(data, indent=2) + "\n")
     manifest = candidate / "inputs.sha256"
     entries = read_manifest(manifest)
-    for file in (launch, runner, review):
-        entries[file.name] = sha256(file.read_bytes()).hexdigest()
+    for file in (launch, runner, review, profiler):
+        entries[file.relative_to(candidate).as_posix()] = sha256(file.read_bytes()).hexdigest()
     manifest.write_text("".join(f"{digest}  {name}\n" for name, digest in sorted(entries.items())))
     subprocess.run(["bash", "-n", str(runner)], check=True)
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=candidate, check=True)
     return {**proof, "candidate_launch_sha256": entries[launch.name], "calibration_runner_sha256": entries[runner.name],
             "calibration_env": CALIBRATION_ENV, "formal_scoring_eligible": False,
+            "profiler_source_sha256": PROFILER_SHA, "profiler_sha256": sha256(profiler.read_bytes()).hexdigest(),
             "profile_context_tokens": 65536, "batch_sizes_per_dp": [1, 2, 3, 4]}
 
 
@@ -85,4 +113,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("control", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("profiler_source", type=Path)
     print(json.dumps(stage(**vars(parser.parse_args())), indent=2))

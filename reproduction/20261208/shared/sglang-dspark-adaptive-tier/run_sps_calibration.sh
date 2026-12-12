@@ -22,7 +22,7 @@ sha256sum --check --strict --quiet SHA256SUMS
 candidate=$(mktemp -d "$job/candidate.XXXXXX")
 printf '%s\n' "$candidate" >candidate.path
 printf 'staging\n' >calibration.phase
-python3 -B stage_sps_calibration.py "$reference/control" "$candidate" >source-binding.json
+python3 -B stage_sps_calibration.py "$reference/control" "$candidate" native_dspark_sps_profiler.py >source-binding.json
 printf 'service-and-profiler\n' >calibration.phase
 bash "$candidate/run_sps_calibration.sh" "$candidate" "$reference/smoke-reference" \
     "$pool" "$legacy" "$reference/readiness-recipe" "" 65536 >service-and-profiler.log 2>&1
