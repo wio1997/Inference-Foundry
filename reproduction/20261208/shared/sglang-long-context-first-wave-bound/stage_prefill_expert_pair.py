@@ -42,14 +42,18 @@ devices+=(--device /dev/davinci_manager --device /dev/devmm_svm --device /dev/hi
     return launcher
 
 
-def prepare(stage, historical, shared, acquire, explicit_devices=False):
+def prepare(stage, historical, shared, acquire, explicit_devices=False, bounded_receive=False):
     assert not any(stage.iterdir())
     assert digest(historical / DRIVER) == DRIVER_SHA and digest(historical / FIXTURE) == FIXTURE_SHA
     source = (historical / DRIVER).read_text()
     before = '    if case.get("probe_kind") == "placement_numerics":\n'
     assert source.count(before) == 1
-    source = source.replace(before, '''    if case.get("probe_kind") == "prefill_kernel_pair":
-        from compare_prefill_expert_kernels import compare as compare_prefill
+    probe_kind, probe_source = (
+        ("bounded_receive", "compare_prefill_receive_waves") if bounded_receive
+        else ("prefill_kernel_pair", "compare_prefill_expert_kernels")
+    )
+    source = source.replace(before, f'''    if case.get("probe_kind") == "{probe_kind}":
+        from {probe_source} import compare as compare_prefill
 
         result = compare_prefill(case, rank, name, device, restore_with_placement)
     elif case.get("probe_kind") == "placement_numerics":
@@ -59,7 +63,7 @@ def prepare(stage, historical, shared, acquire, explicit_devices=False):
     fixture = json.loads((historical / FIXTURE).read_bytes())
     assert fixture["batch_tokens"] == [8192] * 4 and len(fixture["ranks"]) == 16
     assert all(rank["active_rows"] == rank["source_rows"] == 2048 for rank in fixture["ranks"])
-    fixture["probe_kind"] = "prefill_kernel_pair"
+    fixture["probe_kind"] = probe_kind
     (stage / "large-prefill-kernel-fixture.json").write_text(json.dumps(fixture, separators=(",", ":")) + "\n")
     launch = historical / LAUNCH
     assert digest(launch) == LAUNCH_SHA
@@ -71,14 +75,14 @@ def prepare(stage, historical, shared, acquire, explicit_devices=False):
         shared / "clone3_compat_exec.py",
         shared / "run_compact_probe_ranks.py",
         acquire,
-        Path(__file__).with_name("compare_prefill_expert_kernels.py"),
+        Path(__file__).with_name(probe_source + ".py"),
     ):
         copyfile(path, stage / path.name)
     manifest = {path.name: digest(path) for path in sorted(stage.iterdir())}
     (stage / "SHA256SUMS").write_text("".join(f"{value}  {name}\n" for name, value in manifest.items()))
     return {"scope": "Captured cold 128K routing histogram. Timed with common synthetic W8A8 weights and activations.",
             "source_driver_sha256": DRIVER_SHA, "source_routing_fixture_sha256": FIXTURE_SHA,
-            "explicit_devices": explicit_devices, "inputs": manifest}
+            "explicit_devices": explicit_devices, "probe_kind": probe_kind, "inputs": manifest}
 
 
 if __name__ == "__main__":
@@ -86,5 +90,6 @@ if __name__ == "__main__":
     for name in ("stage", "historical", "shared", "acquire"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--explicit-devices", action="store_true")
+    parser.add_argument("--bounded-receive", action="store_true")
     args = parser.parse_args()
     print(json.dumps(prepare(**vars(args)), indent=2))
