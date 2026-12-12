@@ -13,11 +13,14 @@ from stage_fuseep_batch_validation_formal import RELATIVE_STAGE_FILES, digest, r
 
 WRAPPER = "/sgl-workspace/sglang/python/sglang/srt/hardware_backend/npu/moe/fuseep_dsv41.py"
 WRAPPER_SHA = "006ef9979dcd9a8c3c971ee1f339ff68abed5312fe397303a2b960c213af0769"
-ACCEPTED = "642c5dbf575be97542da7ab91c570dcecb5fd6cd778059e19a1eb48da5371f78"
-PINS = {
-    "launch.sh": "087911da4aba253c21a960be570ebadcdb682397efb16d2d6832cd9f304f14de",
-    "inputs.sha256": "e6b9386f0ca8c7fd34ea23db114733d6ed40c98781181e60cc5f63220bb127a1",
-    "fixed-answer-262144.json": "60233db9d2726a53717d5a802aadd25d2596a8a5e45557cfc4cb94838a0eaf96",
+SPARE_ACCEPTED = "642c5dbf575be97542da7ab91c570dcecb5fd6cd778059e19a1eb48da5371f78"
+PRIMARY_ACCEPTED = "1396e2c88ed356d927cd3a8e623c80f1f507c08e9573b9d70b0be1e1889352e8"
+QUALITY = "60233db9d2726a53717d5a802aadd25d2596a8a5e45557cfc4cb94838a0eaf96"
+PROFILES = {
+    SPARE_ACCEPTED: ("087911da4aba253c21a960be570ebadcdb682397efb16d2d6832cd9f304f14de",
+                     "e6b9386f0ca8c7fd34ea23db114733d6ed40c98781181e60cc5f63220bb127a1"),
+    PRIMARY_ACCEPTED: ("633400f9520fc6fefb725f6e96acaad1eaa057bd7d1b429ee07459a473655b85",
+                       "eece2930cec5ea94532babd5e71c9e8f3597c2b2feb0543e8f1ccb26c7cd2781"),
 }
 ASSET_OVERRIDES = {
     "relocate_sglang_bounded_replay.py": (
@@ -35,14 +38,14 @@ ASSET_OVERRIDES = {
 }
 
 
-def clone_frozen_assets(reference, candidate, args, output):
+def clone_frozen_assets(reference, candidate, args, output, overrides):
     transfer = read_manifest(reference / "transfer-files.sha256")
     effective = read_manifest(reference / "inputs.sha256")
     assert RELATIVE_STAGE_FILES <= transfer.keys() and RELATIVE_STAGE_FILES <= effective.keys()
-    for name, (archived, active) in ASSET_OVERRIDES.items():
-        assert transfer[name] == archived and name not in effective
+    for name, (archived, active) in overrides.items():
+        assert transfer[name] == archived and effective.get(name) in (None, active)
         effective[name] = active
-    for name in (transfer.keys() & effective.keys()) - RELATIVE_STAGE_FILES - ASSET_OVERRIDES.keys():
+    for name in (transfer.keys() & effective.keys()) - RELATIVE_STAGE_FILES - overrides.keys():
         assert transfer[name] == effective[name]
     assets = {**transfer, **effective}
     for name, expected in sorted(assets.items()):
@@ -137,8 +140,12 @@ def render(raw):
 
 def stage(reference, candidate, mode):
     accepted, = (reference / "runtime/results/sglang").glob("*/accepted_phases.json")
-    assert digest(accepted) == ACCEPTED and (reference / "formal.exit").read_text().strip() == "0"
-    assert all(digest(reference / name) == value for name, value in PINS.items())
+    accepted_sha = digest(accepted)
+    assert accepted_sha in PROFILES and (reference / "formal.exit").read_text().strip() == "0"
+    launch_sha, inputs_sha = PROFILES[accepted_sha]
+    assert digest(reference / "launch.sh") == launch_sha
+    assert digest(reference / "inputs.sha256") == inputs_sha
+    assert digest(reference / "fixed-answer-262144.json") == QUALITY
     assert not any(candidate.iterdir())
     args = shlex.split((reference / "launch.sh").read_text())
     runtime = shlex.split(args[-1])
@@ -147,7 +154,9 @@ def stage(reference, candidate, mode):
     key = "SGLANG_G95_MAPPING_AUDIT_PLAN="
     plan, = (reference / "runtime" / Path(x[len(key):]).relative_to("/task") for x in args if x.startswith(key))
     output = Path(json.loads(plan.read_bytes())["output_dir"]).relative_to("/task")
-    frozen, seeds = clone_frozen_assets(reference, candidate, args, output)
+    overrides = {name: p for name, p in ASSET_OVERRIDES.items()
+                 if accepted_sha == SPARE_ACCEPTED or name != "relocate_sglang_bounded_replay.py"}
+    frozen, seeds = clone_frozen_assets(reference, candidate, args, output, overrides)
     (candidate / "runtime/baseline/sglang").mkdir(parents=True, exist_ok=True)
     for i, (op, term) in enumerate(zip(args, args[1:]), 1):
         if op != "-v":
@@ -185,7 +194,7 @@ def stage(reference, candidate, mode):
     manifest.write_text("".join(f"{value}  {key}\n" for key, value in sorted(values.items())))
     subprocess.run(["bash", "-n", str(launch)], check=True)
     subprocess.run(["sha256sum", "--check", "--strict", "--quiet", manifest.name], cwd=candidate, check=True)
-    return {"source_accepted_sha256": ACCEPTED, "mode": mode, "wrapper_sha256": digest(wrapper),
+    return {"source_accepted_sha256": accepted_sha, "mode": mode, "wrapper_sha256": digest(wrapper),
             "launch_sha256": digest(launch), "frozen_inputs": frozen, "compile_seeds": seeds}
 
 

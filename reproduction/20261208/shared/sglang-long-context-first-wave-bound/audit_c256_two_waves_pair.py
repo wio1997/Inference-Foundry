@@ -81,7 +81,7 @@ def audit(job, tools):
     assert a.keys() == b.keys() and len(a) == 32
     assert set(sorted(a, key=lambda key: a[key][0])[:16]) == set(sorted(b, key=lambda key: b[key][0])[:16])
     assert output["control"]["fixed_answer_sha256"] == output["two-wave"]["fixed_answer_sha256"]
-    return {"scope": "Cold 256K, C16, same spare host, two-wave then control. Both accepted phases had no compile activity.",
+    return {"scope": "Cold 256K, C16, same host, two-wave then control. Both accepted phases had no compile activity.",
             "matched_requests": 32, "matched_initial_wave": 16, "scope_verification": scope(stages["control"], stages["two-wave"]), **output}
 
 
